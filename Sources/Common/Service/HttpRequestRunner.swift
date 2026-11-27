@@ -55,7 +55,9 @@ public class UrlRequestHttpRequestRunner: HttpRequestRunner {
         let directoryURL = fileType.directoryToSaveFiles(fileManager: FileManager.default)
 
         session.downloadTask(with: url) { tempLocation, response, _ in
-            guard let tempLocation = tempLocation, let suggestedFileName = response?.suggestedFilename else {
+            guard let tempLocation = tempLocation, let response, let suggestedFileName = response.suggestedFilename,
+                  fileType.accepts(response, file: tempLocation)
+            else {
                 return onComplete(nil)
             }
 

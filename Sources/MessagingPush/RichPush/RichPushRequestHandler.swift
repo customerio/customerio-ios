@@ -13,10 +13,8 @@ class RichPushRequestHandler {
         httpClient: HttpClient,
         completionHandler: @escaping (PushNotification) -> Void
     ) {
-        guard let imageURLString = push.cioImage,
-              !imageURLString.isEmpty,
-              let imageURL = URL(string: imageURLString)
-        else {
+        let images = Self.images(in: push)
+        guard !images.isEmpty else {
             completionHandler(push)
             return
         }
@@ -31,13 +29,29 @@ class RichPushRequestHandler {
 
         let newRequest = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: images,
             httpClient: httpClient,
             completionHandler: completionHandler
         )
         requests[requestId] = newRequest
 
         newRequest.start()
+    }
+
+    /// The push's own image comes first, so the collapsed banner and any app without the carousel extension show the
+    /// marketer's fallback. A carousel's cards follow, for the carousel extension to show without downloading them.
+    /// Cards go only behind that image, so a push without one leaves them to the carousel extension.
+    private static func images(in push: PushNotification) -> [RichPushRequest.Image] {
+        guard let fallbackImageText = push.cioImage, let fallbackImage = URL(string: fallbackImageText) else { return [] }
+        var images: [RichPushRequest.Image] = [
+            .init(attachmentIdentifier: "\(push.cioAttachmentsPrefix)\(String.random)", url: fallbackImage, fileType: .richPushImage)
+        ]
+        if let carousel = PushCarousel(userInfo: push.data) {
+            images += carousel.cards.indices.map {
+                .init(attachmentIdentifier: PushCarousel.attachmentIdentifier(forCard: $0), url: carousel.cards[$0].image, fileType: .pushCarouselCard)
+            }
+        }
+        return images
     }
 
     func stopAll() {

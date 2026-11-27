@@ -65,7 +65,8 @@ class NSEPushCoordinatorTests: UnitTest {
     private func makeCIORequest(
         title: String = "Original",
         deliveryID: String = "id",
-        deviceToken: String = "token"
+        deviceToken: String = "token",
+        push: [String: Any]? = nil
     ) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = title
@@ -74,6 +75,7 @@ class NSEPushCoordinatorTests: UnitTest {
             "CIO-Delivery-ID": deliveryID,
             "CIO-Delivery-Token": deviceToken
         ]
+        content.userInfo["CIO"] = push.map { ["push": $0] }
         return UNNotificationRequest(identifier: "id", content: content, trigger: nil)
     }
 
@@ -437,6 +439,123 @@ class NSEPushCoordinatorTests: UnitTest {
         XCTAssertEqual(contentHandlerInvocations.count, 1)
         XCTAssertEqual(richPushHandlerMock.stopAllCallsCount, 1)
     }
+
+    // MARK: - Carousel images
+
+    func test_handle_givenCarouselFallbackImageTheSystemRefuses_expectNoCardImageTakesItsPlace() async throws {
+        let request = makeCIORequest(push: [
+            "image": "https://cdn.example.com/fallback.png",
+            "carousel": ["v": 1, "cards": [
+                ["id": "p-1", "image": "https://cdn.example.com/card-1.png"],
+                ["id": "p-2", "image": "https://cdn.example.com/card-2.png"]
+            ]]
+        ])
+        // An error page saved in place of the fallback image, which a notification can't attach.
+        let fallbackFile = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)_fallback.html")
+        try Data("<html>Not found</html>".utf8).write(to: fallbackFile)
+        let card1File = try pngImageFile(), card2File = try pngImageFile()
+        httpClientMock.downloadFileClosure = { url, _, onComplete in
+            switch url.lastPathComponent {
+            case "fallback.png": onComplete(fallbackFile)
+            case "card-1.png": onComplete(card1File)
+            default: onComplete(card2File)
+            }
+        }
+        let coordinator = makeCoordinator(richPushHandler: NSEPushRichPushRequestHandler(httpClient: httpClientMock))
+
+        await coordinator.handle(request: request, withContentHandler: contentHandlerForTests(), autoTrackDelivery: false)
+
+        XCTAssertEqual(contentHandlerInvocations.count, 1)
+        XCTAssertEqual(contentHandlerInvocations.first?.attachments.count, 0)
+    }
+
+    // MARK: - Expiry while images download
+
+    func test_cancel_givenCarouselWithSomeImagesDownloaded_expectThoseImagesKept() async throws {
+        let request = makeCIORequest(push: [
+            "image": "https://cdn.example.com/fallback.png",
+            "carousel": ["v": 1, "cards": [
+                ["id": "p-1", "image": "https://cdn.example.com/card-1.png"],
+                ["id": "p-2", "image": "https://cdn.example.com/card-2.png"]
+            ]]
+        ])
+        let fallbackFile = try pngImageFile(), card1File = try pngImageFile()
+        let card2Requested = expectation(description: "card 2 download requested")
+        httpClientMock.downloadFileClosure = { url, _, onComplete in
+            switch url.lastPathComponent {
+            case "fallback.png": onComplete(fallbackFile)
+            case "card-1.png": onComplete(card1File)
+            default: card2Requested.fulfill()
+            }
+        }
+
+        try await expire(request, afterWaitingFor: card2Requested)
+
+        let attachments = try XCTUnwrap(contentHandlerInvocations.first?.attachments)
+        XCTAssertEqual(contentHandlerInvocations.count, 1)
+        XCTAssertEqual(attachments.count, 2)
+        XCTAssertEqual(attachments.last?.identifier, "cio_sdk_carousel_0")
+    }
+
+    func test_cancel_givenSingleImageStillDownloading_expectPushShownWithoutImage() async throws {
+        let request = makeCIORequest(push: ["image": "https://cdn.example.com/image.png"])
+        let imageRequested = expectation(description: "image download requested")
+        httpClientMock.downloadFileClosure = { _, _, _ in imageRequested.fulfill() }
+
+        try await expire(request, afterWaitingFor: imageRequested)
+
+        XCTAssertEqual(contentHandlerInvocations.count, 1)
+        XCTAssertEqual(contentHandlerInvocations.first?.title, "Original")
+        XCTAssertEqual(contentHandlerInvocations.first?.attachments.count, 0)
+    }
+
+    func test_cancel_givenCarouselWhoseStopLetsNormalCompletionRun_expectCancelStillDeliversOnceAndStopsDownloads() async {
+        let request = makeCIORequest(push: [
+            "carousel": ["v": 1, "cards": [
+                ["id": "p-1", "image": "https://cdn.example.com/card-1.png"],
+                ["id": "p-2", "image": "https://cdn.example.com/card-2.png"]
+            ]]
+        ])
+        var finishRichPush: ((Result<UNNotificationContent, Error>) -> Void)?
+        let richPushStarted = expectation(description: "rich push started")
+        richPushHandlerMock.startClosure = { _, completion in
+            finishRichPush = completion
+            richPushStarted.fulfill()
+        }
+        let handleFinished = DispatchSemaphore(value: 0)
+        // Like the real handler, stopping completes the rich push, which lets `handle` run to the end mid-cancel.
+        richPushHandlerMock.stopAllClosure = {
+            finishRichPush?(.success(self.richContent(title: "Rich")))
+            XCTAssertEqual(handleFinished.wait(timeout: .now() + 2), .success)
+        }
+        let coordinator = makeCoordinator()
+        _ = coordinator.prepareNotification(request: request, withContentHandler: contentHandlerForTests())
+        Task {
+            await coordinator.handle(request: request, withContentHandler: contentHandlerForTests(), autoTrackDelivery: false)
+            handleFinished.signal()
+        }
+        await fulfillment(of: [richPushStarted], timeout: 2)
+
+        coordinator.cancel()
+
+        XCTAssertEqual(contentHandlerInvocations.map(\.title), ["Rich"])
+        XCTAssertEqual(httpClientMock.cancelCallsCount, 1)
+        XCTAssertEqual(richPushHandlerMock.stopAllCallsCount, 1)
+    }
+
+    /// Starts the real rich push download path for `request`, then expires the extension while the delivery metric
+    /// and at least one download are still in flight.
+    private func expire(_ request: UNNotificationRequest, afterWaitingFor downloadStarted: XCTestExpectation) async throws {
+        let coordinator = makeCoordinator(richPushHandler: NSEPushRichPushRequestHandler(httpClient: httpClientMock))
+        deliveryTrackingMock.trackMetricClosure = { _, _, _ in }
+        _ = coordinator.prepareNotification(request: request, withContentHandler: contentHandlerForTests())
+        Task {
+            await coordinator.handle(request: request, withContentHandler: contentHandlerForTests(), autoTrackDelivery: true)
+        }
+        await fulfillment(of: [downloadStarted], timeout: 2)
+
+        coordinator.cancel()
+    }
 }
 
 // MARK: - Mocks
@@ -468,7 +587,9 @@ private final class RichPushRequestHandlingMock: RichPushRequestHandling {
     }
 
     var stopAllCallsCount = 0
+    var stopAllClosure: (() -> Void)?
     func stopAll() {
         stopAllCallsCount += 1
+        stopAllClosure?()
     }
 }

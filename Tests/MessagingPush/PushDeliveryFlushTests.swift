@@ -3,6 +3,7 @@
 @testable import CioMessagingPush
 import Foundation
 import SharedTests
+import UserNotifications
 import XCTest
 
 /// Verifies app-group pending push delivery metrics are flushed when MessagingPush starts (main app launch path).
@@ -29,6 +30,13 @@ final class MessagingPushPendingPushFlushTests: UnitTest {
     override func setUp() {
         // Disable autoTrackPushEvents to skip automaticPushClickHandling.start() during MessagingPush.initialize()
         setUp(modifyModuleConfig: { $0.autoTrackPushEvents(false) })
+        // initialize() registers the push carousel category on the current notification center.
+        UNUserNotificationCenter.swizzleNotificationCenter()
+    }
+
+    override func tearDown() {
+        UNUserNotificationCenter.unswizzleNotificationCenter()
+        super.tearDown()
     }
 
     override func setUpDependencies() {

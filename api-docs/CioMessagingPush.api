@@ -56,6 +56,8 @@ public final class CioMessagingPush.MessagingPush {
 public extension CioMessagingPush.MessagingPush {
 	public var wrapperBackgroundPushHandler: ((CustomerIOBackgroundPush, @escaping (UIBackgroundFetchResult) -> ()) -> Boolean)?;
 	public fun func handleBackgroundPush(userInfo: List<AnyHashable: Any>) -> CustomerIOBackgroundPushResult;
+	public fun func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String);
+	public fun func pushCarouselSelection(forRequestIdentifier requestIdentifier: String, userInfo: List<AnyHashable: Any>) -> PushCarouselSelection?;
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Unit) -> Boolean;
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) -> CustomerIOParsedPushPayload?;
 }
@@ -84,12 +86,32 @@ public interface CioMessagingPush.MessagingPushInstance {
 	public fun func registerDeviceToken(_ deviceToken: String);
 	public fun func deleteDeviceToken();
 	public fun func trackMetric(deliveryID: String, event: Metric, deviceToken: String);
+	public fun func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String);
 	public fun func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Unit) -> Boolean;
 	public fun func serviceExtensionTimeWillExpire();
+}
+public extension CioMessagingPush.MessagingPushInstance {
+	public fun func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String);
 }
 public final class CioMessagingPush.PushAttachment {
 	public final val identifier: String;
 	public final val localFileUrl: URL;
+}
+public final class CioMessagingPush.PushCarousel {
+	public final val category: String;
+	public final val cards: List<PushCarousel.Card>;
+	public fun func attachmentIdentifier(forCard index: Int) -> String;
+	public fun func isCardAttachment(_ identifier: String) -> Boolean;
+	public fun init?(userInfo: List<AnyHashable: Any>);
+}
+public final class CioMessagingPush.PushCarouselAppGroup {
+	public var isSharedWithApp: Boolean;
+	public fun init?(appGroupId: String);
+	public fun func save(cardId: String, forRequestIdentifier requestIdentifier: String, userInfo: List<AnyHashable: Any>) throws;
+}
+public final class CioMessagingPush.PushCarouselSelection {
+	public final val cardId: String;
+	public final val deepLink: URL?;
 }
 public interface CioMessagingPush.PushNotification {
 	public var pushId: String;

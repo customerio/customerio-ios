@@ -10,6 +10,7 @@ public typealias MessagingPushConfigBuilder = CioMessagingPush.MessagingPushConf
 public typealias MessagingPushConfigOptions = CioMessagingPush.MessagingPushConfigOptions
 public typealias CustomerIOBackgroundPush = CioMessagingPush.CustomerIOBackgroundPush
 public typealias CustomerIOBackgroundPushResult = CioMessagingPush.CustomerIOBackgroundPushResult
+public typealias PushCarouselSelection = CioMessagingPush.PushCarouselSelection
 #if canImport(UserNotifications)
 public typealias CustomerIOParsedPushPayload = CioMessagingPush.CustomerIOParsedPushPayload
 #endif

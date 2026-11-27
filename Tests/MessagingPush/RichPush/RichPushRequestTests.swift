@@ -8,6 +8,7 @@ import XCTest
 class RichPushRequestTests: UnitTest {
     private var httpClientMock: HttpClientMock!
     private let imageURL = URL(string: "https://example.com/rich-image.png")!
+    private lazy var image = RichPushRequest.Image(attachmentIdentifier: "cio_sdk_image", url: imageURL, fileType: .richPushImage)
 
     override func setUp() {
         super.setUp()
@@ -28,7 +29,7 @@ class RichPushRequestTests: UnitTest {
         let push = PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString)
         let request = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: [image],
             httpClient: httpClientMock,
             completionHandler: { _ in completionCalled.fulfill() }
         )
@@ -50,7 +51,7 @@ class RichPushRequestTests: UnitTest {
         let push = PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString)
         let request = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: [image],
             httpClient: httpClientMock,
             completionHandler: { push in
                 receivedPush = push
@@ -76,7 +77,7 @@ class RichPushRequestTests: UnitTest {
         let push = PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString)
         let request = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: [image],
             httpClient: httpClientMock,
             completionHandler: { push in
                 receivedPush = push
@@ -100,7 +101,7 @@ class RichPushRequestTests: UnitTest {
         let push = PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString)
         let request = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: [image],
             httpClient: httpClientMock,
             completionHandler: { _ in completionCallCount += 1 }
         )
@@ -114,6 +115,33 @@ class RichPushRequestTests: UnitTest {
 
     // MARK: - cancel()
 
+    func test_cancel_whileTheFinishedDownloadHandsOverThePush_expectCancelReturnsAfterTheHandOff() {
+        let events = Synchronized<[String]>([])
+        let handingOver = DispatchSemaphore(value: 0), cancelReturned = DispatchSemaphore(value: 0)
+        httpClientMock.downloadFileClosure = { _, _, onComplete in
+            DispatchQueue.global().async { onComplete(self.imageURL) }
+        }
+        let request = RichPushRequest(
+            push: PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString),
+            images: [image],
+            httpClient: httpClientMock,
+            completionHandler: { _ in
+                handingOver.signal()
+                // Long enough for a cancel() that doesn't wait to return first.
+                _ = cancelReturned.wait(timeout: .now() + 0.3)
+                events.wrappedValue.append("handed over")
+            }
+        )
+
+        request.start()
+        handingOver.wait()
+        request.cancel()
+        events.wrappedValue.append("cancel returned")
+        cancelReturned.signal()
+
+        XCTAssertEqual(events.wrappedValue, ["handed over", "cancel returned"])
+    }
+
     func test_cancel_whenNotCompleted_expectCompletionCalledOnceWithoutHttpClientCancel() {
         var completionCallCount = 0
         var receivedPush: PushNotification?
@@ -124,7 +152,7 @@ class RichPushRequestTests: UnitTest {
         let push = PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString)
         let request = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: [image],
             httpClient: httpClientMock,
             completionHandler: { push in
                 completionCallCount += 1
@@ -147,7 +175,7 @@ class RichPushRequestTests: UnitTest {
         let push = PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString)
         let request = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: [image],
             httpClient: httpClientMock,
             completionHandler: { _ in completionCallCount += 1 }
         )
@@ -165,7 +193,7 @@ class RichPushRequestTests: UnitTest {
         let push = PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString)
         let request = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: [image],
             httpClient: httpClientMock,
             completionHandler: { _ in completionCalled = true }
         )
@@ -188,7 +216,7 @@ class RichPushRequestTests: UnitTest {
         let push = PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString)
         let request = RichPushRequest(
             push: push,
-            imageURL: imageURL,
+            images: [image],
             httpClient: httpClientMock,
             completionHandler: { _ in
                 completionCallCount += 1

@@ -42,6 +42,15 @@ class MessagingPushImplementation: MessagingPushInstance {
         eventBusHandler.postEvent(TrackMetricEvent(deliveryID: deliveryID, event: event.rawValue, deviceToken: deviceToken))
     }
 
+    func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String) {
+        eventBusHandler.postEvent(TrackMetricEvent(
+            deliveryID: deliveryID,
+            event: Metric.opened.rawValue,
+            deviceToken: deviceToken,
+            params: ["actionName": cardId]
+        ))
+    }
+
     #if canImport(UserNotifications)
     /**
      - returns:
