@@ -8,8 +8,8 @@ CocoaPods stay on 5.3.1 and get no further fixes until they move to Swift Packag
 
 Every 5.x release is a Swift package with the same modules as its pods, so on 5.x you can move at the version
 you're on and upgrade later. On 4.x or earlier, some pods have no product at the same version (for example,
-`CioFirebaseWrapper` joined this package in 5.0.0), so upgrade to 5.x first with the guides in our
-[migration docs](https://customer.io/docs/sdk/ios/migrate-upgrade/).
+`CioFirebaseWrapper` joined this package in 5.0.0), so upgrade to 5.x first with the
+[4.x to 5.0.0 upgrade guide](https://docs.customer.io/integrations/sdk/ios/whats-new/5.0.0-upgrade/).
 
 This guide is for native iOS apps. React Native, Expo and Flutter apps get the iOS SDK through their
 Customer.io package; follow that package's upgrade guide instead.
@@ -28,7 +28,7 @@ Customer.io package; follow that package's upgrade guide instead.
 | `CustomerIODataPipelines`, `CustomerIO/DataPipelines`, or `CustomerIO` with no subspec | `DataPipelines` |
 | `CustomerIOMessagingPushAPN` or `CustomerIO/MessagingPushAPN` | `MessagingPushAPN` |
 | `CustomerIOMessagingPushFCM` or `CustomerIO/MessagingPushFCM` | `MessagingPushFCM` |
-| `CioFirebaseWrapper` or `CustomerIO/FirebaseWrapper` | `CioFirebaseWrapper`, plus Firebase (see [FCM apps](#fcm-apps)) |
+| `CioFirebaseWrapper`, `CioFirebaseWrapper/Core`, `CioFirebaseWrapper/FirebaseMessaging` or `CustomerIO/FirebaseWrapper` | `CioFirebaseWrapper`, plus Firebase (see [FCM apps](#fcm-apps)) |
 | `CustomerIOMessagingInApp` or `CustomerIO/MessagingInApp` | `MessagingInApp` |
 | `CustomerIOMessagingInbox` or `CustomerIO/MessagingInbox` | `MessagingInbox` |
 | `CustomerIOLocation` or `CustomerIO/Location` | `Location` |
@@ -55,8 +55,9 @@ Customer.io package; follow that package's upgrade guide instead.
 
 1. In Xcode, choose **File > Add Package Dependencies…**.
 2. Enter `https://github.com/customerio/customerio-ios.git`.
-3. Set **Dependency Rule** to **Up to Next Major Version**, starting from the version you want (5.3.2 or
-   later to get fixes after 5.3.1).
+3. Set **Dependency Rule**. To move without changing SDK version, choose **Exact Version** and enter the
+   version your `Podfile.lock` had. To take the fixes after 5.3.1, choose **Up to Next Major Version**
+   starting from 5.3.2 or later.
 4. Choose **Add Package**. In the product list, add each product from the table that matches a pod you
    removed, with your app target in the **Add to Target** column.
 
@@ -88,18 +89,24 @@ Skip this if your app has no Live Activity widget.
 
 ## FCM apps
 
-The `CioFirebaseWrapper` pod brought in Firebase Messaging for you. The `CioFirebaseWrapper` Swift package
-product doesn't depend on Firebase: it finds Firebase Messaging in your app at runtime. So your app has to
-link Firebase Messaging itself. Do one of these:
+The `CioFirebaseWrapper` pod (unless you used `CioFirebaseWrapper/Core`) brought in Firebase Messaging for
+you. The `CioFirebaseWrapper` Swift package product doesn't depend on Firebase: it finds Firebase Messaging in
+your app at runtime. So your app has to link Firebase Messaging itself. Do one of these:
 
 - **Firebase from Swift Package Manager (recommended).** Add `https://github.com/firebase/firebase-ios-sdk`
   with **File > Add Package Dependencies…** and add the **FirebaseMessaging** product to your app target.
-  Use Firebase 8.7.0 or later, below 14.0.0 (the range the `CioFirebaseWrapper` pod allowed). If your app
-  registers Firebase Installation IDs in place of FCM tokens, use 12.19.0 or later.
 - **Firebase from CocoaPods.** If your app keeps other pods, keep or add `pod 'FirebaseMessaging'` in your
   app target. Leave the Customer.io products on Swift Package Manager.
 
+Either way, use Firebase 8.7.0 or later, below 14.0.0 (the range the `CioFirebaseWrapper` pod allowed). If
+your app registers Firebase Installation IDs in place of FCM tokens, use 12.19.0 or later.
+
 Link Firebase in one way only. Linking it from both would put two copies of Firebase's classes in your app.
+
+If Firebase is linked statically, make sure your app target's **Other Linker Flags** include `-ObjC`. CocoaPods
+can add it through its own build settings, and those go away with the pods. The adapter looks Firebase's classes up at runtime, and without `-ObjC` the
+linker can leave them out; `MessagingPushFCM.initialize` then stops the app with a message saying
+FirebaseMessaging isn't linked.
 
 ## Need help?
 
