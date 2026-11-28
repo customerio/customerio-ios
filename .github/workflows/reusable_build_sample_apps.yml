@@ -116,9 +116,10 @@ jobs:
 
           # 1) SwiftPM package in `Apps/Common/Package.swift`
           # Original: .package(path: "../../")
-          # Replace with pinned remote version
+          # Replace with the released version, pinned exactly so a manual run for an older tag builds that
+          # version and not the newest one in its major, which the app and Slack would mislabel.
           sd '\.package\(path: *".*\)' \
-             ".package(name: \"customerio-ios\", url: \"https://github.com/customerio/customerio-ios.git\", .upToNextMajor(from: \"${TAG}\"))" \
+             ".package(name: \"customerio-ios\", url: \"https://github.com/customerio/customerio-ios.git\", .exact(\"${TAG}\"))" \
              "Apps/Common/Package.swift"
 
           # 2) SwiftPM reference to the SDK repo root inside `Apps/APN-UIKit`
@@ -139,7 +140,7 @@ jobs:
           # `brew install sd` now pours sd 1.1.0, which matches line by line and can never match `\n`.
           # It exits 0 having changed nothing, which is how this substitution stayed silently inert.
           # `perl` is preinstalled on the macOS runners, so there is nothing to install or version-pin.
-          TAG="$TAG" perl -0pi -e 's!isa = XCLocalSwiftPackageReference;\n(\s*)relativePath = "\.\./\.\./";!isa = XCRemoteSwiftPackageReference;\n${1}repositoryURL = "https://github.com/customerio/customerio-ios.git";\n${1}requirement = {\n${1}\tkind = upToNextMajorVersion;\n${1}\tminimumVersion = "$ENV{TAG}";\n${1}};!' "$PBXPROJ"
+          TAG="$TAG" perl -0pi -e 's!isa = XCLocalSwiftPackageReference;\n(\s*)relativePath = "\.\./\.\./";!isa = XCRemoteSwiftPackageReference;\n${1}repositoryURL = "https://github.com/customerio/customerio-ios.git";\n${1}requirement = {\n${1}\tkind = exactVersion;\n${1}\tversion = "$ENV{TAG}";\n${1}};!' "$PBXPROJ"
 
           # Every substitution in this step is silent on no match, so a stale pattern reads exactly
           # like a successful run. Assert the local references are actually gone instead of finding

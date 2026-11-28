@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       existing-git-tag:
-        description: 'Type name of existing git tag (example: 1.0.3) to confirm the GitHub Release for and build the sample apps from'
+        description: 'Existing release tag (example: 5.3.2) to confirm the GitHub Release for and build the sample apps from. The sample apps on main must build with that version.'
         required: true
         type: string
 
@@ -52,7 +52,6 @@ jobs:
     environment: release
     runs-on: ubuntu-latest
     outputs:
-      new_release_git_head: ${{ steps.semantic-release.outputs.new_release_git_head }}
       new_release_published: ${{ steps.semantic-release.outputs.new_release_published }}
       new_release_version: ${{ steps.semantic-release.outputs.new_release_version }}
     steps:
@@ -113,6 +112,8 @@ jobs:
       # 2. Updates metadata files. Such as updating the version number in package.json and adding entries to CHANGELOG.md file.
       # 3. Create git tag and push it to github.
       # 4. Create the GitHub Release for that tag (the `@semantic-release/github` plugin in `.releaserc.json`).
+      #    This runs after the tag is pushed. If it fails, a re-run of this job finds main ahead of its
+      #    checkout and publishes nothing, so the failure alert below gives the manual recovery instead.
       - name: Deploy git tag via semantic-release
         uses: cycjimmy/semantic-release-action@b12c8f6015dc215fe37bc154d4ad456dd3833c90 # v6.0.0
         id: semantic-release
@@ -198,7 +199,7 @@ jobs:
                       "type": "section",
                       "text": {
                           "type": "mrkdwn",
-                          "text": "iOS SDK failed deployment during step *create git tag and GitHub Release*. View <https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}|CI server logs> to learn why and fix the issue. <https://github.com/customerio/mobile/blob/main/GIT-WORKFLOW.md|Learn more about the deployment process and how to fix errors>."
+                          "text": "iOS SDK failed deployment during step *create git tag and GitHub Release*. View <https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}|CI server logs> to learn why and fix the issue. If the log shows the tag was pushed and creating the GitHub Release failed, don't re-run this job: it finds nothing new to release and finishes green with the release still missing. Instead, publish a GitHub Release for that tag and set it as the latest release, then run this workflow manually with that tag to confirm it and build the sample apps. <https://github.com/customerio/mobile/blob/main/GIT-WORKFLOW.md|Learn more about the deployment process and how to fix errors>."
                       }
                   }
               ]
@@ -271,6 +272,10 @@ jobs:
                 exit 0
               elif latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name') && [[ "$latest" == "$VERSION" ]]; then
                 echo "GitHub Release $VERSION is published and is the latest release."
+                exit 0
+              elif [[ -n "$latest" && "$(printf '%s\n%s\n' "$VERSION" "$latest" | sort -V | tail -n 1)" == "$latest" ]]; then
+                # A re-run after a later release: that release is rightly the latest one now.
+                echo "::warning::GitHub Release $VERSION is published. A newer release, $latest, is the latest release now."
                 exit 0
               else
                 problem="GitHub Release $VERSION is published, but releases/latest points at '${latest:-unknown}'."
