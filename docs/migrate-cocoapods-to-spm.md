@@ -44,7 +44,9 @@ Customer.io package; follow that package's upgrade guide instead.
 
 1. In your `Podfile`, delete every Customer.io line in every target (the app, the Notification Service
    Extension and the Live Activity widget): each pod whose name starts with `CustomerIO` and each
-   `CioFirebaseWrapper` line.
+   `CioFirebaseWrapper` line. FCM apps: read [FCM apps](#fcm-apps) first. If you'll keep Firebase on
+   CocoaPods, add `pod 'FirebaseMessaging'` to your app target now, because removing `CioFirebaseWrapper`
+   also removes the Firebase pods it brought in.
 2. If your `Podfile` still lists other pods, run `pod install`. CocoaPods removes the Customer.io pods
    and their frameworks from your targets.
 3. If no pods are left, run `pod deintegrate`, then delete `Podfile`, `Podfile.lock` and the `Pods`
@@ -103,10 +105,10 @@ your app registers Firebase Installation IDs in place of FCM tokens, use 12.19.0
 
 Link Firebase in one way only. Linking it from both would put two copies of Firebase's classes in your app.
 
-If Firebase is linked statically, make sure your app target's **Other Linker Flags** include `-ObjC`. CocoaPods
-can add it through its own build settings, and those go away with the pods. The adapter looks Firebase's classes up at runtime, and without `-ObjC` the
-linker can leave them out; `MessagingPushFCM.initialize` then stops the app with a message saying
-FirebaseMessaging isn't linked.
+If Firebase is linked statically, make sure your app target's **Other Linker Flags** include `-ObjC`.
+CocoaPods can add it through its own build settings, and those go away with the pods. The adapter looks
+Firebase's classes up at runtime, and without `-ObjC` the linker can leave them out;
+`MessagingPushFCM.initialize` then stops the app with a message saying FirebaseMessaging isn't linked.
 
 ## Need help?
 
