@@ -6,7 +6,10 @@ Swift package: a git tag of this repository, plus a
 [GitHub Release](https://github.com/customerio/customerio-ios/releases). Apps that install the SDK with
 CocoaPods stay on 5.3.1 and get no further fixes until they move to Swift Package Manager.
 
-Every earlier version is a Swift package too, so you can move at the version you're on and upgrade later.
+Every 5.x release is a Swift package with the same modules as its pods, so on 5.x you can move at the version
+you're on and upgrade later. On 4.x or earlier, some pods have no product at the same version (for example,
+`CioFirebaseWrapper` joined this package in 5.0.0), so upgrade to 5.x first with the guides in our
+[migration docs](https://customer.io/docs/sdk/ios/migrate-upgrade/).
 
 This guide is for native iOS apps. React Native, Expo and Flutter apps get the iOS SDK through their
 Customer.io package; follow that package's upgrade guide instead.
@@ -22,7 +25,7 @@ Customer.io package; follow that package's upgrade guide instead.
 
 | Pod in your Podfile | Swift package product |
 | :-- | :-- |
-| `CustomerIODataPipelines` or `CustomerIO/DataPipelines` | `DataPipelines` |
+| `CustomerIODataPipelines`, `CustomerIO/DataPipelines`, or `CustomerIO` with no subspec | `DataPipelines` |
 | `CustomerIOMessagingPushAPN` or `CustomerIO/MessagingPushAPN` | `MessagingPushAPN` |
 | `CustomerIOMessagingPushFCM` or `CustomerIO/MessagingPushFCM` | `MessagingPushFCM` |
 | `CioFirebaseWrapper` or `CustomerIO/FirebaseWrapper` | `CioFirebaseWrapper`, plus Firebase (see [FCM apps](#fcm-apps)) |
@@ -91,7 +94,8 @@ link Firebase Messaging itself. Do one of these:
 
 - **Firebase from Swift Package Manager (recommended).** Add `https://github.com/firebase/firebase-ios-sdk`
   with **File > Add Package Dependencies…** and add the **FirebaseMessaging** product to your app target.
-  Use Firebase 8.7.0 or later, below 14.0.0 (the range the `CioFirebaseWrapper` pod allowed).
+  Use Firebase 8.7.0 or later, below 14.0.0 (the range the `CioFirebaseWrapper` pod allowed). If your app
+  registers Firebase Installation IDs in place of FCM tokens, use 12.19.0 or later.
 - **Firebase from CocoaPods.** If your app keeps other pods, keep or add `pod 'FirebaseMessaging'` in your
   app target. Leave the Customer.io products on Swift Package Manager.
 

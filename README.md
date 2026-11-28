@@ -52,11 +52,12 @@ While our SDK supports visionOS, there are some limitations:
 
 # Getting started 
 
-See our complete SDK documentation at [https://customer.io/docs/sdk/ios/](https://customer.io/docs/sdk/ios/)
-
 Install the SDK with Swift Package Manager: in Xcode, choose **File > Add Package Dependencies…** and enter
 `https://github.com/customerio/customerio-ios.git`. Moving from CocoaPods? See
 [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
+
+For setup and usage, see our complete SDK documentation at [https://customer.io/docs/sdk/ios/](https://customer.io/docs/sdk/ios/).
+CocoaPods steps there install 5.3.1 at most, the last CocoaPods release, so use Swift Package Manager instead.
 
 Still building 5.3.1 or earlier with CocoaPods? If a CocoaPods build reports that a generated dependency
 target is below the deployment range supported by Xcode, follow the
