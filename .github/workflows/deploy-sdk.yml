@@ -161,7 +161,7 @@ jobs:
                       "type": "section",
                       "text": {
                           "type": "mrkdwn",
-                          "text": "*Version ${{ steps.semantic-release.outputs.new_release_version }}*\niOS SDK deployment progress:\n ~1. <https://github.com/${{github.repository}}/releases/tag/${{steps.semantic-release.outputs.new_release_version}}|create git tag and deploy to Swift Package Manager>~\n2. confirm the GitHub Release is published as the latest release\n\n"
+                          "text": "*Version ${{ steps.semantic-release.outputs.new_release_version }}*\niOS SDK deployment progress:\n ~1. <https://github.com/${{github.repository}}/releases/tag/${{steps.semantic-release.outputs.new_release_version}}|create git tag and deploy to Swift Package Manager>~\n2. confirm the GitHub Release\n\n"
                       }
                   }
               ]
@@ -199,7 +199,7 @@ jobs:
                       "type": "section",
                       "text": {
                           "type": "mrkdwn",
-                          "text": "iOS SDK failed deployment during step *create git tag and GitHub Release*. View <https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}|CI server logs> to learn why and fix the issue. If the log shows the tag was pushed and creating the GitHub Release failed, don't re-run this job: it finds nothing new to release and finishes green with the release still missing. Instead, publish a GitHub Release for that tag and set it as the latest release, then run this workflow manually with that tag to confirm it and build the sample apps. <https://github.com/customerio/mobile/blob/main/GIT-WORKFLOW.md|Learn more about the deployment process and how to fix errors>."
+                          "text": "iOS SDK failed deployment during step *create git tag and GitHub Release*. View <https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}|CI server logs> to learn why and fix the issue. If the log shows the tag was pushed and creating the GitHub Release failed, don't re-run this job: it finds nothing new to release and finishes green with the release still missing. Instead, publish a GitHub Release for that tag (set it as the latest release only if no newer release is published, or the wrapper SDKs' updaters will see a downgrade), then run this workflow manually with that tag to confirm it and build the sample apps. <https://github.com/customerio/mobile/blob/main/GIT-WORKFLOW.md|Learn more about the deployment process and how to fix errors>."
                       }
                   }
               ]
@@ -312,7 +312,7 @@ jobs:
                       "type": "section",
                       "text": {
                           "type": "mrkdwn",
-                          "text": "*iOS* SDK GitHub Release published as the latest release! (deployment step 2 of 2)"
+                          "text": "*iOS* SDK GitHub Release confirmed! (deployment step 2 of 2)"
                       }
                   },
                   {
@@ -322,7 +322,7 @@ jobs:
                       "type": "section",
                       "text": {
                           "type": "mrkdwn",
-                          "text": "*Version ${{ steps.get-version.outputs.version }}*\n\niOS SDK deployment progress:\n ~1. <https://github.com/${{github.repository}}/releases/tag/${{ steps.get-version.outputs.version }}|create git tag and deploy to Swift Package Manager>~\n~2. confirm the GitHub Release is published as the latest release~\n\nBuilding sample apps with this SDK version will begin automatically."
+                          "text": "*Version ${{ steps.get-version.outputs.version }}*\n\niOS SDK deployment progress:\n ~1. <https://github.com/${{github.repository}}/releases/tag/${{ steps.get-version.outputs.version }}|create git tag and deploy to Swift Package Manager>~\n~2. confirm the GitHub Release~\n\nBuilding sample apps with this SDK version will begin automatically."
                       }
                   }
               ]
