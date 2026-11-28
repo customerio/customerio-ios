@@ -476,6 +476,48 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(embeddedMessage2?.message?.queueId, "2")
     }
 
+    // MARK: - Inline messages leave the modal alone
+
+    /// Polls the store until `condition` holds, and returns whether it did before the timeout.
+    /// Unlike `waitForState`, a timeout is not a failure, so a test can assert that an
+    /// asynchronous state change never arrives.
+    private func stateBecomes(
+        within timeout: TimeInterval,
+        _ condition: @escaping (InAppMessageState) -> Bool
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if await condition(inAppMessageManager.state) { return true }
+            try? await Task.sleep(nanoseconds: 10000000)
+        } while Date() < deadline
+        return false
+    }
+
+    func test_dismissInlineMessage_givenModalDisplayed_expectModalStaysDisplayed() async {
+        // Point the shared Gist provider at this test's store, so a dismissal asked of it would show here.
+        diGraphShared.override(value: gist, forType: GistProvider.self)
+        let modalMessage = Message(queueId: "modal")
+        let inlineMessage = Message(elementId: "banner", queueId: "inline")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [inlineMessage]))
+        let inlineView = await MainActor.run { GistInlineMessageUIView(elementId: "banner") }
+        await waitUntil { await MainActor.run { inlineView.inAppMessageView != nil } }
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: inlineMessage))
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: modalMessage))
+
+        // What tearing down an inline view dispatches for its message.
+        await inAppMessageManager.dispatchAsync(action: .dismissMessage(message: inlineMessage, shouldLog: false, viaCloseAction: false))
+
+        // The inline view takes its message's view off screen...
+        await waitUntil { await MainActor.run { inlineView.inAppMessageView == nil } }
+        // ...which must not go on to dismiss the modal.
+        let modalLeftDisplayed = await stateBecomes(within: 0.5) { !$0.modalMessageState.isDisplayed }
+        XCTAssertFalse(modalLeftDisplayed, "Removing an inline message's view must not dismiss the displayed modal")
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "banner"), .dismissed(message: inlineMessage))
+        XCTAssertEqual(globalEventListener.messageDismissedCallsCount, 1, "Only the inline message is dismissed")
+    }
+
     // MARK: - Engine Action Tests
 
     func test_engineAction_givenTapAction_expectCallbackCalled() async {
@@ -506,6 +548,34 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.message.deliveryId, message.gistProperties.campaignId)
         // The reason now travels with the failure instead of being lost between the engine and the host.
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .renderFailed)
+    }
+
+    func test_engineAction_givenInlineMessageLoadingFailedWhileModalDisplayed_expectModalStaysDisplayed() async {
+        let modalMessage = Message(queueId: "modal")
+        let inlineMessage = Message(elementId: "banner", queueId: "inline")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [inlineMessage]))
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: modalMessage))
+
+        await inAppMessageManager.dispatchAsync(action: .engineAction(action: .messageLoadingFailed(message: inlineMessage, error: InAppMessageError(reason: .timeout))))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.modalMessageState, .displayed(message: modalMessage))
+        XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .timeout)
+    }
+
+    func test_engineAction_givenInlineMessageLoadingFailedWhileModalLoading_expectModalStaysLoading() async {
+        let modalMessage = Message(queueId: "modal")
+        let inlineMessage = Message(elementId: "banner", queueId: "inline")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [inlineMessage, modalMessage]))
+        var state = await inAppMessageManager.waitForState { $0.modalMessageState.isLoading }
+        XCTAssertEqual(state.modalMessageState, .loading(message: modalMessage))
+
+        await inAppMessageManager.dispatchAsync(action: .engineAction(action: .messageLoadingFailed(message: inlineMessage, error: InAppMessageError(reason: .timeout))))
+
+        state = await inAppMessageManager.state
+        XCTAssertEqual(state.modalMessageState, .loading(message: modalMessage))
     }
 
     func test_processMessageQueue_givenDismissedMessage_expectMessageNotDisplayedAgain() async {

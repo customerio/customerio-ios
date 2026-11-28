@@ -140,13 +140,13 @@ extension InlineMessageManager: GistViewDelegate {
 // MARK: - GistViewLifecycleDelegate
 
 extension InlineMessageManager: GistViewLifecycleDelegate {
-    /// For inline messages, we want to dismiss the message when the view is removed from superview
+    /// For inline messages, removing the view needs no dismissal. `GistInlineMessageUIView` removes
+    /// it only once the message is dismissed or replaced in state, and `gistProvider.dismissMessage()`
+    /// dismisses the displayed modal, never an inline message.
     public func gistViewWillRemoveFromSuperview(_ gistView: GistView) {
         logger.logWithModuleTag(
-            "GistView being removed from superview for inline message: \(currentMessage.describeForLogs)",
+            "GistView being removed from superview for inline message: \(currentMessage.describeForLogs). No action taken.",
             level: .debug
         )
-        // Trigger dismissal when inline message view is removed
-        DIGraphShared.shared.gistProvider.dismissMessage()
     }
 }

@@ -138,6 +138,8 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         case .tap:
             return state
         case .messageLoadingFailed(let message, _):
+            // An inline message isn't the modal, so its failure leaves the modal state alone.
+            guard !message.isEmbedded else { return state }
             return state.copy(modalMessageState: .dismissed(message: message))
         }
 
