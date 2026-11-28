@@ -14,6 +14,12 @@ This is the official Customer.io SDK for iOS.
 
 You'll find our [complete SDK documentation at https://customer.io/docs/sdk/ios](https://customer.io/docs/sdk/ios/). 
 
+> [!IMPORTANT]
+> **CocoaPods support ended with 5.3.1.** Later versions are released only as a Swift package, so install
+> the SDK with Swift Package Manager. If your app uses CocoaPods, follow
+> [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md) to keep getting fixes.
+> 5.3.1 and earlier stay installable from CocoaPods.
+
 **The SDK has been tested on iOS devices**. It might work on other Apple devices—tvOS, and watchOS—but we have not officially tested, nor do we officially support, non-iOS devices.
 
 ### Migrating from an older SDK version? 
@@ -36,7 +42,7 @@ We've separated our SDK into packages to minimize our impact on your app's size.
 
 This SDK supports visionOS. We have a handy [sample app](Apps/VisionOS/README.md) that demonstrates how to use the Customer.io iOS/Swift SDK. You can find the sample app in the `Apps/VisionOS` directory.
 
-We've only tested our SDK with visionOS using Swift Package Manager. If you use CocoaPods, everything might work, but we can't guarantee it. 
+Install the SDK for visionOS with Swift Package Manager, as on iOS.
 
 ### visionOS Limitations
 
@@ -48,8 +54,13 @@ While our SDK supports visionOS, there are some limitations:
 
 See our complete SDK documentation at [https://customer.io/docs/sdk/ios/](https://customer.io/docs/sdk/ios/)
 
-If a CocoaPods build reports that a generated dependency target is below the deployment range
-supported by Xcode, follow the [deployment-target normalization guide](docs/cocoapods-deployment-target-normalization.md).
+Install the SDK with Swift Package Manager: in Xcode, choose **File > Add Package Dependencies…** and enter
+`https://github.com/customerio/customerio-ios.git`. Moving from CocoaPods? See
+[Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
+
+Still building 5.3.1 or earlier with CocoaPods? If a CocoaPods build reports that a generated dependency
+target is below the deployment range supported by Xcode, follow the
+[deployment-target normalization guide](docs/cocoapods-deployment-target-normalization.md).
 
 # Contributing
 

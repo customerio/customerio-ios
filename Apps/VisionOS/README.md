@@ -60,7 +60,7 @@ Try connecting your source to a destination and observe how the data is mapped f
 
 ## Support and limitations
 
-We've only tested our SDK with visionOS using Swift Package Manager. If you use CocoaPods, everything might work but we can't guarantee it. 
+Install the SDK for visionOS with Swift Package Manager. CocoaPods support ended with 5.3.1.
 
 visionOS support has some known limitations:
 * We don't support the `MessagingPushFCM` package for visionOS. You must send push notifications over APNS.

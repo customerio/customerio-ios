@@ -14,27 +14,9 @@ Assuming that you have already [followed our instructions for installing our SDK
 
 If you have already followed these instructions and have installed a specific branch of the SDK, make sure that you have the latest changes of this branch installed. From Xcode > open "File" > Packages > Resolve Package Versions. 
 
-* **Did you install our SDK into your app via Cocoapods?**
+* **Did you install our SDK into your app via CocoaPods?**
 
-In your `Podfile`, replace any existing Customer.io entries that you have with these new entries:
-```ruby
-# Replace these:
-pod 'CustomerIO/Tracking', "~> 2.0.0"
-pod 'CustomerIO/MessagingPushFCM', "~> 2.0.0"
-
-# With these:
-branch_name = 'demo-bug-fix'
-pod 'CustomerIOCommon', :git => 'https://github.com/customerio/customerio-ios.git', :branch => branch_name
-pod 'CustomerIOMessagingPush', :git => 'https://github.com/customerio/customerio-ios.git', :branch => branch_name
-
-pod 'CustomerIODataPipelines', :git => 'https://github.com/customerio/customerio-ios.git', :branch => branch_name
-# If using FCM for push notifications, add the FCM module:
-pod 'CustomerIOMessagingPushFCM', :git => 'https://github.com/customerio/customerio-ios.git', :branch => branch_name
-# Or, use the APN push notifications module:
-pod 'CustomerIOMessagingPushAPN', :git => 'https://github.com/customerio/customerio-ios.git', :branch => branch_name
-# Do not forget to include "CustomerIOCommon" and "CustomerIOMessagingPush" as shown above. They are required 
-# when installing branch builds. 
-```
+CocoaPods support ended with 5.3.1, so branch builds are available through Swift Package Manager only. Move your app to Swift Package Manager first by following [Moving from CocoaPods to Swift Package Manager](migrate-cocoapods-to-spm.md), then follow the Swift Package Manager instructions above.
 
 ### How to capture logs from SDK to send to Customer.io team 
 
