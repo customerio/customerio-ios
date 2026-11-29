@@ -65,6 +65,8 @@ public class Message {
     let instanceId = UUID().uuidString.lowercased()
     let queueId: String?
     let priority: Int?
+    /// When Gist queued the message, which shows equal priorities oldest first; `nil` when unknown.
+    let queuedAt: Date?
     let messageId: String
     let gistProperties: GistProperties
     let properties: [String: Any]
@@ -91,6 +93,24 @@ public class Message {
         self.messageId = messageId
         self.queueId = queueId
         self.priority = priority
+        self.queuedAt = nil
+        self.gistProperties = Message.parseGistProperties(from: properties?["gist"] as? [String: Any], messageId: messageId, queueId: queueId)
+        self.properties = properties ?? [:]
+    }
+
+    // A second designated initializer, so the public one keeps its signature and stays designated:
+    // only Gist's responses and stored broadcasts know when a message was queued.
+    init(
+        messageId: String,
+        queueId: String?,
+        priority: Int?,
+        queuedAt: Date?,
+        properties: [String: Any]?
+    ) {
+        self.messageId = messageId
+        self.queueId = queueId
+        self.priority = priority
+        self.queuedAt = queuedAt
         self.gistProperties = Message.parseGistProperties(from: properties?["gist"] as? [String: Any], messageId: messageId, queueId: queueId)
         self.properties = properties ?? [:]
     }

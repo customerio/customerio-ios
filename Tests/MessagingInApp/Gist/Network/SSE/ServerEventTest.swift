@@ -89,6 +89,20 @@ class ServerEventTest: XCTestCase {
         XCTAssertEqual(event.messages?.count, 1)
     }
 
+    // A `messages` event carries the same items as v4, `queuedAt` included.
+    func testParseMessages_whenItemsCarryQueuedAt_thenMessagesKeepIt() throws {
+        let jsonData = """
+        [{"queueId": "q1", "priority": 10, "messageId": "m1", "queuedAt": "2026-11-09T09:10:00.123Z"},
+         {"queueId": "q2", "priority": 10, "messageId": "m2", "queuedAt": null}]
+        """
+        let event = ServerEvent(id: nil, type: "messages", data: jsonData)
+
+        let messages = try XCTUnwrap(event.messages)
+        XCTAssertEqual(messages.map(\.queueId), ["q1", "q2"])
+        XCTAssertEqual(try XCTUnwrap(messages[0].queuedAt).timeIntervalSince1970, 1794215400.123, accuracy: 0.000_5)
+        XCTAssertNil(messages[1].queuedAt)
+    }
+
     // MARK: - Message Parsing - Empty/Nil Cases
 
     func test_parseMessages_givenEmptyArray_expectNil() {

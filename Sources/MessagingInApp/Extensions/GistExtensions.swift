@@ -10,7 +10,7 @@ extension Message: CustomStringConvertible {
 
     // Provides string representation of Message object with all its properties for debugging purposes.
     public var description: String {
-        "Message(messageId=\(messageId), instanceId=\(instanceId), priority=\(String(describing: priority)), queueId=\(String(describing: queueId)), properties=\(gistProperties))"
+        "Message(messageId=\(messageId), instanceId=\(instanceId), priority=\(String(describing: priority)), queueId=\(String(describing: queueId)), queuedAt=\(String(describing: queuedAt)), properties=\(gistProperties))"
     }
 }
 
