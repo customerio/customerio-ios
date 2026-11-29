@@ -21,6 +21,15 @@ on:
 permissions:
   contents: read # the release commit and tag are pushed with the release App token, not GITHUB_TOKEN
 
+# Push runs go one at a time, whole runs rather than single jobs, so the waiting run is always the newest push.
+# A newer release can't start until the older run has created its GitHub Release and built its sample apps, so
+# an older run can't take "latest" back or send testers a superseded build. If several pushes wait, only the
+# newest stays queued, and its semantic-release run releases every waiting commit. Manual runs get their own
+# group so they never replace a waiting release.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'deploy-sdk-release' || format('deploy-sdk-manual-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   # We can only generate SDK size reports on macOS and we prefer to run deployments on Linux because macOS resources are limited.
   # Therefore, generating SDK reports is a separate job that runs before deployment.
@@ -49,12 +58,6 @@ jobs:
     # Never on a manual run: semantic-release would cut a new release from any unreleased commits on main,
     # when a manual run is only meant to work on the existing tag it was given.
     if: ${{ github.event_name == 'push' }}
-    # One release at a time. A newer run waits until the older one has created its GitHub Release, so a
-    # stalled older run can't publish after a newer one and take "latest" back. If a third run arrives, it
-    # replaces the waiting one, which is fine: semantic-release releases every unreleased commit up to its own.
-    concurrency:
-      group: deploy-sdk-release
-      cancel-in-progress: false
     # The release App key lives in this environment, which only `main` can use.
     environment: release
     runs-on: ubuntu-latest
