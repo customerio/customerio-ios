@@ -1,5 +1,5 @@
 > [!IMPORTANT]
-> CocoaPods support ended with 5.3.1. 5.3.2 and later are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
+> CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
 ## [5.3.2](https://github.com/customerio/customerio-ios/compare/5.3.1...5.3.2) (2026-11-27)
 

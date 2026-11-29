@@ -1,13 +1,14 @@
 # Moving from CocoaPods to Swift Package Manager
 
-CocoaPods support ended with **5.3.1**, the last version published to CocoaPods trunk. CocoaPods trunk
-stops accepting new versions in December 2026, so 5.3.2 and every later version is released only as a
+CocoaPods support ended with **5.3.2**, the last version published to CocoaPods trunk. CocoaPods trunk
+stops accepting new versions in December 2026, so every later version is released only as a
 Swift package: a git tag of this repository, plus a
 [GitHub Release](https://github.com/customerio/customerio-ios/releases). Apps that install the SDK with
-CocoaPods stay on 5.3.1 and get no further fixes until they move to Swift Package Manager.
+CocoaPods stay on 5.3.2 and get no further fixes until they move to Swift Package Manager.
 
 Every 5.x release is a Swift package with the same modules as its pods, so on 5.x you can move at the version
-you're on and upgrade later. On 4.x or earlier, some pods have no product at the same version (for example,
+you're on and upgrade later. The one exception is an app that uses the core push pod (`CustomerIOMessagingPush`)
+without an APN or FCM pod: its `MessagingPush` product arrives in 5.4.0, so move to 5.4.0 or later. On 4.x or earlier, some pods have no product at the same version (for example,
 `CioFirebaseWrapper` joined this package in 5.0.0), so upgrade to 5.x first with the
 [4.x to 5.0.0 upgrade guide](https://docs.customer.io/integrations/sdk/ios/whats-new/5.0.0-upgrade/).
 
@@ -28,6 +29,7 @@ Customer.io package; follow that package's upgrade guide instead.
 | `CustomerIODataPipelines`, `CustomerIO/DataPipelines`, or `CustomerIO` with no subspec | `DataPipelines` |
 | `CustomerIOMessagingPushAPN` or `CustomerIO/MessagingPushAPN` | `MessagingPushAPN` |
 | `CustomerIOMessagingPushFCM` or `CustomerIO/MessagingPushFCM` | `MessagingPushFCM` |
+| `CustomerIOMessagingPush` or `CustomerIO/MessagingPush`, with no APN or FCM pod | `MessagingPush`, from 5.4.0. Earlier versions have no product for it on its own. With an APN or FCM pod, it comes with that product and needs no line of its own. |
 | `CioFirebaseWrapper`, `CioFirebaseWrapper/Core`, `CioFirebaseWrapper/FirebaseMessaging` or `CustomerIO/FirebaseWrapper` | `CioFirebaseWrapper`, plus Firebase (see [FCM apps](#fcm-apps)) |
 | `CustomerIOMessagingInApp` or `CustomerIO/MessagingInApp` | `MessagingInApp` |
 | `CustomerIOMessagingInbox` or `CustomerIO/MessagingInbox` | `MessagingInbox` |
@@ -36,7 +38,7 @@ Customer.io package; follow that package's upgrade guide instead.
 | `CustomerIOLiveActivities` or `CustomerIO/LiveActivities` | `LiveActivities` |
 | `CustomerIOLiveActivitiesAttributes` or `CustomerIO/LiveActivitiesAttributes` | `LiveActivities_Attributes` |
 | `CustomerIOLiveActivitiesTemplates` or `CustomerIO/LiveActivitiesTemplates` | `LiveActivities_Templates` |
-| `CustomerIOCommon`, `CustomerIOMessagingPush`, `CustomerIOTrackingMigration`, `CustomerIO/MessagingPush`, `CustomerIO/Migration` | No product of their own. They come with the products above. |
+| `CustomerIOCommon`, `CustomerIOTrackingMigration` or `CustomerIO/Migration` | No product of their own. They come with the products above. |
 
 ## Steps
 
@@ -58,8 +60,8 @@ Customer.io package; follow that package's upgrade guide instead.
 1. In Xcode, choose **File > Add Package Dependencies…**.
 2. Enter `https://github.com/customerio/customerio-ios.git`.
 3. Set **Dependency Rule**. To move without changing SDK version, choose **Exact Version** and enter the
-   version your `Podfile.lock` had. To take the fixes after 5.3.1, choose **Up to Next Major Version**
-   starting from 5.3.2 or later.
+   version your `Podfile.lock` had. To take later fixes, choose **Up to Next Major Version**
+   starting from the version you're on.
 4. Choose **Add Package**. In the product list, add each product from the table that matches a pod you
    removed, with your app target in the **Add to Target** column.
 

@@ -15,10 +15,10 @@ This is the official Customer.io SDK for iOS.
 You'll find our [complete SDK documentation at https://customer.io/docs/sdk/ios](https://customer.io/docs/sdk/ios/). 
 
 > [!IMPORTANT]
-> **CocoaPods support ended with 5.3.1.** Later versions are released only as a Swift package, so install
+> **CocoaPods support ended with 5.3.2.** Later versions are released only as a Swift package, so install
 > the SDK with Swift Package Manager. If your app uses CocoaPods, follow
 > [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md) to keep getting fixes.
-> 5.3.1 and earlier stay installable from CocoaPods.
+> 5.3.2 and earlier stay installable from CocoaPods.
 
 **The SDK has been tested on iOS devices**. It might work on other Apple devices—tvOS, and watchOS—but we have not officially tested, nor do we officially support, non-iOS devices.
 
@@ -57,9 +57,9 @@ Install the SDK with Swift Package Manager: in Xcode, choose **File > Add Packag
 [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
 For setup and usage, see our complete SDK documentation at [https://customer.io/docs/sdk/ios/](https://customer.io/docs/sdk/ios/).
-CocoaPods steps there install 5.3.1 at most, the last CocoaPods release, so use Swift Package Manager instead.
+CocoaPods steps there install 5.3.2 at most, the last CocoaPods release, so use Swift Package Manager instead.
 
-Still building 5.3.1 or earlier with CocoaPods? If a CocoaPods build reports that a generated dependency
+Still building 5.3.2 or earlier with CocoaPods? If a CocoaPods build reports that a generated dependency
 target is below the deployment range supported by Xcode, follow the
 [deployment-target normalization guide](docs/cocoapods-deployment-target-normalization.md).
 

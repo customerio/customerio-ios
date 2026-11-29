@@ -1,7 +1,7 @@
 # CocoaPods deployment-target normalization
 
 > [!NOTE]
-> This applies to apps that install 5.3.1 or earlier with CocoaPods. CocoaPods support ended with 5.3.1,
+> This applies to apps that install 5.3.2 or earlier with CocoaPods. CocoaPods support ended with 5.3.2,
 > and later versions are released only as a Swift package. To keep getting fixes, follow
 > [Moving from CocoaPods to Swift Package Manager](migrate-cocoapods-to-spm.md).
 

@@ -60,7 +60,7 @@ Try connecting your source to a destination and observe how the data is mapped f
 
 ## Support and limitations
 
-Install the SDK for visionOS with Swift Package Manager. CocoaPods support ended with 5.3.1.
+Install the SDK for visionOS with Swift Package Manager. CocoaPods support ended with 5.3.2.
 
 visionOS support has some known limitations:
 * We don't support the `MessagingPushFCM` package for visionOS. You must send push notifications over APNS.

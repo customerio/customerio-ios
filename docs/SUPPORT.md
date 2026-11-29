@@ -16,7 +16,7 @@ If you have already followed these instructions and have installed a specific br
 
 * **Did you install our SDK into your app via CocoaPods?**
 
-CocoaPods support ended with 5.3.1, so branch builds are available through Swift Package Manager only. Move your app to Swift Package Manager first by following [Moving from CocoaPods to Swift Package Manager](migrate-cocoapods-to-spm.md), then follow the Swift Package Manager instructions above.
+CocoaPods support ended with 5.3.2, so branch builds are available through Swift Package Manager only. Move your app to Swift Package Manager first by following [Moving from CocoaPods to Swift Package Manager](migrate-cocoapods-to-spm.md), then follow the Swift Package Manager instructions above.
 
 ### How to capture logs from SDK to send to Customer.io team 
 
