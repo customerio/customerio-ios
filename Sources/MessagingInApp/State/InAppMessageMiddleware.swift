@@ -219,6 +219,7 @@ func messageQueueProcessorMiddleware(logger: Logger) -> InAppMessageMiddleware {
                 }
                 return true // Include if no `.embedded` message exists for this elementId
             }
+            .firstPerElement() // Messages are sorted by priority, so each element gets its most important one
 
         if !embedMessagesToBeShown.isEmpty {
             dispatch(.embedMessages(messages: embedMessagesToBeShown))
