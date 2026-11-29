@@ -66,14 +66,12 @@ class QueueManager {
                             return completionHandler(.failure(QueueFetchError.identityChanged))
                         }
 
-                        // Before the queue is processed, so this response's waits apply to its own messages.
-                        self.updatePriorityWaits(response: response)
                         self.processQueueResponse(
                             statusCode: response.statusCode,
                             body: data,
                             cache: QueueCacheContext(owner: requestKey?.cacheOwner, sseRevisions: sseRevisions, state: currentState),
                             inboxEnabledHeader: inboxEnabledHeader,
-                            completionHandler: completionHandler
+                            completionHandler: self.storingPriorityWaits(of: response, before: completionHandler)
                         )
                     }
                 case .failure(let error):
@@ -334,16 +332,21 @@ private extension QueueManager {
         }
     }
 
-    /// Stores the waits a 200 or 304 carries; one without the header means no waits. A 204, which
-    /// v4 doesn't send, leaves the stored waits as they are, as an error does.
-    ///
-    /// Uses `value(forHTTPHeaderField:)` because it matches case-insensitively, unlike an
-    /// `allHeaderFields` subscript.
-    func updatePriorityWaits(response: HTTPURLResponse) {
-        guard response.statusCode == 200 || response.statusCode == 304 else { return }
+    /// Wraps `completion` so that a 200 or 304 the SDK accepts stores its waits just before its
+    /// messages are handed on, and they apply to those messages. An error, a body that can't be
+    /// read included, leaves the stored waits alone, and so does a 204, which v4 doesn't send.
+    func storingPriorityWaits(
+        of response: HTTPURLResponse,
+        before completion: @escaping (Result<[Message]?, Error>) -> Void
+    ) -> (Result<[Message]?, Error>) -> Void {
+        guard let waits = PriorityWaits(queueResponse: response) else { return completion }
 
-        let waits = PriorityWaits(headerValue: response.value(forHTTPHeaderField: PriorityWaits.headerName))
-        priorityWaitStore.setWaits(waits)
-        logger.logWithModuleTag("Priority waits: high \(waits.high)s, medium \(waits.medium)s, low \(waits.low)s", level: .debug)
+        return { [priorityWaitStore, logger] result in
+            if case .success = result {
+                priorityWaitStore.setWaits(waits)
+                logger.logWithModuleTag("Priority waits: high \(waits.high)s, medium \(waits.medium)s, low \(waits.low)s", level: .debug)
+            }
+            completion(result)
+        }
     }
 }

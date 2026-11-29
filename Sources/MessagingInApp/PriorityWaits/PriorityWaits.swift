@@ -17,6 +17,15 @@ struct PriorityWaits: Codable, Equatable {
 }
 
 extension PriorityWaits {
+    /// The waits a queue response sets: a 200 or 304 sets its header's waits, or no waits when the
+    /// header is missing. Any other status sets nothing, so the stored waits stay as they are.
+    init?(queueResponse response: HTTPURLResponse) {
+        guard response.statusCode == 200 || response.statusCode == 304 else { return nil }
+
+        // `value(forHTTPHeaderField:)` matches case-insensitively, unlike an `allHeaderFields` subscript.
+        self.init(headerValue: response.value(forHTTPHeaderField: Self.headerName))
+    }
+
     /// Reads the header's value, compact JSON such as `{"high":0,"medium":1800,"low":3600}`.
     ///
     /// A missing header, or a value that isn't a JSON object, reads as no waits. A tier that is

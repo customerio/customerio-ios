@@ -55,8 +55,8 @@ class PriorityWaitStoreTest: UnitTest {
 
     func testSetClock_whenReadAfterRelaunch_thenBothClocksExact() {
         // Fractions of a second matter: a wait met exactly has to compare equal after a relaunch.
-        let anonymousShownAt = Date(timeIntervalSinceReferenceDate: 815908200.123_456_7)
-        let identifiedShownAt = Date(timeIntervalSinceReferenceDate: 815911800.987_654_3)
+        let anonymousShownAt = Date(timeIntervalSinceReferenceDate: 815908200.1234567)
+        let identifiedShownAt = Date(timeIntervalSinceReferenceDate: 815911800.9876543)
 
         store.setClock(anonymousShownAt, identified: false)
         store.setClock(identifiedShownAt, identified: true)
@@ -64,6 +64,16 @@ class PriorityWaitStoreTest: UnitTest {
         let state = storeAfterRelaunch().state
         XCTAssertEqual(state.anonymousClock, anonymousShownAt)
         XCTAssertEqual(state.identifiedClock, identifiedShownAt)
+    }
+
+    // `double()` and `date()` read a stored 0 as nil; the one encoded value keeps it.
+    func testSetClock_whenClockIsZero_thenReadsBackAsSet() {
+        store.setClock(Date(timeIntervalSince1970: 0), identified: false)
+        store.setClock(Date(timeIntervalSinceReferenceDate: 0), identified: true)
+
+        let state = storeAfterRelaunch().state
+        XCTAssertEqual(state.anonymousClock, Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(state.identifiedClock, Date(timeIntervalSinceReferenceDate: 0))
     }
 
     func testRecordShowingStarted_whenRecorded_thenKeptAfterRelaunch() {
@@ -122,7 +132,7 @@ class PriorityWaitStoreTest: UnitTest {
         XCTAssertEqual(storeAfterRelaunch().state.waits, PriorityWaits(high: 0, medium: 1800, low: 3600))
     }
 
-    func testWrites_whenConcurrent_thenNoneLost() {
+    func testRecordShowingStartedAndSetClock_whenCalledConcurrently_thenNoWriteLost() {
         let iterations = 200
 
         DispatchQueue.concurrentPerform(iterations: iterations) { index in
@@ -139,16 +149,21 @@ class PriorityWaitStoreTest: UnitTest {
         XCTAssertNotNil(state.anonymousClock)
     }
 
-    // `CustomerIO.reset()` reaches in-app as `resetState()`, which clears the cached queue by name.
-    func testResetState_whenStateStored_thenWaitsClocksAndShowingsKept() {
+    // `CustomerIO.reset()` reaches in-app as a `ResetEvent`. Its observer resets the in-app state
+    // and clears the cached queue by name.
+    func testResetEvent_whenStateStored_thenWaitsClocksAndShowingsKept() async {
         let store = diGraphShared.priorityWaitStore
         store.setWaits(PriorityWaits(high: 0, medium: 1800, low: 3600))
         store.setClock(Date(timeIntervalSince1970: 1794215400), identified: false)
         store.setClock(Date(timeIntervalSince1970: 1794219000), identified: true)
         store.recordShowingStarted(queueId: "q1")
         let stored = store.state
+        let inAppMessageManager = diGraphShared.inAppMessageManager
+        let generationBeforeReset = await inAppMessageManager.state.queueFetchGeneration
 
-        diGraphShared.gistProvider.resetState()
+        await diGraphShared.eventBusHandler.postEventAndWait(ResetEvent())
+        // Only a reset moves the generation, so once it has moved the whole reset has run.
+        await waitUntil { await inAppMessageManager.state.queueFetchGeneration > generationBeforeReset }
 
         XCTAssertEqual(storeAfterRelaunch().state, stored)
     }
@@ -156,5 +171,13 @@ class PriorityWaitStoreTest: UnitTest {
     /// A new store over the same storage, as the next launch builds.
     private func storeAfterRelaunch() -> PriorityWaitStoreImpl {
         PriorityWaitStoreImpl(keyValueStorage: diGraphShared.sharedKeyValueStorage, logger: log)
+    }
+
+    private func waitUntil(_ condition: @escaping () async -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0 ..< 200 {
+            if await condition() { return }
+            try? await Task.sleep(nanoseconds: 5000000) // 5ms
+        }
+        XCTFail("condition never became true", file: file, line: line)
     }
 }
