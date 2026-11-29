@@ -6,11 +6,12 @@ name: Deploy SDK
 
 on:
   # Manually re-run the steps after the tag for a release that already exists: confirm its GitHub Release is
-  # published and build the sample apps from it. This does not create a git tag; the tag must already exist.
+  # published and is the latest (or that a newer release is), and build the sample apps from it if it's the
+  # latest. This does not create a git tag; the tag must already exist.
   workflow_dispatch:
     inputs:
       existing-git-tag:
-        description: 'Existing release tag (example: 5.3.2) to confirm the GitHub Release for and build the sample apps from. The sample apps on main must build with that version.'
+        description: 'Existing release tag (example: 5.3.2) to confirm the GitHub Release for. Sample apps are built from it if it is the latest release; the sample apps on main must build with that version.'
         required: true
         type: string
 
@@ -48,6 +49,12 @@ jobs:
     # Never on a manual run: semantic-release would cut a new release from any unreleased commits on main,
     # when a manual run is only meant to work on the existing tag it was given.
     if: ${{ github.event_name == 'push' }}
+    # One release at a time. A newer run waits until the older one has created its GitHub Release, so a
+    # stalled older run can't publish after a newer one and take "latest" back. If a third run arrives, it
+    # replaces the waiting one, which is fine: semantic-release releases every unreleased commit up to its own.
+    concurrency:
+      group: deploy-sdk-release
+      cancel-in-progress: false
     # The release App key lives in this environment, which only `main` can use.
     environment: release
     runs-on: ubuntu-latest
@@ -222,6 +229,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.get-version.outputs.version }}
+      latest: ${{ steps.confirm.outputs.latest }}
     steps:
       # The version reaches the sample app build's shell scripts, so only accept a release version.
       # Manual runs used to be limited to `main` by the deploy environments; nothing here uses one now,
@@ -253,13 +261,13 @@ jobs:
           fi
 
       # The React Native, Expo and Flutter auto-updaters read `releases/latest`, so a tag whose release is
-      # missing, still a draft, a prerelease, or not the latest never reaches them.
+      # missing, still a draft, a prerelease, or not the latest never reaches them. Manual runs get the
+      # same check: a recovered Release that wasn't marked latest must fail here, not pass quietly.
       - name: Confirm the GitHub Release is published as the latest release
+        id: confirm
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.get-version.outputs.version }}
-          # A manual run may target an older release, which is published but rightly not the latest.
-          REQUIRE_LATEST: ${{ github.event_name == 'push' }}
         run: |
           # semantic-release creates the release in the step that pushes the tag, so the first check
           # normally passes. The retries cover the API catching up.
@@ -269,15 +277,15 @@ jobs:
             if prerelease=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" --jq '.prerelease'); then
               if [[ "$prerelease" == "true" ]]; then
                 problem="GitHub Release $VERSION is marked as a prerelease, so it can never be the latest release."
-              elif [[ "$REQUIRE_LATEST" != "true" ]]; then
-                echo "GitHub Release $VERSION is published."
-                exit 0
               elif latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name') && [[ "$latest" == "$VERSION" ]]; then
                 echo "GitHub Release $VERSION is published and is the latest release."
+                echo "latest=true" >> "$GITHUB_OUTPUT"
                 exit 0
               elif [[ -n "$latest" && "$(printf '%s\n%s\n' "$VERSION" "$latest" | sort -V | tail -n 1)" == "$latest" ]]; then
-                # A re-run after a later release: that release is rightly the latest one now.
-                echo "::warning::GitHub Release $VERSION is published. A newer release, $latest, is the latest release now."
+                # An older release (a re-run, or a manual run for an older tag): a newer release is rightly
+                # the latest. Its sample apps are not rebuilt, so testers aren't sent an older build.
+                echo "::warning::GitHub Release $VERSION is published. A newer release, $latest, is the latest release, so sample apps are not built for $VERSION."
+                echo "latest=false" >> "$GITHUB_OUTPUT"
                 exit 0
               else
                 problem="GitHub Release $VERSION is published, but releases/latest points at '${latest:-unknown}'."
@@ -295,8 +303,9 @@ jobs:
 
       - name: Notify team of successful deployment
         uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
-        # A manual run re-checks a release that was already announced.
-        if: ${{ github.event_name == 'push' }}
+        # A manual run re-checks a release that was already announced, and a superseded release builds no
+        # sample apps, which this message promises.
+        if: ${{ github.event_name == 'push' && steps.confirm.outputs.latest == 'true' }}
         with:
           # Incoming webhook URL that sends message into the correct Slack channel.
           # Help on how to get the webhook URL: https://docs.slack.dev/tools/slack-github-action/sending-data-slack-incoming-webhook/
@@ -373,8 +382,8 @@ jobs:
     name: Build sample apps with latest SDK version
     needs: [confirm-github-release]
     # Explicit, because deploy-git-tag is skipped on a manual run and the default success() would
-    # skip this job for that too.
-    if: ${{ !cancelled() && needs.confirm-github-release.result == 'success' }}
+    # skip this job for that too. Only for the latest release: these builds go to the public testers.
+    if: ${{ !cancelled() && needs.confirm-github-release.result == 'success' && needs.confirm-github-release.outputs.latest == 'true' }}
     uses: ./.github/workflows/reusable_build_sample_apps.yml
     with:
       use_latest_sdk_version: true
