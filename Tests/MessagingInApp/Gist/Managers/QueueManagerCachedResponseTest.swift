@@ -42,6 +42,7 @@ class QueueManagerCachedResponseTest: UnitTest {
             anonymousMessageManager: anonymousMessageManagerMock,
             inboxMessageCache: InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log),
             visualInboxRepository: VisualInboxRepositoryFake(),
+            priorityWaitStore: PriorityWaitStoreImpl(keyValueStorage: keyValueStore, logger: log),
             logger: log
         )
     }
