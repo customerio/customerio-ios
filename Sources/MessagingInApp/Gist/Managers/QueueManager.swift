@@ -351,8 +351,8 @@ private extension QueueManager {
     }
 
     /// Wraps `completion` so that a 200 or 304 the SDK accepts stores its waits just before its
-    /// messages are handed on, and they apply to those messages. An error, a body that can't be
-    /// read included, leaves the stored waits alone, and so does a 204, which v4 doesn't send.
+    /// messages are handed on, and they apply to those messages. An error, including a 200 whose
+    /// body isn't JSON, leaves the stored waits alone, and so does a 204, which v4 doesn't send.
     func storingPriorityWaits(
         of response: HTTPURLResponse,
         before completion: @escaping (Result<[Message]?, Error>) -> Void

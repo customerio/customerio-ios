@@ -6,8 +6,8 @@ import SharedTests
 import XCTest
 
 /// Every 200 or 304 the SDK accepts replaces the stored waits with its `X-CIO-Priority-Waits`
-/// header, and one without the header means no waits. Errors, a body that can't be read, a 204 and
-/// a response QueueManager discards for a previous identity change nothing.
+/// header, and one without the header means no waits. Errors, a 200 whose body isn't JSON, a 204
+/// and a response QueueManager discards for a previous identity change nothing.
 class QueueManagerPriorityWaitsTest: UnitTest {
     private var gistQueueNetworkMock: GistQueueNetworkMock!
     private var inAppMessageManagerMock: InAppMessageManagerMock!
@@ -119,7 +119,7 @@ class QueueManagerPriorityWaitsTest: UnitTest {
         XCTAssertEqual(priorityWaitStore.state.waits, storedWaits)
     }
 
-    // A 200 that isn't Gist's queue, such as a proxy's page, is an error and doesn't speak for the waits.
+    // A 200 whose body isn't JSON, such as a proxy's HTML page, is an error for the queue and for the waits.
     func testFetchUserQueue_whenFreshResponseBodyUnreadable_thenKeepsStoredWaits() async {
         priorityWaitStore.setWaits(storedWaits)
         stubResponse(statusCode: 200, body: Data("<html>blocked</html>".utf8), headers: [PriorityWaits.headerName: #"{"high":0,"medium":1800,"low":3600}"#])

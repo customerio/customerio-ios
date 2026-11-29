@@ -2,12 +2,15 @@ import CioInternalCommon
 import Foundation
 
 /// Everything the device keeps for priority waits.
+///
+/// Stored as JSON that later SDK versions read back, so a field added later has to be optional: a
+/// missing required field makes the whole stored value unreadable.
 struct PriorityWaitState: Codable, Equatable {
     /// The most queue ids `startedShowingQueueIds` keeps. Gist sends at most 100 queue messages
     /// plus broadcasts, so this holds every showing one response can carry, with room to spare.
     static let maxStartedShowings = 200
 
-    /// The waits the last 200 or 304 carried.
+    /// The waits of the last 200 or 304 the SDK accepted.
     var waits: PriorityWaits = .none
     /// When a message last started displaying while nobody was identified; `nil` until one has.
     var anonymousClock: Date?
@@ -46,9 +49,9 @@ protocol PriorityWaitStore: AutoMockable {
 class PriorityWaitStoreImpl: PriorityWaitStore {
     private let keyValueStorage: SharedKeyValueStorage
     private let logger: Logger
-    // A lock rather than an actor: a queue response's waits are stored before its messages are
-    // processed, and the rule reads them in the middle of a store pass, so both need synchronous
-    // access. It also keeps each read-modify-write whole.
+    // A lock rather than an actor: a queue response's waits are stored just before its messages
+    // are handed to the store, and the rule reads them in the middle of a store pass, so both need
+    // synchronous access. It also keeps each read-modify-write whole.
     private let lock = NSLock()
 
     init(keyValueStorage: SharedKeyValueStorage, logger: Logger) {

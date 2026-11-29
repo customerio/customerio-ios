@@ -123,6 +123,20 @@ class PriorityWaitStoreTest: UnitTest {
         XCTAssertEqual(store.state.startedShowingQueueIds, ["q1"])
     }
 
+    // A value as this version stores it. Later versions have to keep reading it, so a field they
+    // add has to be optional; a required one would fail here.
+    func testState_whenValueStoredByThisVersion_thenReadsEveryField() {
+        let storedByThisVersion = #"{"waits":{"high":0,"medium":1800,"low":3600},"anonymousClock":815908200.5,"identifiedClock":815911800.25,"startedShowingQueueIds":["q1","q2"]}"#
+        keyValueStorage.setData(Data(storedByThisVersion.utf8), forKey: .inAppPriorityWaitState)
+
+        XCTAssertEqual(store.state, PriorityWaitState(
+            waits: PriorityWaits(high: 0, medium: 1800, low: 3600),
+            anonymousClock: Date(timeIntervalSinceReferenceDate: 815908200.5),
+            identifiedClock: Date(timeIntervalSinceReferenceDate: 815911800.25),
+            startedShowingQueueIds: ["q1", "q2"]
+        ))
+    }
+
     func testState_whenStoredValueUnreadable_thenStartsUnset() {
         keyValueStorage.setData(Data("not json".utf8), forKey: .inAppPriorityWaitState)
 
@@ -158,12 +172,18 @@ class PriorityWaitStoreTest: UnitTest {
         store.setClock(Date(timeIntervalSince1970: 1794219000), identified: true)
         store.recordShowingStarted(queueId: "q1")
         let stored = store.state
+        let storage: SharedKeyValueStorage = keyValueStorage
+        storage.setData(Data("{}".utf8), forKey: .inAppUserQueueFetchCachedResponse)
         let inAppMessageManager = diGraphShared.inAppMessageManager
         let generationBeforeReset = await inAppMessageManager.state.queueFetchGeneration
 
         await diGraphShared.eventBusHandler.postEventAndWait(ResetEvent())
-        // Only a reset moves the generation, so once it has moved the whole reset has run.
-        await waitUntil { await inAppMessageManager.state.queueFetchGeneration > generationBeforeReset }
+        // The reset runs in two halves, in either order: the store's reset, the only thing that
+        // moves the generation, and clearing the cached queue by name. Wait for both.
+        await waitUntil {
+            let generation = await inAppMessageManager.state.queueFetchGeneration
+            return generation > generationBeforeReset && storage.data(.inAppUserQueueFetchCachedResponse) == nil
+        }
 
         XCTAssertEqual(storeAfterRelaunch().state, stored)
     }
