@@ -17,8 +17,9 @@ struct PriorityWaits: Codable, Equatable {
 }
 
 extension PriorityWaits {
-    /// The waits a queue response sets: a 200 or 304 sets its header's waits, or no waits when the
-    /// header is missing. Any other status sets nothing, so the stored waits stay as they are.
+    /// The waits a 200 or 304 sets once the SDK accepts it: its header's waits, or no waits when the
+    /// header is missing. `nil` for any other status, which sets nothing. The caller decides
+    /// whether the response is accepted; one that turns out to be an error sets nothing either.
     init?(queueResponse response: HTTPURLResponse) {
         guard response.statusCode == 200 || response.statusCode == 304 else { return nil }
 
