@@ -21,11 +21,12 @@ on:
 permissions:
   contents: read # the release commit and tag are pushed with the release App token, not GITHUB_TOKEN
 
-# Push runs go one at a time, whole runs rather than single jobs, so the waiting run is always the newest push.
-# A newer release can't start until the older run has created its GitHub Release and built its sample apps, so
-# an older run can't take "latest" back or send testers a superseded build. If several pushes wait, only the
-# newest stays queued, and its semantic-release run releases every waiting commit. Manual runs get their own
-# group so they never replace a waiting release.
+# Push runs go one at a time, whole runs rather than single jobs. A newer release can't start until the older
+# run has created its GitHub Release and built its sample apps, so an older run can't take "latest" back.
+# Only one run waits: a later arrival replaces it. Pushes arrive in order, so the waiting run is normally the
+# newest, and its semantic-release run releases every waiting commit. If a re-run of an older push replaces it
+# instead, that re-run finds main ahead and releases nothing, and the waiting commits go out with the next push
+# to main (or re-run the latest push's run). Manual runs get their own group so they never replace a release.
 concurrency:
   group: ${{ github.event_name == 'push' && 'deploy-sdk-release' || format('deploy-sdk-manual-{0}', github.run_id) }}
   cancel-in-progress: false
