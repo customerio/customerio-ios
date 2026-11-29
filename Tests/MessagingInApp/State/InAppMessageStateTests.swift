@@ -493,7 +493,7 @@ class InAppMessageStateTests: IntegrationTest {
         return false
     }
 
-    func test_dismissInlineMessage_givenModalDisplayed_expectModalStaysDisplayed() async {
+    func test_dismissInlineMessage_whenModalDisplayed_thenModalStaysDisplayed() async {
         // Point the shared Gist provider at this test's store, so a dismissal asked of it would show here.
         diGraphShared.override(value: gist, forType: GistProvider.self)
         let modalMessage = Message(queueId: "modal")
@@ -550,7 +550,7 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .renderFailed)
     }
 
-    func test_engineAction_givenInlineMessageLoadingFailedWhileModalDisplayed_expectModalStaysDisplayed() async {
+    func test_messageLoadingFailed_whenInlineMessageFailsWithModalDisplayed_thenModalStaysDisplayed() async {
         let modalMessage = Message(queueId: "modal")
         let inlineMessage = Message(elementId: "banner", queueId: "inline")
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
@@ -564,7 +564,7 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .timeout)
     }
 
-    func test_engineAction_givenInlineMessageLoadingFailedWhileModalLoading_expectModalStaysLoading() async {
+    func test_messageLoadingFailed_whenInlineMessageFailsWithModalLoading_thenModalStaysLoading() async {
         let modalMessage = Message(queueId: "modal")
         let inlineMessage = Message(elementId: "banner", queueId: "inline")
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
