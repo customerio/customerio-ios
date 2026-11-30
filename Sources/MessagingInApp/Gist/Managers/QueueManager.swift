@@ -354,11 +354,13 @@ class QueueManager {
 extension QueueManager {
     /// Replaces `list` in the cached queue body with the messages an SSE event delivered, so a later 304
     /// replays them instead of the queue as it was before they arrived. The SDK applies each SSE event as
-    /// the whole current list, so the cached list is replaced the same way. Only a body cached for
-    /// `state`'s identity is updated.
+    /// the whole current list, so the cached list is replaced the same way, except that the in-app list
+    /// keeps its cached broadcasts: SSE `messages` never carries them, and a replay without them would
+    /// clear every broadcast and its frequency and dismissal tracking. Only a body cached for `state`'s
+    /// identity is updated.
     func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, state: InAppMessageState) {
         guard let owner = QueueFetchKey(state: state)?.cacheOwner else { return }
-        guard let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
+        guard var messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
             logger.logWithModuleTag("Gist: Could not save SSE \(list.rawValue) to the cached queue", level: .debug)
             return
         }
@@ -371,8 +373,21 @@ extension QueueManager {
               var body = (try? JSONSerialization.jsonObject(with: cachedBody)) as? [String: Any]
         else { return }
 
+        if list == .inApp {
+            messages += cachedBroadcasts(in: body[list.rawValue], missingFrom: messages)
+        }
         body[list.rawValue] = messages
         guard let updatedBody = try? JSONSerialization.data(withJSONObject: body) else { return }
         cachedFetchUserQueueResponse = updatedBody
+    }
+
+    /// The cached in-app entries the SDK treats as broadcasts (`Message.isAnonymousMessage`) whose queue id
+    /// `messages` doesn't already carry.
+    private func cachedBroadcasts(in cached: Any?, missingFrom messages: [Any]) -> [Any] {
+        let queueIds = Set(messages.compactMap { ($0 as? [String: Any])?["queueId"] as? String })
+        return ((cached as? [[String: Any]]) ?? []).filter { entry in
+            guard let message = InAppMessageResponse(dictionary: entry)?.toMessage() else { return false }
+            return message.isAnonymousMessage && !queueIds.contains(message.queueId ?? "")
+        }
     }
 }

@@ -10,6 +10,7 @@ import XCTest
 class QueueManagerCachedResponseTest: UnitTest {
     private var gistQueueNetworkMock: GistQueueNetworkMock!
     private var inAppMessageManagerMock: InAppMessageManagerMock!
+    private var anonymousMessageManagerMock: AnonymousMessageManagerMock!
     private var queueManager: QueueManager!
 
     private var keyValueStore: SharedKeyValueStorage!
@@ -18,6 +19,8 @@ class QueueManagerCachedResponseTest: UnitTest {
     private let emptyBody = #"{"inAppMessages":[],"inboxMessages":[]}"#.data(using: .utf8)!
     private let sseInboxJson = #"[{"queueId":"q-sse","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}]"#
     private let sseInAppJson = #"[{"queueId":"q-sse","priority":1,"messageId":"m-sse"}]"#
+    // A broadcast: only a 200 carries these, SSE `messages` never does.
+    private let broadcastJson = #"{"queueId":"q-broadcast","priority":1,"messageId":"m-broadcast","properties":{"gist":{"broadcast":{"frequency":{"count":2,"delay":0}}}}}"#
 
     override func setUp() {
         super.setUp()
@@ -35,7 +38,7 @@ class QueueManagerCachedResponseTest: UnitTest {
             return Task { state }
         }
 
-        let anonymousMessageManagerMock = AnonymousMessageManagerMock()
+        anonymousMessageManagerMock = AnonymousMessageManagerMock()
         anonymousMessageManagerMock.getEligibleMessagesReturnValue = []
 
         queueManager = QueueManager(
@@ -176,6 +179,24 @@ class QueueManagerCachedResponseTest: UnitTest {
         guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
         XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse"])
         XCTAssertEqual(dispatchedInboxQueueIds.last, [])
+    }
+
+    // SSE `messages` never carries broadcasts, so writing it over the cached in-app list would drop them
+    // from the next 304 replay, and the SDK would then clear every broadcast and its frequency tracking.
+    func test_fetchUserQueue_givenSseInAppMessagesThenNotModified_expectCachedBroadcastsKept() async {
+        let cachedBody = #"{"inAppMessages":[\#(broadcastJson),{"queueId":"q-old","priority":1,"messageId":"m-old"}],"inboxMessages":[]}"#
+        stubResponse(statusCode: 200, body: Data(cachedBody.utf8))
+        _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+
+        queueManager.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: InAppMessageState(userId: "user-a"))
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+
+        XCTAssertEqual(anonymousMessageManagerMock.updateMessagesLocalStoreReceivedArguments?.compactMap(\.queueId), ["q-broadcast"])
+        let replayed = (try? JSONSerialization.jsonObject(with: keyValueStore.data(.inAppUserQueueFetchCachedResponse) ?? Data())) as? [String: Any]
+        let replayedIds = (replayed?["inAppMessages"] as? [[String: Any]])?.compactMap { $0["queueId"] as? String }
+        XCTAssertEqual(replayedIds, ["q-sse", "q-broadcast"])
     }
 
     func test_cacheSseMessages_givenBodyCachedForAnotherUser_expectBodyUnchanged() async {
