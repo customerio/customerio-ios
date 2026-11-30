@@ -12,6 +12,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     private var inAppMessageManagerMock: InAppMessageManagerMock!
     private var anonymousMessageManagerMock: AnonymousMessageManagerMock!
     private var queueManager: QueueManager!
+    private var logManager: LogManager!
 
     private var keyValueStore: SharedKeyValueStorage!
 
@@ -49,6 +50,10 @@ class QueueManagerCachedResponseTest: UnitTest {
             inboxMessageCache: InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log),
             visualInboxRepository: VisualInboxRepositoryFake(),
             logger: log
+        )
+        logManager = LogManager(
+            gistQueueNetwork: gistQueueNetworkMock,
+            inboxMessageCache: InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log)
         )
     }
 
@@ -95,7 +100,7 @@ class QueueManagerCachedResponseTest: UnitTest {
 
         assertSuccessWithQueue(result)
         XCTAssertEqual(dispatchedInboxMessageCounts, [1])
-        XCTAssertEqual(keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner), "identified:user-a")
+        XCTAssertEqual(keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner), QueueFetchKey(state: InAppMessageState(userId: "user-a"))?.cacheOwner)
 
         let otherUserResult = await fetchUserQueue(state: InAppMessageState(userId: "user-b"))
         assertSuccessWithoutQueue(otherUserResult)
@@ -208,7 +213,150 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(keyValueStore.data(.inAppUserQueueFetchCachedResponse), emptyBody)
     }
 
+    // The server answers 304 for a user within one workspace and region. The same user ID under another
+    // site ID, public key or data center has its own queue, so the body cached for the first is never the answer.
+    func test_fetchUserQueue_givenNotModifiedForSameUserInAnotherWorkspace_expectCachedBodyNotReused() async {
+        let cachedFor = InAppMessageState(siteId: "site", dataCenter: "us", userId: "user-a")
+        let elsewhere = [
+            "site ID": InAppMessageState(siteId: "other-site", dataCenter: "us", userId: "user-a"),
+            "data center": InAppMessageState(siteId: "site", dataCenter: "eu", userId: "user-a"),
+            "public key": InAppMessageState(siteId: "site", publicKey: "pk_other", dataCenter: "us", userId: "user-a")
+        ]
+        for (what, state) in elsewhere {
+            stubResponse(statusCode: 200, body: body)
+            _ = await fetchUserQueue(state: cachedFor)
+
+            stubResponse(statusCode: 304, body: Data())
+            let result = await fetchUserQueue(state: state)
+
+            guard case .success(let messages) = result else { return XCTFail("expected success under another \(what), got \(result)") }
+            XCTAssertNil(messages, "expected a body cached under another \(what) not to be replayed")
+        }
+    }
+
+    // An older SDK version stored the owner without the workspace. Its body is the requester's, as it always
+    // was, so an upgrade doesn't leave a 304 with nothing to replay.
+    func test_fetchUserQueue_givenCachedBodyOwnedInOlderFormat_expectReusedThenOwnedByRequester() async {
+        let state = InAppMessageState(siteId: "site", dataCenter: "us", userId: "user-a")
+        keyValueStore.setData(body, forKey: .inAppUserQueueFetchCachedResponse)
+        keyValueStore.setString("identified:user-a", forKey: .inAppUserQueueFetchCachedResponseOwner)
+
+        stubResponse(statusCode: 304, body: Data())
+        let result = await fetchUserQueue(state: state)
+
+        assertSuccessWithQueue(result)
+        XCTAssertEqual(keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner), QueueFetchKey(state: state)?.cacheOwner)
+    }
+
+    // Views and deletes change the server's queue without a new body, so the cached one has to follow them,
+    // or a 304 after a restart brings back what the user already viewed or deleted.
+    func test_fetchUserQueue_givenInboxMessageDeletedThenNotModified_expectDeletedMessageNotReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        let cachedBody = #"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#
+        stubResponse(statusCode: 200, body: Data(cachedBody.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: Data())
+        await markInboxMessageDeleted("q-a", state: user)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-b"])
+    }
+
+    func test_fetchUserQueue_givenInAppMessageViewedThenNotModified_expectViewedMessageNotReplayedAndBroadcastKept() async {
+        let user = InAppMessageState(userId: "user-a")
+        let cachedBody = #"{"inAppMessages":[\#(inAppJson("q-m")),\#(broadcastJson)],"inboxMessages":[]}"#
+        stubResponse(statusCode: 200, body: Data(cachedBody.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: Data())
+        runMessageMetricsMiddleware(.displayMessage(message: message(inAppJson("q-m"))), state: user)
+        // A broadcast's view is logged too, but the server keeps it and the SDK tracks its frequency from the replay.
+        await logView(message(broadcastJson), state: user)
+
+        XCTAssertEqual(cachedInAppQueueIds, ["q-broadcast"])
+    }
+
+    // The SDK marks a persistent message shown, and logs its view, only when it is closed via its close action.
+    func test_persistentMessage_givenShownAndDismissedNotViaClose_expectStillCached() async {
+        let user = InAppMessageState(userId: "user-a")
+        let persistent = inAppJson("q-p", persistent: true)
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(persistent)],"inboxMessages":[]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: Data())
+        runMessageMetricsMiddleware(.displayMessage(message: message(persistent)), state: user)
+        runMessageMetricsMiddleware(.dismissMessage(message: message(persistent), shouldLog: true, viaCloseAction: false), state: user)
+
+        XCTAssertEqual(cachedInAppQueueIds, ["q-p"])
+    }
+
+    func test_persistentMessage_givenClosedViaCloseAction_expectDroppedFromCache() async {
+        let user = InAppMessageState(userId: "user-a")
+        let persistent = inAppJson("q-p", persistent: true)
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(persistent)],"inboxMessages":[]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: Data())
+        runMessageMetricsMiddleware(.displayMessage(message: message(persistent)), state: user)
+        runMessageMetricsMiddleware(.dismissMessage(message: message(persistent), shouldLog: true, viaCloseAction: true), state: user)
+
+        XCTAssertEqual(cachedInAppQueueIds, [])
+    }
+
+    func test_viewAndDelete_givenServerCallFailed_expectCachedBodyUnchanged() async {
+        let user = InAppMessageState(userId: "user-a")
+        let cachedBody = Data(#"{"inAppMessages":[\#(inAppJson("q-m"))],"inboxMessages":[\#(inboxJson("q-a"))]}"#.utf8)
+        stubResponse(statusCode: 200, body: cachedBody)
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 500, body: Data())
+        await logView(message(inAppJson("q-m")), state: user)
+        await markInboxMessageDeleted("q-a", state: user)
+
+        XCTAssertEqual(keyValueStore.data(.inAppUserQueueFetchCachedResponse), cachedBody)
+    }
+
     // MARK: - Helpers
+
+    private func inboxJson(_ queueId: String) -> String {
+        #"{"queueId":"\#(queueId)","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}"#
+    }
+
+    private func inAppJson(_ queueId: String, persistent: Bool = false) -> String {
+        #"{"queueId":"\#(queueId)","priority":1,"messageId":"m-\#(queueId)","properties":{"gist":{"persistent":\#(persistent)}}}"#
+    }
+
+    private func message(_ json: String) -> Message {
+        let dictionary = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+        return InAppMessageResponse(dictionary: dictionary)!.toMessage()
+    }
+
+    /// Queue ids in the cached body's in-app list, the list a 304 replays.
+    private var cachedInAppQueueIds: [String]? {
+        let body = (try? JSONSerialization.jsonObject(with: keyValueStore.data(.inAppUserQueueFetchCachedResponse) ?? Data())) as? [String: Any]
+        return (body?["inAppMessages"] as? [[String: Any]])?.compactMap { $0["queueId"] as? String }
+    }
+
+    /// Runs `action` through the SDK's own metrics middleware, which decides whether a view is logged.
+    private func runMessageMetricsMiddleware(_ action: InAppMessageAction, state: InAppMessageState) {
+        let middleware = messageMetricsMiddleware(logger: log, logManager: logManager, anonymousMessageManager: anonymousMessageManagerMock)
+        middleware({ _ in }, { state })({ _ in })(action)
+    }
+
+    private func logView(_ message: Message, state: InAppMessageState) async {
+        await withCheckedContinuation { continuation in
+            logManager.logView(state: state, message: message) { _ in continuation.resume() }
+        }
+    }
+
+    private func markInboxMessageDeleted(_ queueId: String, state: InAppMessageState) async {
+        await withCheckedContinuation { continuation in
+            logManager.markInboxMessageDeleted(state: state, queueId: queueId) { _ in continuation.resume() }
+        }
+    }
 
     /// A 304 that could not reuse a cached body reports success with no queue.
     private func assertSuccessWithoutQueue(_ result: Result<[Message]?, Error>, file: StaticString = #filePath, line: UInt = #line) {

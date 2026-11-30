@@ -45,7 +45,7 @@ class SseConnectionManagerTest: XCTestCase {
         )
         // The last queue response cached for this user, before SSE delivers anything.
         queueStore.setData(Data(#"{"inAppMessages":[],"inboxMessages":[]}"#.utf8), forKey: .inAppUserQueueFetchCachedResponse)
-        queueStore.setString("identified:test-user", forKey: .inAppUserQueueFetchCachedResponseOwner)
+        queueStore.setString(QueueFetchKey(state: inAppMessageManagerMock.underlyingState)?.cacheOwner, forKey: .inAppUserQueueFetchCachedResponseOwner)
 
         // Setup empty retry decision stream
         let (stream, _) = AsyncStreamBackport.makeStream(of: (RetryDecision, UInt64).self)
