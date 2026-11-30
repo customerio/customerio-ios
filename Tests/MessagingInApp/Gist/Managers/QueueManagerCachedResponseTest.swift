@@ -42,18 +42,20 @@ class QueueManagerCachedResponseTest: UnitTest {
         anonymousMessageManagerMock = AnonymousMessageManagerMock()
         anonymousMessageManagerMock.getEligibleMessagesReturnValue = []
 
+        // One instance, as the graph's singleton is for both.
+        let inboxMessageCache = InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log)
         queueManager = QueueManager(
             keyValueStore: keyValueStore,
             gistQueueNetwork: gistQueueNetworkMock,
             inAppMessageManager: inAppMessageManagerMock,
             anonymousMessageManager: anonymousMessageManagerMock,
-            inboxMessageCache: InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log),
+            inboxMessageCache: inboxMessageCache,
             visualInboxRepository: VisualInboxRepositoryFake(),
             logger: log
         )
         logManager = LogManager(
             gistQueueNetwork: gistQueueNetworkMock,
-            inboxMessageCache: InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log)
+            inboxMessageCache: inboxMessageCache
         )
     }
 
@@ -317,6 +319,77 @@ class QueueManagerCachedResponseTest: UnitTest {
         await markInboxMessageDeleted("q-a", state: user)
 
         XCTAssertEqual(keyValueStore.data(.inAppUserQueueFetchCachedResponse), cachedBody)
+    }
+
+    // The SDK can't order an SSE snapshot or a poll response against its own view or delete call, so one
+    // built before the server applied it can land after the call returned. Writing it as-is would put the
+    // message back in the cached body, and a 304 after a restart would replay it.
+    func test_cacheSseMessages_givenInboxMessageDeletedThenSnapshotStillHasIt_expectDeletedMessageNotReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: Data())
+        await markInboxMessageDeleted("q-a", state: user)
+        queueManager.cacheSseMessages(.inbox, messagesJson: "[\(inboxJson("q-a")),\(inboxJson("q-b"))]", state: user)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-b"])
+    }
+
+    func test_cacheSseMessages_givenInAppMessageViewedThenSnapshotStillHasIt_expectViewedMessageNotCached() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(inAppJson("q-m"))],"inboxMessages":[]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: Data())
+        runMessageMetricsMiddleware(.displayMessage(message: message(inAppJson("q-m"))), state: user)
+        queueManager.cacheSseMessages(.inApp, messagesJson: "[\(inAppJson("q-m")),\(inAppJson("q-n"))]", state: user)
+
+        XCTAssertEqual(cachedInAppQueueIds, ["q-n"])
+    }
+
+    func test_cacheSseMessages_givenBroadcastViewed_expectBroadcastKept() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(broadcastJson),\#(inAppJson("q-m"))],"inboxMessages":[]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: Data())
+        await logView(message(broadcastJson), state: user)
+        queueManager.cacheSseMessages(.inApp, messagesJson: "[\(inAppJson("q-m"))]", state: user)
+
+        XCTAssertEqual(cachedInAppQueueIds, ["q-m", "q-broadcast"])
+    }
+
+    func test_cacheSseMessages_givenDeleteFailedThenSnapshotHasIt_expectMessageReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a"))]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 500, body: Data())
+        await markInboxMessageDeleted("q-a", state: user)
+        queueManager.cacheSseMessages(.inbox, messagesJson: "[\(inboxJson("q-a")),\(inboxJson("q-b"))]", state: user)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-a", "q-b"])
+    }
+
+    // A poll in flight while the message is on screen can answer after its view was logged.
+    func test_fetchUserQueue_givenInAppMessageViewedThenOlderPollStillHasIt_expectViewedMessageNotCached() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(inAppJson("q-m"))],"inboxMessages":[]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: Data())
+        runMessageMetricsMiddleware(.displayMessage(message: message(inAppJson("q-m"))), state: user)
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(inAppJson("q-m")),\#(inAppJson("q-n"))],"inboxMessages":[]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(cachedInAppQueueIds, ["q-n"])
     }
 
     // MARK: - Helpers
