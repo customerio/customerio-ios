@@ -174,7 +174,7 @@ class QueueManager {
         cachedResponseLock.lock()
         defer { cachedResponseLock.unlock() }
 
-        cachedFetchUserQueueResponse = body
+        cachedFetchUserQueueResponse = inboxMessageCache.withoutRemovedMessages(body)
         cachedFetchUserQueueResponseOwner = owner
     }
 
@@ -357,8 +357,9 @@ extension QueueManager {
     /// replays them instead of the queue as it was before they arrived. The SDK applies each SSE event as
     /// the whole current list, so the cached list is replaced the same way, except that the in-app list
     /// keeps its cached broadcasts: SSE `messages` never carries them, and a replay without them would
-    /// clear every broadcast and its frequency and dismissal tracking. Only a body cached for `state`'s
-    /// identity is updated.
+    /// clear every broadcast and its frequency and dismissal tracking. A message this process already
+    /// logged as viewed or deleted stays out, even when the snapshot still carries it. Only a body cached
+    /// for `state`'s identity is updated.
     func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, state: InAppMessageState) {
         guard let owner = QueueFetchKey(state: state)?.cacheOwner else { return }
         guard let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
@@ -366,7 +367,7 @@ extension QueueManager {
             return
         }
 
-        Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore) { cached in
+        Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore, inboxMessageCache: inboxMessageCache) { cached in
             list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
         }
     }
@@ -376,11 +377,12 @@ extension QueueManager {
     static let sharedCachedResponseLock = NSLock()
 
     /// Replaces `list` in the cached queue body with what `update` returns for the cached list (nil keeps
-    /// it), only when the body was cached for `owner`.
+    /// it), less the messages `inboxMessageCache` recorded as removed, only when the body was cached for `owner`.
     static func updateCachedList(
         _ list: QueueMessageList,
         owner: String,
         keyValueStore: SharedKeyValueStorage,
+        inboxMessageCache: InboxMessageCacheManager,
         update: ([Any]?) -> [Any]?
     ) {
         sharedCachedResponseLock.lock()
@@ -393,6 +395,7 @@ extension QueueManager {
         else { return }
 
         body[list.rawValue] = updatedList
+        inboxMessageCache.dropRemovedMessages(from: &body)
         guard let updatedBody = try? JSONSerialization.data(withJSONObject: body) else { return }
         keyValueStore.setData(updatedBody, forKey: .inAppUserQueueFetchCachedResponse)
     }
