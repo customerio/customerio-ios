@@ -22,4 +22,4 @@ The SDK project leverages several CLI tools essential for Swift/iOS development.
 
 ### Generate boilerplate code 
 
-Dependency injection graphs and mocks are automatically generated for you (See `*.generated.swift` files to see examples of what gets generated). Anytime that you modify code in the SDK project and you get compile time errors, it's probably because the generated files are out-of-date. Run `make generate` to generate the files. 
+Dependency injection graphs and mocks are automatically generated for you (See `*.generated.swift` files to see examples of what gets generated). Anytime that you modify code in the SDK project and you get compile time errors, it's probably because the generated files are out-of-date. Run `make generate` to generate the files.
