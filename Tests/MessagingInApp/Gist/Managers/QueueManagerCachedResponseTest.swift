@@ -15,6 +15,9 @@ class QueueManagerCachedResponseTest: UnitTest {
     private var keyValueStore: SharedKeyValueStorage!
 
     private let body = #"{"inAppMessages":[],"inboxMessages":[{"queueId":"q1","sentAt":"2026-01-01T00:00:00.000Z","topics":["cio_inbox"]}]}"#.data(using: .utf8)!
+    private let emptyBody = #"{"inAppMessages":[],"inboxMessages":[]}"#.data(using: .utf8)!
+    private let sseInboxJson = #"[{"queueId":"q-sse","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}]"#
+    private let sseInAppJson = #"[{"queueId":"q-sse","priority":1,"messageId":"m-sse"}]"#
 
     override func setUp() {
         super.setUp()
@@ -147,6 +150,43 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertNil(keyValueStore.data(.inAppUserQueueFetchCachedResponse))
     }
 
+    // SSE delivered a message after the last 200, then the app restarted and the server answered 304.
+    // The body lives in storage, so it outlives the process; the replay has to carry what SSE delivered.
+    func test_fetchUserQueue_givenSseInboxMessagesThenNotModified_expectSseMessagesReplayed() async {
+        stubResponse(statusCode: 200, body: emptyBody)
+        _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+
+        queueManager.cacheSseMessages(.inbox, messagesJson: sseInboxJson, state: InAppMessageState(userId: "user-a"))
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-sse"])
+    }
+
+    func test_fetchUserQueue_givenSseInAppMessagesThenNotModified_expectSseMessagesReplayed() async {
+        stubResponse(statusCode: 200, body: emptyBody)
+        _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+
+        queueManager.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: InAppMessageState(userId: "user-a"))
+
+        stubResponse(statusCode: 304, body: Data())
+        let result = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+
+        guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse"])
+        XCTAssertEqual(dispatchedInboxQueueIds.last, [])
+    }
+
+    func test_cacheSseMessages_givenBodyCachedForAnotherUser_expectBodyUnchanged() async {
+        stubResponse(statusCode: 200, body: emptyBody)
+        _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+
+        queueManager.cacheSseMessages(.inbox, messagesJson: sseInboxJson, state: InAppMessageState(userId: "user-b"))
+
+        XCTAssertEqual(keyValueStore.data(.inAppUserQueueFetchCachedResponse), emptyBody)
+    }
+
     // MARK: - Helpers
 
     /// A 304 that could not reuse a cached body reports success with no queue.
@@ -181,6 +221,14 @@ class QueueManagerCachedResponseTest: UnitTest {
     private var dispatchedInboxMessageCounts: [Int] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
             if case .processInboxMessages(let messages) = invocation.action { return messages.count }
+            return nil
+        }
+    }
+
+    /// Queue ids of every `processInboxMessages` dispatched so far, in order.
+    private var dispatchedInboxQueueIds: [[String]] {
+        inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
+            if case .processInboxMessages(let messages) = invocation.action { return messages.map(\.queueId) }
             return nil
         }
     }

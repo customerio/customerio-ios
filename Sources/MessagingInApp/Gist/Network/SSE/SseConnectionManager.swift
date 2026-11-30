@@ -69,6 +69,7 @@ protocol SseConnectionManagerProtocol: AutoMockable {
 actor SseConnectionManager: SseConnectionManagerProtocol {
     private let logger: Logger
     private let inAppMessageManager: InAppMessageManager
+    private let queueManager: QueueManager
     private let sseService: SseServiceProtocol
     private let retryHelper: SseRetryHelperProtocol
     private let heartbeatTimer: HeartbeatTimerProtocol
@@ -90,12 +91,15 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
     init(
         logger: Logger,
         inAppMessageManager: InAppMessageManager,
+        // Defaulted until `make generate` passes it from the graph; both resolve the same singleton.
+        queueManager: QueueManager = DIGraphShared.shared.queueManager,
         sseService: SseServiceProtocol,
         retryHelper: SseRetryHelperProtocol,
         heartbeatTimer: HeartbeatTimerProtocol
     ) {
         self.logger = logger
         self.inAppMessageManager = inAppMessageManager
+        self.queueManager = queueManager
         self.sseService = sseService
         self.retryHelper = retryHelper
         self.heartbeatTimer = heartbeatTimer
@@ -382,10 +386,10 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             await handleHeartbeatEvent(event, generation: generation)
 
         case .messages:
-            handleMessagesEvent(event)
+            await handleMessagesEvent(event)
 
         case .inboxMessages:
-            handleInboxMessagesEvent(event)
+            await handleInboxMessagesEvent(event)
 
         case .ttlExceeded:
             logger.logWithModuleTag("SSE Manager: TTL exceeded - reconnecting", level: .info)
@@ -418,7 +422,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         await heartbeatTimer.startTimer(timeoutSeconds: timeoutWithBuffer, generation: generation)
     }
 
-    private func handleMessagesEvent(_ event: ServerEvent) {
+    private func handleMessagesEvent(_ event: ServerEvent) async {
         logger.logWithModuleTag("SSE Manager: Message event received", level: .info)
 
         guard let messages = event.messages, !messages.isEmpty else {
@@ -430,9 +434,10 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         // Dispatch to message queue processor (same as polling does)
         inAppMessageManager.dispatch(action: .processMessageQueue(messages: messages))
+        await queueManager.cacheSseMessages(.inApp, messagesJson: event.data, state: inAppMessageManager.state)
     }
 
-    private func handleInboxMessagesEvent(_ event: ServerEvent) {
+    private func handleInboxMessagesEvent(_ event: ServerEvent) async {
         logger.logWithModuleTag("SSE Manager: Inbox messages event received", level: .info)
 
         guard let inboxMessages = event.inboxMessages else {
@@ -444,6 +449,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         // Dispatch to inbox message processor (same as polling does)
         inAppMessageManager.dispatch(action: .processInboxMessages(messages: inboxMessages))
+        await queueManager.cacheSseMessages(.inbox, messagesJson: event.data, state: inAppMessageManager.state)
     }
 
     // MARK: - Heartbeat Timeout Handler

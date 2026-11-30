@@ -1,6 +1,12 @@
 import CioInternalCommon
 import Foundation
 
+/// A message list in the queue response, by its key in the response body.
+enum QueueMessageList: String {
+    case inApp = "inAppMessages"
+    case inbox = "inboxMessages"
+}
+
 // sourcery: InjectRegisterShared = "QueueManager"
 // sourcery: InjectSingleton
 class QueueManager {
@@ -340,5 +346,30 @@ class QueueManager {
             }
         }
         await repository.enableAndLoad()
+    }
+}
+
+// MARK: - SSE deliveries
+
+extension QueueManager {
+    /// Replaces `list` in the cached queue body with the messages an SSE event delivered, so a later 304
+    /// replays them instead of the queue as it was before they arrived. Each SSE event carries the whole
+    /// current list, as the queue response does. Only a body cached for `state`'s identity is updated.
+    func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, state: InAppMessageState) {
+        guard let owner = QueueFetchKey(state: state)?.cacheOwner,
+              let messages = try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8)) as? [Any]
+        else { return }
+
+        cachedResponseLock.lock()
+        defer { cachedResponseLock.unlock() }
+
+        guard cachedFetchUserQueueResponseOwner == owner,
+              let cachedBody = cachedFetchUserQueueResponse,
+              var body = (try? JSONSerialization.jsonObject(with: cachedBody)) as? [String: Any]
+        else { return }
+
+        body[list.rawValue] = messages
+        guard let updatedBody = try? JSONSerialization.data(withJSONObject: body) else { return }
+        cachedFetchUserQueueResponse = updatedBody
     }
 }
