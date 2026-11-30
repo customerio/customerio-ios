@@ -1,7 +1,7 @@
 name: Deploy SDK
 
 # A release is a git tag (the Swift package) plus a GitHub Release. CocoaPods support ended with 5.3.2, so
-# nothing is published to CocoaPods trunk. The wrapper SDKs' auto-updaters read
+# nothing is published to CocoaPods trunk. The React Native and Flutter auto-updaters read
 # `repos/customerio/customerio-ios/releases/latest`, so every release must also be the latest GitHub Release.
 
 on:
@@ -267,7 +267,7 @@ jobs:
             echo "version=$NEW_RELEASE_VERSION" >> "$GITHUB_OUTPUT"
           fi
 
-      # The React Native, Expo and Flutter auto-updaters read `releases/latest`, so a tag whose release is
+      # The React Native and Flutter auto-updaters read `releases/latest`, so a tag whose release is
       # missing, still a draft, a prerelease, or not the latest never reaches them. Manual runs get the
       # same check: a recovered Release that wasn't marked latest must fail here, not pass quietly.
       - name: Confirm the GitHub Release is published as the latest release
@@ -305,7 +305,7 @@ jobs:
               sleep 20
             fi
           done
-          echo "::error::$problem The wrapper SDKs' auto-updaters read releases/latest, so they will not pick up this version until the release is published and marked as the latest."
+          echo "::error::$problem The React Native and Flutter auto-updaters read releases/latest, so they will not pick up this version until the release is published and marked as the latest."
           exit 1
 
       - name: Notify team of successful deployment
