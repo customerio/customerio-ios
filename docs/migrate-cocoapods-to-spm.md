@@ -44,14 +44,16 @@ Customer.io package; follow that package's upgrade guide instead.
 
 ### 1. Remove the Customer.io pods
 
-1. In your `Podfile`, delete every Customer.io line in every target (the app, the Notification Service
+1. Note the Customer.io version in your `Podfile.lock` (for example, `CustomerIODataPipelines (5.3.2)`).
+   You'll need it in the next section, and the steps below remove it from the lock file.
+2. In your `Podfile`, delete every Customer.io line in every target (the app, the Notification Service
    Extension and the Live Activity widget): each pod whose name starts with `CustomerIO` and each
    `CioFirebaseWrapper` line. FCM apps: read [FCM apps](#fcm-apps) first. If you'll keep Firebase on
    CocoaPods, add `pod 'FirebaseMessaging'` to your app target now, because removing `CioFirebaseWrapper`
    also removes the Firebase pods it brought in.
-2. If your `Podfile` still lists other pods, run `pod install`. CocoaPods removes the Customer.io pods
+3. If your `Podfile` still lists other pods, run `pod install`. CocoaPods removes the Customer.io pods
    and their frameworks from your targets.
-3. If no pods are left, run `pod deintegrate`, then delete `Podfile`, `Podfile.lock` and the `Pods`
+4. If no pods are left, run `pod deintegrate`, then delete `Podfile`, `Podfile.lock` and the `Pods`
    folder. Delete the `.xcworkspace` too if CocoaPods created it and it holds nothing else, and open your
    `.xcodeproj` from now on.
 
@@ -60,8 +62,9 @@ Customer.io package; follow that package's upgrade guide instead.
 1. In Xcode, choose **File > Add Package Dependencies…**.
 2. Enter `https://github.com/customerio/customerio-ios.git`.
 3. Set **Dependency Rule**. To move without changing SDK version, choose **Exact Version** and enter the
-   version your `Podfile.lock` had. To take later fixes, choose **Up to Next Major Version**
-   starting from the version you're on.
+   version you noted from `Podfile.lock`. To take later fixes, choose **Up to Next Major Version**
+   starting from the version you're on. If you're replacing the core push pod with the `MessagingPush`
+   product, use 5.4.0 or later either way.
 4. Choose **Add Package**. In the product list, add each product from the table that matches a pod you
    removed, with your app target in the **Add to Target** column.
 
