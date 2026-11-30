@@ -353,12 +353,15 @@ class QueueManager {
 
 extension QueueManager {
     /// Replaces `list` in the cached queue body with the messages an SSE event delivered, so a later 304
-    /// replays them instead of the queue as it was before they arrived. Each SSE event carries the whole
-    /// current list, as the queue response does. Only a body cached for `state`'s identity is updated.
+    /// replays them instead of the queue as it was before they arrived. The SDK applies each SSE event as
+    /// the whole current list, so the cached list is replaced the same way. Only a body cached for
+    /// `state`'s identity is updated.
     func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, state: InAppMessageState) {
-        guard let owner = QueueFetchKey(state: state)?.cacheOwner,
-              let messages = try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8)) as? [Any]
-        else { return }
+        guard let owner = QueueFetchKey(state: state)?.cacheOwner else { return }
+        guard let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
+            logger.logWithModuleTag("Gist: Could not save SSE \(list.rawValue) to the cached queue", level: .debug)
+            return
+        }
 
         cachedResponseLock.lock()
         defer { cachedResponseLock.unlock() }
