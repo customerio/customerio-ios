@@ -2,7 +2,7 @@
 
 ## What is the background queue? 
 
-Anytime that the SDK needs to perform any asynchronous operation (such as an HTTP request), the SDK will simply add the task to a queue and run the task at a later time instead of running the operation right away. 
+Any time the SDK needs to perform any asynchronous operation (such as an HTTP request), the SDK will simply add the task to a queue and run the task at a later time instead of running the operation right away. 
 
 By running tasks at a later time, there are many great benefits. 
 1. The SDK performs error handling and retries tasks later instead of the customer needing to do it. 
