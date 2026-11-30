@@ -11,7 +11,7 @@ CustomerIO.initialize(cdpApiKey: Env.cdpApiKey) { config in
 
 *Note: Logs should already be turned on for you in the Remote Habits mobile app*
 
-## Background queue 
+## Background queue
 
 First, it's recommended you read the section *What is the background queue?* from the [background queue](BACKGROUND-QUEUE.md) doc to understand an overview of what a background queue is. 
 
