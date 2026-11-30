@@ -27,6 +27,9 @@ permissions:
 # newest, and its semantic-release run releases every waiting commit. If a re-run of an older push replaces it
 # instead, that re-run finds main ahead and releases nothing, and the waiting commits go out with the next push
 # to main (or re-run the latest push's run). Manual runs get their own group so they never replace a release.
+# `queue: max` would keep every waiting run instead of one. It's left out on purpose: GitHub's docs list it,
+# but actionlint 1.7.12 rejects the key and no public workflow uses it yet. If GitHub refused the file, no
+# release would run at all, which costs more than the delayed release the key would prevent.
 concurrency:
   group: ${{ github.event_name == 'push' && 'deploy-sdk-release' || format('deploy-sdk-manual-{0}', github.run_id) }}
   cancel-in-progress: false

@@ -179,7 +179,7 @@ jobs:
             latest=$(curl --fail --silent --show-error --location --retry 3 \
               -H "Authorization: Bearer $RELEASE_CHECK_TOKEN" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" \
-              | sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1) || latest=""
+              | ruby -rjson -e 'puts JSON.parse(STDIN.read)["tag_name"]') || latest=""
             if [[ "$latest" != "$LATEST_TAG" ]]; then
               superseded=true
               echo "::warning::$LATEST_TAG is not the latest GitHub Release (latest: ${latest:-unknown}), so this build goes to $ALL_BUILDS_GROUP only."
@@ -190,7 +190,7 @@ jobs:
             [[ "$CURRENT_BRANCH" == "refs/heads/feature/"* ]] && distribution_groups+=("$FEATURE_BUILDS_GROUP")
             [[ "$CURRENT_BRANCH" == "refs/heads/main" ]] && distribution_groups+=("$NEXT_BUILDS_GROUP")
 
-            if [[ "${{ inputs.use_latest_sdk_version }}" == "true" ]]; then
+            if [[ "$USE_LATEST_SDK_VERSION" == "true" ]]; then
               distribution_groups+=("$PUBLIC_BUILDS_GROUP")
             fi
           fi
