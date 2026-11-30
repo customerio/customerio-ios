@@ -18,4 +18,4 @@ You can find these tests in the code base by searching for the comment `LINUX_DI
 
 ### Disabled swift testing on Linux on CI server
 
-When the in-app SDK was added to the project, we had to disable running test with `swift` (compared to running with xcode). This was because we added a dependency (Gist) into the SDK project that requires being compiled with iOS as a target. 
+When the in-app SDK was added to the project, we had to disable running test with `swift` (compared to running with xcode). This was because we added a dependency (Gist) into the SDK project that requires being compiled with iOS as a target.
