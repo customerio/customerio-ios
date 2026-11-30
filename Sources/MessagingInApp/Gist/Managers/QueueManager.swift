@@ -20,7 +20,7 @@ class QueueManager {
 
     // The cached body and its owner are read and written as a pair, so two overlapping responses
     // can't leave one response's body stored under the other's owner.
-    private let cachedResponseLock = NSLock()
+    private let cachedResponseLock = QueueManager.sharedCachedResponseLock
 
     private var cachedFetchUserQueueResponse: Data? {
         get {
@@ -87,7 +87,7 @@ class QueueManager {
                         self.processQueueResponse(
                             statusCode: response.statusCode,
                             body: data,
-                            owner: requestKey?.cacheOwner,
+                            requestKey: requestKey,
                             inboxEnabledHeader: inboxEnabledHeader,
                             completionHandler: completionHandler
                         )
@@ -106,13 +106,13 @@ class QueueManager {
     private func processQueueResponse(
         statusCode: Int,
         body: Data,
-        owner: String?,
+        requestKey: QueueFetchKey?,
         inboxEnabledHeader: Bool?,
         completionHandler: @escaping (Result<[Message]?, Error>) -> Void
     ) {
         switch statusCode {
         case 304:
-            guard let lastCachedResponse = cachedResponse(for: owner) else {
+            guard let lastCachedResponse = cachedResponse(for: requestKey) else {
                 return completionHandler(.success(nil))
             }
 
@@ -141,7 +141,7 @@ class QueueManager {
                     inboxMessageCache.clearAll()
                 }
 
-                cacheResponse(body, owner: owner)
+                cacheResponse(body, owner: requestKey?.cacheOwner)
                 let processedQueue = processAnonymousMessages(userQueue)
 
                 completionHandler(.success(processedQueue))
@@ -151,18 +151,19 @@ class QueueManager {
         }
     }
 
-    /// The cached body a 304 may replay for `owner`. The server answers 304 per user ("nothing changed
+    /// The cached body a 304 may replay for `requestKey`. The server answers 304 per user ("nothing changed
     /// since this user was last sent their queue"), so a body fetched for anyone else is never the
-    /// answer. A body cached before owners were recorded (an older SDK version) is taken as the
-    /// requester's, the way it was always replayed, and stamped with them.
-    private func cachedResponse(for owner: String?) -> Data? {
-        guard let owner else { return nil }
+    /// answer. A body cached by an older SDK version, before owners were recorded or before they named
+    /// the workspace, is taken as the requester's, the way it was always replayed, and stamped with them.
+    private func cachedResponse(for requestKey: QueueFetchKey?) -> Data? {
+        guard let requestKey else { return nil }
+        let owner = requestKey.cacheOwner
 
         cachedResponseLock.lock()
         defer { cachedResponseLock.unlock() }
 
         guard let body = cachedFetchUserQueueResponse else { return nil }
-        guard let storedOwner = cachedFetchUserQueueResponseOwner else {
+        guard let storedOwner = cachedFetchUserQueueResponseOwner, storedOwner != requestKey.legacyCacheOwner else {
             cachedFetchUserQueueResponseOwner = owner
             return body
         }
@@ -360,25 +361,40 @@ extension QueueManager {
     /// identity is updated.
     func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, state: InAppMessageState) {
         guard let owner = QueueFetchKey(state: state)?.cacheOwner else { return }
-        guard var messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
+        guard let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
             logger.logWithModuleTag("Gist: Could not save SSE \(list.rawValue) to the cached queue", level: .debug)
             return
         }
 
-        cachedResponseLock.lock()
-        defer { cachedResponseLock.unlock() }
+        Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore) { cached in
+            list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
+        }
+    }
 
-        guard cachedFetchUserQueueResponseOwner == owner,
-              let cachedBody = cachedFetchUserQueueResponse,
-              var body = (try? JSONSerialization.jsonObject(with: cachedBody)) as? [String: Any]
+    /// Every read-modify-write of the cached body takes this lock, whichever object makes it.
+    /// `LogManager` updates the body too, and it isn't a singleton.
+    static let sharedCachedResponseLock = NSLock()
+
+    /// Replaces `list` in the cached queue body with what `update` returns for the cached list (nil keeps
+    /// it), only when the body was cached for `owner`.
+    static func updateCachedList(
+        _ list: QueueMessageList,
+        owner: String,
+        keyValueStore: SharedKeyValueStorage,
+        update: ([Any]?) -> [Any]?
+    ) {
+        sharedCachedResponseLock.lock()
+        defer { sharedCachedResponseLock.unlock() }
+
+        guard keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner) == owner,
+              let cachedBody = keyValueStore.data(.inAppUserQueueFetchCachedResponse),
+              var body = (try? JSONSerialization.jsonObject(with: cachedBody)) as? [String: Any],
+              let updatedList = update(body[list.rawValue] as? [Any])
         else { return }
 
-        if list == .inApp {
-            messages += cachedBroadcasts(in: body[list.rawValue], missingFrom: messages)
-        }
-        body[list.rawValue] = messages
+        body[list.rawValue] = updatedList
         guard let updatedBody = try? JSONSerialization.data(withJSONObject: body) else { return }
-        cachedFetchUserQueueResponse = updatedBody
+        keyValueStore.setData(updatedBody, forKey: .inAppUserQueueFetchCachedResponse)
     }
 
     /// The cached in-app entries the SDK treats as broadcasts (`Message.isAnonymousMessage`) whose queue id

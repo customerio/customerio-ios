@@ -56,6 +56,16 @@ class InboxMessageCacheManager {
         keyValueStore.setData(nil, forKey: .inboxMessagesOpenedStatus)
     }
 
+    /// Drops a message from the queue body a 304 replays once the server has dropped it from the queue (a
+    /// logged view or delete), so a replay after a restart doesn't bring it back. Only a body cached for
+    /// `state`'s identity is updated.
+    func removeFromCachedQueue(_ list: QueueMessageList, queueId: String, state: InAppMessageState) {
+        guard let owner = QueueFetchKey(state: state)?.cacheOwner else { return }
+        QueueManager.updateCachedList(list, owner: owner, keyValueStore: keyValueStore) { cached in
+            cached?.filter { ($0 as? [String: Any])?["queueId"] as? String != queueId }
+        }
+    }
+
     // MARK: - Private Methods
 
     private func getAllOpenedStatuses() -> [String: Bool] {

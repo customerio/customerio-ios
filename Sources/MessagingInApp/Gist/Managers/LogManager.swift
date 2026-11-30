@@ -11,16 +11,21 @@ class LogManager {
         self.inboxMessageCache = inboxMessageCache
     }
 
+    /// Called only once the SDK marks `message` shown (`shouldMarkMessageAsShown`).
     func logView(state: InAppMessageState, message: Message, completionHandler: @escaping (Result<Void, Error>) -> Void) {
         do {
             if let queueId = message.queueId, let _ = state.userId {
                 try gistQueueNetwork.request(
                     state: state,
                     request: LogEndpoint.logUserMessageView(queueId: queueId),
-                    completionHandler: { response in
+                    completionHandler: { [weak self] response in
                         switch response {
                         case .success(let (_, response)):
                             if response.statusCode == 200 {
+                                // The server keeps a broadcast after its view; the SDK tracks its frequency from the replay.
+                                if !message.isAnonymousMessage {
+                                    self?.inboxMessageCache.removeFromCachedQueue(.inApp, queueId: queueId, state: state)
+                                }
                                 completionHandler(.success(()))
                             } else {
                                 completionHandler(.failure(GistNetworkError.requestFailed))
@@ -89,6 +94,7 @@ class LogManager {
                         if response.statusCode == 200 {
                             // Clear any cached opened status for deleted message only after successful deletion
                             self?.inboxMessageCache.clearOpenedStatus(queueId: queueId)
+                            self?.inboxMessageCache.removeFromCachedQueue(.inbox, queueId: queueId, state: state)
                             completionHandler(.success(()))
                         } else {
                             completionHandler(.failure(GistNetworkError.requestFailed))
