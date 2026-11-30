@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.4.0](https://github.com/customerio/customerio-ios/compare/5.3.2...5.4.0) (2026-11-30)
+
+### Features
+
+* add a MessagingPush Swift package product ([#1408](https://github.com/customerio/customerio-ios/issues/1408)) ([3396e18](https://github.com/customerio/customerio-ios/commit/3396e18f7f2fa24ab09a752c72545fd5b5f169b8))
+
 ## [5.3.2](https://github.com/customerio/customerio-ios/compare/5.3.1...5.3.2) (2026-11-27)
 
 ### Bug Fixes
