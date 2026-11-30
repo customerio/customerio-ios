@@ -32,6 +32,8 @@ We've separated our SDK into packages to minimize our impact on your app's size.
 | MessagingPushAPN | No | [Push](https://customer.io/docs/sdk/ios/push/) and [rich push](https://customer.io/docs/sdk/ios/rich-push/) notifications using Apple's Push Notification service (APNs). |
 | MessagingPushFCM | No | [Push](https://customer.io/docs/sdk/ios/push/) and [rich push](https://customer.io/docs/sdk/ios/rich-push/) notifications using Firebase Cloud Messaging (FCM). |
 
+Add `MessagingPushAPN` or `MessagingPushFCM`. `MessagingPush` is the shared core they both include; add it on its own only if your app uses neither.
+
 ## visionOS Support
 
 This SDK supports visionOS. We have a handy [sample app](Apps/VisionOS/README.md) that demonstrates how to use the Customer.io iOS/Swift SDK. You can find the sample app in the `Apps/VisionOS` directory.
