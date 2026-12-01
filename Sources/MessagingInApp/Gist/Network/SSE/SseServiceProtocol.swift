@@ -8,8 +8,9 @@ import Foundation
 /// Methods are marked `async` to support actor conformance (`SseService` is an actor).
 /// This ensures proper actor isolation and prevents data races.
 protocol SseServiceProtocol: AutoMockable {
-    /// Starts SSE connection using the provided state and connection ID.
+    /// Starts SSE connection using the provided state and connection ID, replacing the current one.
     /// The connection ID is provided by the manager to ensure both layers share the same identifier.
+    /// Called from a cancelled task, it leaves the current connection alone and returns a stream that has already ended.
     /// - Parameters:
     ///   - state: The current InAppMessageState containing user and environment info
     ///   - connectionId: The connection ID from the manager, used to coordinate disconnect operations

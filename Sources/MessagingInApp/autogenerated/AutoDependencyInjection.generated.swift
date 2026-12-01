@@ -304,16 +304,10 @@ extension DIGraphShared {
         SseRetryHelper(logger: logger, sleeper: sleeper)
     }
 
-    // SseServiceProtocol (singleton)
+    // SseServiceProtocol (custom. property getter provided via extension)
     var sseServiceProtocol: SseServiceProtocol {
         getOverriddenInstance() ??
-            getSingletonOrCreate {
-                _get_sseServiceProtocol()
-            }
-    }
-
-    private func _get_sseServiceProtocol() -> SseServiceProtocol {
-        SseService(logger: logger)
+            customSseServiceProtocol
     }
 
     // VisualInboxRepository (singleton)
