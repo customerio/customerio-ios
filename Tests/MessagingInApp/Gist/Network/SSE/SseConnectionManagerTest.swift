@@ -337,8 +337,11 @@ class SseConnectionManagerTest: XCTestCase {
         let (firstStream, firstContinuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
         let (replacementStream, replacementContinuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
         let replacementConnected = signal("the replacement connection to start")
-        sseServiceMock.connectClosure = { [self] _, _ in
-            guard sseServiceMock.connectCallsCount > 1 else { return firstStream }
+        // The mocks are captured weakly: each one stores the closure, so capturing the test case or the mock
+        // itself would keep it alive after the test.
+        let sseService: SseServiceProtocolMock = sseServiceMock
+        sseServiceMock.connectClosure = { [weak sseService] _, _ in
+            guard let sseService = sseService, sseService.connectCallsCount > 1 else { return firstStream }
             replacementConnected.fulfill()
             return replacementStream
         }
@@ -347,9 +350,11 @@ class SseConnectionManagerTest: XCTestCase {
 
         let firstFailureScheduled = signal("a retry for the first failure")
         let replacementFailureScheduled = signal("a retry for the replacement's failure")
-        retryHelperMock.scheduleRetryClosure = { [self] _, _ in
-            if retryHelperMock.scheduleRetryCallsCount == 1 { firstFailureScheduled.fulfill() }
-            if retryHelperMock.scheduleRetryCallsCount == 2 { replacementFailureScheduled.fulfill() }
+        let retryHelper: SseRetryHelperProtocolMock = retryHelperMock
+        retryHelperMock.scheduleRetryClosure = { [weak retryHelper] _, _ in
+            guard let retryHelper = retryHelper else { return }
+            if retryHelper.scheduleRetryCallsCount == 1 { firstFailureScheduled.fulfill() }
+            if retryHelper.scheduleRetryCallsCount == 2 { replacementFailureScheduled.fulfill() }
         }
 
         sut = SseConnectionManager(

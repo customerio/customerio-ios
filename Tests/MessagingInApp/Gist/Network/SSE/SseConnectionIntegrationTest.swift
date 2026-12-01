@@ -6,8 +6,8 @@ import Foundation
 import SharedTests
 import XCTest
 
-/// Runs `SseConnectionManager` with the real `SseService` and LDSwiftEventSource, with a stub server in place of
-/// the network.
+/// Runs the real `SseService` and LDSwiftEventSource, mostly through `SseConnectionManager`, with a stub server in
+/// place of the network.
 ///
 /// LDSwiftEventSource 3.4.0 changed how a server-closed stream is reported: 3.3.x only calls `onClosed`, 3.4.x calls
 /// the connection error handler first. Package.swift allows both, so run these tests against each (pin the
@@ -51,16 +51,17 @@ class SseConnectionIntegrationTest: UnitTest {
         try await super.tearDown()
     }
 
-    private func makeConnectionManager() async {
+    private func makeSseService() -> SseService {
         let sessionConfiguration = URLSessionConfiguration.ephemeral
         sessionConfiguration.protocolClasses = [StubSseServer.self]
-        let sseService = SseService(logger: log)
-        await sseService.useUrlSessionConfiguration(sessionConfiguration)
+        return SseService(logger: log, urlSessionConfiguration: sessionConfiguration)
+    }
 
+    private func makeConnectionManager() {
         sut = SseConnectionManager(
             logger: log,
             inAppMessageManager: inAppMessageManagerMock,
-            sseService: sseService,
+            sseService: makeSseService(),
             retryHelper: retryHelper,
             heartbeatTimer: heartbeatTimerMock
         )
@@ -79,7 +80,7 @@ class SseConnectionIntegrationTest: UnitTest {
     // MARK: - Server close
 
     func test_serverClosesOpenStream_expectOneRetryThroughRetryHelper() async throws {
-        await makeConnectionManager()
+        makeConnectionManager()
         let connected = signal("the connection to be established")
         heartbeatTimerMock.startTimerClosure = { _, _ in connected.fulfill() }
 
@@ -101,10 +102,49 @@ class SseConnectionIntegrationTest: UnitTest {
         XCTAssertEqual(retries.first?.shouldRetry, true)
     }
 
+    // MARK: - Replacing a connection
+
+    // A retry can start the replacement before the previous stream has ended. On LDSwiftEventSource 3.3.x,
+    // `onClosed` hands the close to the manager before it finishes the stream, so the manager can handle the
+    // close and connect again in between. The previous EventSource must still be stopped: otherwise its request
+    // stays open, and 3.3.x reconnects it by itself once the server ends it.
+    func test_connect_givenPreviousStreamNotEnded_expectPreviousEventSourceStopped() async throws {
+        let sseService = makeSseService()
+        let state = inAppMessageManagerMock.underlyingState!
+
+        let firstStream = await sseService.connect(state: state, connectionId: 1)
+        let firstOpened = signal("the first stream to open")
+        // Holds the first stream open, the way the manager's stream task does while it handles an event.
+        let firstStreamConsumer = Task {
+            for await event in firstStream where event == .connectionOpen {
+                firstOpened.fulfill()
+            }
+        }
+        let firstConnection = try await server.waitForConnection(1, timeout: signalTimeout)
+        firstConnection.open()
+        await fulfillment(of: [firstOpened], timeout: signalTimeout)
+
+        // The replacement uses the same connection ID, as a retry does.
+        let replacementStream = await sseService.connect(state: state, connectionId: 1)
+        let replacement = try await server.waitForConnection(2, timeout: signalTimeout)
+        replacement.open()
+
+        let firstStopped = try await firstConnection.waitUntilStopped(timeout: signalTimeout)
+        firstConnection.close()
+        try await waitOutLibraryReconnectWindow()
+
+        XCTAssertTrue(firstStopped, "The first request should be cancelled once the replacement starts")
+        XCTAssertEqual(server.connectionCount, 2, "Only the first request and its replacement should reach the server")
+
+        firstStreamConsumer.cancel()
+        withExtendedLifetime(replacementStream) {}
+        await sseService.disconnect(connectionId: 1)
+    }
+
     // MARK: - Intentional stop
 
     func test_stopConnection_givenOpenStream_expectNoRetry() async throws {
-        await makeConnectionManager()
+        makeConnectionManager()
         let connected = signal("the connection to be established")
         heartbeatTimerMock.startTimerClosure = { _, _ in connected.fulfill() }
 
@@ -125,7 +165,7 @@ class SseConnectionIntegrationTest: UnitTest {
     // MARK: - HTTP errors
 
     func test_serverRespondsWithClientError_expectNoRetryAndFallbackToPolling() async throws {
-        await makeConnectionManager()
+        makeConnectionManager()
         let sseDisabled = signal("SSE to be disabled")
         inAppMessageManagerMock.dispatchClosure = { action, _ in
             if case .setSseEnabled(enabled: false) = action { sseDisabled.fulfill() }
@@ -141,12 +181,15 @@ class SseConnectionIntegrationTest: UnitTest {
         XCTAssertEqual(server.connectionCount, 1)
         let retries = await retryHelper.scheduledRetries
         XCTAssertEqual(retries.count, 1)
-        XCTAssertEqual(retries.first?.errorType, "ServerError(401)")
-        XCTAssertEqual(retries.first?.shouldRetry, false)
+        guard case .serverError(_, let responseCode, let shouldRetry)? = retries.first else {
+            return XCTFail("Expected a server error, got \(String(describing: retries.first))")
+        }
+        XCTAssertEqual(responseCode, 401)
+        XCTAssertFalse(shouldRetry)
     }
 
     func test_serverRespondsWithServerError_expectOneRetryThroughRetryHelper() async throws {
-        await makeConnectionManager()
+        makeConnectionManager()
 
         await sut.startConnection()
         let firstConnection = try await server.waitForConnection(1, timeout: signalTimeout)
@@ -159,18 +202,15 @@ class SseConnectionIntegrationTest: UnitTest {
         XCTAssertEqual(server.connectionCount, 2)
         let retries = await retryHelper.scheduledRetries
         XCTAssertEqual(retries.count, 1)
-        XCTAssertEqual(retries.first?.errorType, "ServerError(503)")
-        XCTAssertEqual(retries.first?.shouldRetry, true)
+        guard case .serverError(_, let responseCode, let shouldRetry)? = retries.first else {
+            return XCTFail("Expected a server error, got \(String(describing: retries.first))")
+        }
+        XCTAssertEqual(responseCode, 503)
+        XCTAssertTrue(shouldRetry)
     }
 }
 
 // MARK: - Test doubles
-
-extension SseService {
-    func useUrlSessionConfiguration(_ configuration: URLSessionConfiguration) {
-        urlSessionConfiguration = configuration
-    }
-}
 
 /// Forwards to the real `SseRetryHelper` and records every retry the manager asks it for.
 private actor RecordingRetryHelper: SseRetryHelperProtocol {
@@ -315,6 +355,15 @@ private final class StubSseConnection {
         stopped = true
     }
 
+    /// Waits for the client to cancel the request. Returns false if it is still open after `timeout`.
+    func waitUntilStopped(timeout: TimeInterval) async throws -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !isStopped, Date() < deadline {
+            try await Task.sleep(nanoseconds: 10000000)
+        }
+        return isStopped
+    }
+
     /// Accepts the request and opens the event stream.
     func open() {
         respond(statusCode: 200)
@@ -335,8 +384,10 @@ private final class StubSseConnection {
         urlProtocol.client?.urlProtocol(urlProtocol, didReceive: response, cacheStoragePolicy: .notAllowed)
     }
 
-    /// Ends the stream the way a server does when it closes a connection cleanly: no error, just the end.
+    /// Ends the stream the way a server does when it closes a connection cleanly: no error, just the end. Does
+    /// nothing once the client has cancelled the request.
     func close() {
+        guard !isStopped else { return }
         urlProtocol.client?.urlProtocolDidFinishLoading(urlProtocol)
     }
 }
