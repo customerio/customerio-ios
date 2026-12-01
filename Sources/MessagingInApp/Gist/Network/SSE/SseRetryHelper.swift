@@ -35,10 +35,16 @@ actor SseRetryHelper: SseRetryHelperProtocol {
         logger.logWithModuleTag("[SseRetryHelper] Initialized", level: .debug)
     }
 
-    /// Creates a new retry decision stream for this connection cycle.
-    /// Any previous stream is finished (causes its iterator to exit cleanly).
-    /// - Returns: A new AsyncStream that will emit retry decisions
-    func createNewRetryStream() async -> AsyncStream<(RetryDecision, UInt64)> {
+    func createNewRetryStream(generation: UInt64) -> AsyncStream<(RetryDecision, UInt64)>? {
+        guard generation >= activeGeneration else {
+            logger.logWithModuleTag("[SseRetryHelper] Ignoring retry stream request for stale generation \(generation) (active: \(activeGeneration))", level: .debug)
+            return nil
+        }
+
+        logger.logWithModuleTag("[SseRetryHelper] Setting active generation to \(generation)", level: .debug)
+        activeGeneration = generation
+        resetRetryState(generation: generation)
+
         // Finish old stream to clean up any lingering iterators
         continuation?.finish()
 
@@ -47,18 +53,6 @@ actor SseRetryHelper: SseRetryHelperProtocol {
 
         logger.logWithModuleTag("[SseRetryHelper] Created new retry stream", level: .debug)
         return stream
-    }
-
-    /// Sets the active connection generation.
-    /// Called when a new connection starts to reset retry state for the new generation.
-    ///
-    /// - Parameter generation: The new connection generation
-    func setActiveGeneration(_ generation: UInt64) {
-        logger.logWithModuleTag("[SseRetryHelper] Setting active generation to \(generation)", level: .debug)
-        activeGeneration = generation
-        retryTask?.cancel()
-        retryTask = nil
-        retryCount = 0
     }
 
     /// Schedules a retry for the given error and connection generation.

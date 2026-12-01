@@ -58,7 +58,7 @@ protocol SseConnectionManagerProtocol: AutoMockable {
 /// - Cancelled: In `stopConnection()` or when starting a new connection attempt
 ///
 /// **retryTask (Retry Decision Collector)**:
-/// - Starts: When `subscribeToRetryDecisions()` is called (during `startConnection()`)
+/// - Starts: When `subscribeToRetryDecisions(_:)` is called (during `startConnection()`)
 /// - Purpose: Collects retry decisions from `SseRetryHelper` and acts on them (start connection, fallback to polling)
 /// - Cancelled: In `stopConnection()` when explicitly stopping the connection (matches Android's behavior)
 ///
@@ -122,18 +122,11 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
     /// Starts an SSE connection to the queue consumer API.
     /// This method is idempotent - calling it multiple times while connected/connecting is safe.
     ///
-    /// Fetches the current state from InAppMessageManager to establish the connection.
+    /// The connection attempt fetches the current state from InAppMessageManager.
     /// Allows connection attempts from DISCONNECTING state - the old connection's event collection
     /// will be cancelled, so we won't receive disconnected events from the old connection.
     func startConnection() async {
         logger.logWithModuleTag("SSE Manager: startConnection called", level: .info)
-
-        // Ensure heartbeat callback is set up (idempotent - safe to call multiple times)
-        await setHeartbeatCallback()
-
-        // Fetch current state from manager
-        let state = await inAppMessageManager.state
-        logger.logWithModuleTag("SSE Manager: useSse=\(state.useSse), userId=\(state.userId ?? "nil"), anonymousId=\(state.anonymousId ?? "nil")", level: .debug)
 
         // Check if already active
         if connectionState == .connecting || connectionState == .connected {
@@ -141,8 +134,8 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             return
         }
 
-        // Increment generation for new connection - this must happen BEFORE any await
-        // so that stopConnection() captures the correct generation
+        // Claim the generation and the connecting state BEFORE any await, so that a stopConnection() or a newer start
+        // running during the awaits below captures this generation and supersedes this start.
         activeConnectionGeneration += 1
         let generation = activeConnectionGeneration
 
@@ -154,18 +147,21 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         // Update state to connecting
         updateConnectionState(.connecting)
 
-        // Set the active generation in retry helper
-        await retryHelper.setActiveGeneration(generation)
+        // Ensure heartbeat callback is set up (idempotent - safe to call multiple times)
+        await setHeartbeatCallback()
 
-        // Ensure retry decision collector is running with fresh stream
-        await subscribeToRetryDecisions()
+        // The helper returns no stream if a newer generation reached it first.
+        let retryDecisions = await retryHelper.createNewRetryStream(generation: generation)
 
-        // A stop, or a stop and a newer start, can run during the awaits above. Starting this attempt then would
-        // connect after the stop, or replace the newer attempt's stream task so that a later stop can't cancel it.
-        guard generation == activeConnectionGeneration, connectionState == .connecting else {
+        // A stop, or a stop and a newer start, can run during the awaits above. Going on then would connect after the
+        // stop, or replace the newer attempt's retry collector and stream task, so that its retries go unhandled or a
+        // later stop can't cancel them. Nothing below awaits, so this check still holds when the tasks are replaced.
+        guard let retryDecisions = retryDecisions, generation == activeConnectionGeneration, connectionState == .connecting else {
             logger.logWithModuleTag("SSE Manager: Start of generation \(generation) superseded during setup, not connecting", level: .debug)
             return
         }
+
+        subscribeToRetryDecisions(retryDecisions)
 
         // Start the connection
         startStreamTask(generation: generation)
@@ -461,17 +457,13 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
     // MARK: - Retry Logic
 
-    /// Sets up subscription to retry decisions from SseRetryHelper.
-    /// Creates a fresh stream for each connection cycle to avoid AsyncStream exhaustion issues.
-    private func subscribeToRetryDecisions() async {
-        // Cancel existing retry task - it will exit when old stream is finished
+    /// Replaces the retry decision collector with one for `stream`, the fresh stream of the connection cycle being
+    /// started. A fresh stream per cycle avoids AsyncStream exhaustion issues.
+    private func subscribeToRetryDecisions(_ stream: AsyncStream<(RetryDecision, UInt64)>) {
+        // Cancel existing retry task - its stream was finished when the helper created this one
         retryTask?.cancel()
-        retryTask = nil
 
         logger.logWithModuleTag("SSE Manager: Setting up retry decision subscription", level: .debug)
-
-        // Get FRESH stream - this also finishes any old stream, causing old iterators to exit
-        let stream = await retryHelper.createNewRetryStream()
 
         retryTask = Task { [weak self] in
             guard let self = self else { return }

@@ -16,6 +16,31 @@ private class InstantSleeper: Sleeper {
     }
 }
 
+/// Sleeper that holds every sleep until the test opens it, then lets every sleep through.
+private actor GatedSleeper: Sleeper {
+    private let sleepStarted: XCTestExpectation
+    private var isOpen = false
+    private var sleeping: CheckedContinuation<Void, Never>?
+
+    init(sleepStarted: XCTestExpectation) {
+        self.sleepStarted = sleepStarted
+    }
+
+    func sleep(seconds: TimeInterval) async throws {
+        guard !isOpen else { return }
+        await withCheckedContinuation { continuation in
+            sleeping = continuation
+            sleepStarted.fulfill()
+        }
+    }
+
+    func open() {
+        isOpen = true
+        sleeping?.resume()
+        sleeping = nil
+    }
+}
+
 /// Tests for `SseRetryHelper` actor.
 class SseRetryHelperTest: XCTestCase {
     private var loggerMock: LoggerMock!
@@ -39,11 +64,7 @@ class SseRetryHelperTest: XCTestCase {
 
     func test_scheduleRetry_givenRetryableError_firstAttempt_expectImmediateRetry() async {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation before scheduling retry
-        await helper.setActiveGeneration(testGeneration)
+        var iterator = await helper.createNewRetryStream(generation: testGeneration)!.makeAsyncIterator()
 
         // Schedule retry with retryable error
         let error = SseError.networkError(message: "Connection failed", underlyingError: nil)
@@ -62,11 +83,7 @@ class SseRetryHelperTest: XCTestCase {
 
     func test_scheduleRetry_givenRetryableError_secondAttempt_expectDelayedRetry() async throws {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation before scheduling retry
-        await helper.setActiveGeneration(testGeneration)
+        var iterator = await helper.createNewRetryStream(generation: testGeneration)!.makeAsyncIterator()
 
         let error = SseError.networkError(message: "Connection failed", underlyingError: nil)
 
@@ -93,11 +110,7 @@ class SseRetryHelperTest: XCTestCase {
 
     func test_scheduleRetry_givenMaxRetriesExceeded_expectMaxRetriesReachedDecision() async {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation before scheduling retry
-        await helper.setActiveGeneration(testGeneration)
+        var iterator = await helper.createNewRetryStream(generation: testGeneration)!.makeAsyncIterator()
 
         let error = SseError.networkError(message: "Connection failed", underlyingError: nil)
 
@@ -128,11 +141,7 @@ class SseRetryHelperTest: XCTestCase {
 
     func test_scheduleRetry_givenNonRetryableError_expectRetryNotPossible() async {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation before scheduling retry
-        await helper.setActiveGeneration(testGeneration)
+        var iterator = await helper.createNewRetryStream(generation: testGeneration)!.makeAsyncIterator()
 
         // Configuration error is not retryable
         let error = SseError.configurationError(message: "Missing user token")
@@ -147,11 +156,7 @@ class SseRetryHelperTest: XCTestCase {
 
     func test_scheduleRetry_givenServerErrorNotRetryable_expectRetryNotPossible() async {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation before scheduling retry
-        await helper.setActiveGeneration(testGeneration)
+        var iterator = await helper.createNewRetryStream(generation: testGeneration)!.makeAsyncIterator()
 
         // 401 Unauthorized is not retryable
         let error = SseError.serverError(message: "Unauthorized", responseCode: 401, shouldRetry: false)
@@ -168,11 +173,7 @@ class SseRetryHelperTest: XCTestCase {
 
     func test_resetRetryState_givenRetriesInProgress_expectCountReset() async {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation before scheduling retry
-        await helper.setActiveGeneration(testGeneration)
+        var iterator = await helper.createNewRetryStream(generation: testGeneration)!.makeAsyncIterator()
 
         let error = SseError.networkError(message: "Connection failed", underlyingError: nil)
 
@@ -200,11 +201,7 @@ class SseRetryHelperTest: XCTestCase {
 
     func test_scheduleRetry_givenTimeoutError_expectRetryable() async {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation before scheduling retry
-        await helper.setActiveGeneration(testGeneration)
+        var iterator = await helper.createNewRetryStream(generation: testGeneration)!.makeAsyncIterator()
 
         let error = SseError.timeoutError
         await helper.scheduleRetry(error: error, generation: testGeneration)
@@ -218,11 +215,7 @@ class SseRetryHelperTest: XCTestCase {
 
     func test_scheduleRetry_givenStaleGeneration_expectIgnored() async {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation to 2
-        await helper.setActiveGeneration(2)
+        var iterator = await helper.createNewRetryStream(generation: 2)!.makeAsyncIterator()
 
         let error = SseError.networkError(message: "Connection failed", underlyingError: nil)
 
@@ -240,13 +233,35 @@ class SseRetryHelperTest: XCTestCase {
         XCTAssertEqual(decision?.1, 2) // Verify generation is 2
     }
 
+    // A start that a newer start overtook can reach the helper after the newer one. Its request must leave the newer
+    // generation's stream, its pending delayed retry and its retry count alone.
+    func test_createNewRetryStream_givenOlderGenerationAfterNewer_expectNewerGenerationRetriesKept() async {
+        let sleepStarted = expectation(description: "the second retry to wait out its delay")
+        let sleeper = GatedSleeper(sleepStarted: sleepStarted)
+        let helper = SseRetryHelper(logger: loggerMock, sleeper: sleeper)
+        let iterator = await helper.createNewRetryStream(generation: 2)!.makeAsyncIterator()
+        let error = SseError.networkError(message: "Connection failed", underlyingError: nil)
+        await helper.scheduleRetry(error: error, generation: 2)
+        let firstDecision = await nextDecision(iterator)
+        await helper.scheduleRetry(error: error, generation: 2)
+        await fulfillment(of: [sleepStarted], timeout: 10)
+
+        let staleStream = await helper.createNewRetryStream(generation: 1)
+        await sleeper.open()
+        let secondDecision = await nextDecision(iterator)
+        await helper.scheduleRetry(error: error, generation: 2)
+        let thirdDecision = await nextDecision(iterator)
+
+        XCTAssertNil(staleStream)
+        XCTAssertEqual(firstDecision?.0, .retryNow(attemptCount: 1))
+        XCTAssertEqual(secondDecision?.0, .retryNow(attemptCount: 2))
+        XCTAssertEqual(secondDecision?.1, 2)
+        XCTAssertEqual(thirdDecision?.0, .retryNow(attemptCount: 3))
+    }
+
     func test_resetRetryState_givenStaleGeneration_expectIgnored() async {
         let helper = SseRetryHelper(logger: loggerMock, sleeper: instantSleeper)
-        let stream = await helper.createNewRetryStream()
-        var iterator = stream.makeAsyncIterator()
-
-        // Set active generation
-        await helper.setActiveGeneration(testGeneration)
+        var iterator = await helper.createNewRetryStream(generation: testGeneration)!.makeAsyncIterator()
 
         let error = SseError.networkError(message: "Connection failed", underlyingError: nil)
 
@@ -267,5 +282,19 @@ class SseRetryHelperTest: XCTestCase {
 
         // Should be attempt 2 because the stale reset was ignored
         XCTAssertEqual(decision?.0, .retryNow(attemptCount: 2))
+    }
+
+    /// Reads the next decision with a time limit, so a decision that never comes fails the test instead of hanging it.
+    private func nextDecision(_ iterator: AsyncStream<(RetryDecision, UInt64)>.Iterator) async -> (RetryDecision, UInt64)? {
+        let read = Task {
+            var iterator = iterator
+            return await iterator.next()
+        }
+        let timeout = Task {
+            try await Task.sleep(nanoseconds: 10 * 1000000000)
+            read.cancel()
+        }
+        defer { timeout.cancel() }
+        return await read.value
     }
 }
