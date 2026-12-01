@@ -140,6 +140,12 @@ final class LiveActivityObserver: @unchecked Sendable {
 /// generic `Activity<T>` stream handling here rather than in the config builder.
 enum LiveActivityObservation {
     #if os(iOS)
+    /// ActivityKit can corrupt its own memory, crashing the app, when `pushToStartTokenUpdates` is
+    /// first created for several types at the same time, which is what happens at launch when every
+    /// registered type starts observing together. Each push-to-start stream is therefore created
+    /// under this one lock; iterating the created streams concurrently is safe.
+    private static let pushToStartCreationLock = NSLock()
+
     /// Registration for a `CIOActivityAttribute` type: full observation **including push-to-start**.
     /// For a backend-created activity the instance id is read from its attributes (`cioInstanceId`).
     @available(iOS 16.2, *)
@@ -178,7 +184,8 @@ enum LiveActivityObservation {
                                 // still observes instance-token updates, content/state changes, and
                                 // local start/update/end — it just can't receive push-to-start tokens.
                                 if #available(iOS 17.2, *) {
-                                    for await token in Activity<T>.pushToStartTokenUpdates {
+                                    let tokens = pushToStartCreationLock.withLock { Activity<T>.pushToStartTokenUpdates }
+                                    for await token in tokens {
                                         sinks.onPushToStartToken(token)
                                     }
                                 }
