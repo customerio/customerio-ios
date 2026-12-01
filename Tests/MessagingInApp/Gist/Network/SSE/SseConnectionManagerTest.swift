@@ -325,6 +325,133 @@ class SseConnectionManagerTest: XCTestCase {
         XCTAssertTrue(heartbeatTimerMock.resetCalled)
     }
 
+    // A stream that fails while open, such as from a network error, reports `.connectionFailed` and then
+    // `.connectionClosed`. The failure schedules a retry. If the retry starts the
+    // replacement connection while the close is still being handled, the close must not mark the replacement
+    // disconnected, or a failure of the replacement is ignored and never retried.
+    func test_connectionClosedAfterFailure_givenRetryStartsDuringClose_expectReplacementFailureRetried() async {
+        let (retryStream, retryContinuation) = AsyncStreamBackport.makeStream(of: (RetryDecision, UInt64).self)
+        retryHelperMock.createNewRetryStreamReturnValue = retryStream
+        let heartbeatTimer = HoldableHeartbeatTimer()
+
+        let (firstStream, firstContinuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        let (replacementStream, replacementContinuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        let replacementConnected = signal("the replacement connection to start")
+        // The mocks are captured weakly: each one stores the closure, so capturing the test case or the mock
+        // itself would keep it alive after the test.
+        let sseService: SseServiceProtocolMock = sseServiceMock
+        sseServiceMock.connectClosure = { [weak sseService] _, _ in
+            guard let sseService = sseService, sseService.connectCallsCount > 1 else { return firstStream }
+            replacementConnected.fulfill()
+            return replacementStream
+        }
+        let firstStreamEnded = signal("the first stream to end")
+        firstContinuation.onTermination = { _ in firstStreamEnded.fulfill() }
+
+        let firstFailureScheduled = signal("a retry for the first failure")
+        let replacementFailureScheduled = signal("a retry for the replacement's failure")
+        let retryHelper: SseRetryHelperProtocolMock = retryHelperMock
+        retryHelperMock.scheduleRetryClosure = { [weak retryHelper] _, _ in
+            guard let retryHelper = retryHelper else { return }
+            if retryHelper.scheduleRetryCallsCount == 1 { firstFailureScheduled.fulfill() }
+            if retryHelper.scheduleRetryCallsCount == 2 { replacementFailureScheduled.fulfill() }
+        }
+
+        sut = SseConnectionManager(
+            logger: loggerMock,
+            inAppMessageManager: inAppMessageManagerMock,
+            sseService: sseServiceMock,
+            retryHelper: retryHelperMock,
+            heartbeatTimer: heartbeatTimer
+        )
+
+        await sut.startConnection()
+        firstContinuation.yield(.connectionOpen)
+        firstContinuation.yield(.connectionFailed(.networkError(message: "Connection lost", underlyingError: nil)))
+        await fulfillment(of: [firstFailureScheduled], timeout: signalTimeout)
+
+        // Hold the manager in the next heartbeat reset, if handling the close awaits one. A heartbeat event
+        // after the close shows the close was handled without one.
+        let closeHandled = signal("the close to be handled or held")
+        await heartbeatTimer.holdNextReset(onHeld: { closeHandled.fulfill() })
+        await heartbeatTimer.setOnStartTimer { closeHandled.fulfill() }
+        firstContinuation.yield(.connectionClosed)
+        firstContinuation.yield(.serverEvent(ServerEvent(id: nil, type: "heartbeat", data: "{\"heartbeat\": 30}")))
+        await fulfillment(of: [closeHandled], timeout: signalTimeout)
+
+        // The retry starts the replacement while the close is held, then the close finishes.
+        retryContinuation.yield((.retryNow(attemptCount: 1), 1))
+        await fulfillment(of: [replacementConnected], timeout: signalTimeout)
+        await heartbeatTimer.releaseHeldReset()
+        await fulfillment(of: [firstStreamEnded], timeout: signalTimeout)
+
+        replacementContinuation.yield(.connectionFailed(.serverError(message: "Unavailable", responseCode: 503, shouldRetry: true)))
+        await fulfillment(of: [replacementFailureScheduled], timeout: signalTimeout)
+
+        XCTAssertEqual(retryHelperMock.scheduleRetryCallsCount, 2)
+        replacementContinuation.finish()
+        retryContinuation.finish()
+    }
+
+    // A stop can run while a start awaits its retry setup. That start must not connect once it resumes.
+    func test_startConnection_givenStopDuringSetup_expectNoConnect() async {
+        let retryHelper = HoldableRetryHelper()
+        let manager = makeManager(retryHelper: retryHelper)
+        // Inverted: the connection would start in a task of its own, after the start returns.
+        let connected = expectation(description: "a connection to start")
+        connected.isInverted = true
+        stubConnect(returning: AsyncStreamBackport.makeStream(of: SseEvent.self).stream) { connected.fulfill() }
+
+        let startHeld = signal("the start to wait in its retry setup")
+        await retryHelper.holdNextSetActiveGeneration(onHeld: { startHeld.fulfill() })
+        let start = Task { await manager.startConnection() }
+        await fulfillment(of: [startHeld], timeout: signalTimeout)
+
+        await manager.stopConnection()
+        await retryHelper.releaseHeldCall()
+        await start.value
+
+        await fulfillment(of: [connected], timeout: 1)
+    }
+
+    // A stop and a second start can run while the first start awaits its retry setup. The first start must not
+    // replace the second start's stream task once it resumes, or a later stop leaves the running connection going.
+    func test_stopConnection_givenOverlappingStarts_expectRunningConnectionStopped() async {
+        let retryHelper = HoldableRetryHelper()
+        let manager = makeManager(retryHelper: retryHelper)
+        let (runningStream, runningContinuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        let runningStreamEnded = signal("the running connection's stream to end")
+        runningContinuation.onTermination = { _ in runningStreamEnded.fulfill() }
+        let connected = signal("the second start to connect")
+        stubConnect(returning: runningStream) { connected.fulfill() }
+
+        let firstStartHeld = signal("the first start to wait in its retry setup")
+        await retryHelper.holdNextSetActiveGeneration(onHeld: { firstStartHeld.fulfill() })
+        let firstStart = Task { await manager.startConnection() }
+        await fulfillment(of: [firstStartHeld], timeout: signalTimeout)
+
+        await manager.stopConnection()
+        await manager.startConnection()
+        await fulfillment(of: [connected], timeout: signalTimeout)
+        await retryHelper.releaseHeldCall()
+        await firstStart.value
+
+        await manager.stopConnection()
+        await fulfillment(of: [runningStreamEnded], timeout: signalTimeout)
+    }
+
+    private func makeManager(retryHelper: SseRetryHelperProtocol) -> SseConnectionManager {
+        let manager = SseConnectionManager(
+            logger: loggerMock,
+            inAppMessageManager: inAppMessageManagerMock,
+            sseService: sseServiceMock,
+            retryHelper: retryHelper,
+            heartbeatTimer: heartbeatTimerMock
+        )
+        sut = manager
+        return manager
+    }
+
     // MARK: - Server Event Tests
 
     func test_serverEvent_givenConnectedEvent_expectHeartbeatTimerStarted() async {
@@ -510,5 +637,80 @@ private final class ConfirmationCounter: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         count += 1
+    }
+}
+
+/// Retry helper that can hold `setActiveGeneration` open, so a test controls what happens while a start awaits it.
+private actor HoldableRetryHelper: SseRetryHelperProtocol {
+    private var holdsNextSetActiveGeneration = false
+    private var onHeld: (() -> Void)?
+    private var heldCall: CheckedContinuation<Void, Never>?
+
+    /// Holds the next `setActiveGeneration` until `releaseHeldCall()`, calling `onHeld` once it is held.
+    func holdNextSetActiveGeneration(onHeld: @escaping () -> Void) {
+        holdsNextSetActiveGeneration = true
+        self.onHeld = onHeld
+    }
+
+    func releaseHeldCall() {
+        heldCall?.resume()
+        heldCall = nil
+    }
+
+    func createNewRetryStream() -> AsyncStream<(RetryDecision, UInt64)> {
+        AsyncStreamBackport.makeStream(of: (RetryDecision, UInt64).self).stream
+    }
+
+    func setActiveGeneration(_ generation: UInt64) async {
+        guard holdsNextSetActiveGeneration else { return }
+        holdsNextSetActiveGeneration = false
+        await withCheckedContinuation { continuation in
+            heldCall = continuation
+            onHeld?()
+        }
+    }
+
+    func scheduleRetry(error: SseError, generation: UInt64) {}
+
+    func resetRetryState(generation: UInt64) {}
+}
+
+/// Heartbeat timer that can hold a reset open, so a test controls what happens while the manager awaits it.
+private actor HoldableHeartbeatTimer: HeartbeatTimerProtocol {
+    private var holdsNextReset = false
+    private var onHeld: (() -> Void)?
+    private var heldReset: CheckedContinuation<Void, Never>?
+    private var onStartTimer: (() -> Void)?
+
+    /// Holds the next reset until `releaseHeldReset()`, calling `onHeld` once it is held.
+    func holdNextReset(onHeld: @escaping () -> Void) {
+        holdsNextReset = true
+        self.onHeld = onHeld
+    }
+
+    /// Lets a held reset finish, or stops holding the next one if none was held.
+    func releaseHeldReset() {
+        holdsNextReset = false
+        heldReset?.resume()
+        heldReset = nil
+    }
+
+    func setOnStartTimer(_ handler: @escaping () -> Void) {
+        onStartTimer = handler
+    }
+
+    func setCallback(_ callback: @escaping (UInt64) async -> Void) {}
+
+    func startTimer(timeoutSeconds: TimeInterval, generation: UInt64) {
+        onStartTimer?()
+    }
+
+    func reset(generation: UInt64) async {
+        guard holdsNextReset else { return }
+        holdsNextReset = false
+        await withCheckedContinuation { continuation in
+            heldReset = continuation
+            onHeld?()
+        }
     }
 }
