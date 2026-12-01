@@ -10,17 +10,14 @@ enum QueueMessageList: String {
 // MARK: - Cached queue body
 
 extension QueueManager {
-    /// Every read-modify-write of the cached body takes this lock, whichever object makes it.
-    /// `LogManager` updates the body too, and it isn't a singleton.
+    /// Guards every read-modify-write of the cached queue body.
     static let sharedCachedResponseLock = NSLock()
 
-    /// Replaces `list` in the cached queue body with what `update` returns for the cached list (nil keeps
-    /// it), less the messages `inboxMessageCache` recorded as removed, only when the body was cached for `owner`.
+    /// Replaces `list` in the body cached for `owner` with what `update` returns (nil leaves it).
     static func updateCachedList(
         _ list: QueueMessageList,
         owner: String,
         keyValueStore: SharedKeyValueStorage,
-        inboxMessageCache: InboxMessageCacheManager,
         update: ([Any]?) -> [Any]?
     ) {
         sharedCachedResponseLock.lock()
@@ -33,7 +30,6 @@ extension QueueManager {
         else { return }
 
         body[list.rawValue] = updatedList
-        inboxMessageCache.dropRemovedMessages(from: &body)
         guard let updatedBody = try? JSONSerialization.data(withJSONObject: body) else { return }
         keyValueStore.setData(updatedBody, forKey: .inAppUserQueueFetchCachedResponse)
     }

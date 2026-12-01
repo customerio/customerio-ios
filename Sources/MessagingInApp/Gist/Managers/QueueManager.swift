@@ -167,7 +167,7 @@ class QueueManager {
         cachedResponseLock.lock()
         defer { cachedResponseLock.unlock() }
 
-        cachedFetchUserQueueResponse = inboxMessageCache.withoutRemovedMessages(body)
+        cachedFetchUserQueueResponse = body
         cachedFetchUserQueueResponseOwner = owner
     }
 
@@ -346,13 +346,7 @@ class QueueManager {
 // MARK: - SSE deliveries
 
 extension QueueManager {
-    /// Replaces `list` in the cached queue body with the messages an SSE event delivered, so a later 304
-    /// replays them instead of the queue as it was before they arrived. The SDK applies each SSE event as
-    /// the whole current list, so the cached list is replaced the same way, except that the in-app list
-    /// keeps its cached broadcasts: SSE `messages` never carries them, and a replay without them would
-    /// clear every broadcast and its frequency and dismissal tracking. A message this process already
-    /// logged as viewed or deleted stays out, even when the snapshot still carries it. Only a body cached
-    /// for `state`'s identity is updated.
+    /// Writes an SSE list over the cached one so a 304 replays it; the in-app list keeps cached broadcasts.
     func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, state: InAppMessageState) {
         guard let owner = QueueFetchKey(state: state)?.cacheOwner else { return }
         guard let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
@@ -360,7 +354,7 @@ extension QueueManager {
             return
         }
 
-        Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore, inboxMessageCache: inboxMessageCache) { cached in
+        Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore) { cached in
             list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
         }
     }
