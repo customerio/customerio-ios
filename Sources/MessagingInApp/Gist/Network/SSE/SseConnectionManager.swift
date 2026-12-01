@@ -91,8 +91,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
     init(
         logger: Logger,
         inAppMessageManager: InAppMessageManager,
-        // Defaulted until `make generate` passes it from the graph; both resolve the same singleton.
-        queueManager: QueueManager = DIGraphShared.shared.queueManager,
+        queueManager: QueueManager,
         sseService: SseServiceProtocol,
         retryHelper: SseRetryHelperProtocol,
         heartbeatTimer: HeartbeatTimerProtocol
