@@ -325,8 +325,8 @@ class SseConnectionManagerTest: XCTestCase {
         XCTAssertTrue(heartbeatTimerMock.resetCalled)
     }
 
-    // A stream that fails while open reports `.connectionFailed` and then `.connectionClosed` (LDSwiftEventSource
-    // 3.4.0 does this for every clean server close). The failure schedules a retry. If the retry starts the
+    // A stream that fails while open, such as from a network error, reports `.connectionFailed` and then
+    // `.connectionClosed`. The failure schedules a retry. If the retry starts the
     // replacement connection while the close is still being handled, the close must not mark the replacement
     // disconnected, or a failure of the replacement is ignored and never retried.
     func test_connectionClosedAfterFailure_givenRetryStartsDuringClose_expectReplacementFailureRetried() async {
