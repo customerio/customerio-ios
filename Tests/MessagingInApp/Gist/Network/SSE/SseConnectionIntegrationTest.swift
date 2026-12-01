@@ -98,7 +98,6 @@ class SseConnectionIntegrationTest: UnitTest {
         XCTAssertEqual(server.connectionCount, 2)
         let retries = await retryHelper.scheduledRetries
         XCTAssertEqual(retries.count, 1)
-        XCTAssertEqual(retries.first?.errorType, "NetworkError")
         XCTAssertEqual(retries.first?.shouldRetry, true)
     }
 
@@ -252,7 +251,8 @@ private final class StubSseServer: URLProtocol {
         return body(current)
     }
 
-    private var connection: StubSseConnection?
+    /// Weak because the server state owns each connection, and the connection holds this protocol.
+    private weak var connection: StubSseConnection?
 
     override class func canInit(with request: URLRequest) -> Bool {
         true

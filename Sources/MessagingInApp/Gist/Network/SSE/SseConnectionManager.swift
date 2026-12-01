@@ -48,7 +48,7 @@ protocol SseConnectionManagerProtocol: AutoMockable {
 /// - CONNECTING -> CONNECTED (ConnectionOpenEvent/CONNECTED event from server)
 /// - CONNECTED -> DISCONNECTING (stopConnection)
 /// - CONNECTING/CONNECTED -> DISCONNECTED (ConnectionFailedEvent/ConnectionClosedEvent from SseService)
-/// - DISCONNECTING -> DISCONNECTED (stopConnection completes, or ConnectionClosedEvent if disconnect() was called)
+/// - DISCONNECTING -> DISCONNECTED (stopConnection completes)
 ///
 /// ## Task lifecycle:
 ///
@@ -64,7 +64,7 @@ protocol SseConnectionManagerProtocol: AutoMockable {
 ///
 /// **HeartbeatTimer**:
 /// - Started: In `setupSuccessfulConnection()` when connection is confirmed (ConnectionOpenEvent/CONNECTED event)
-/// - Reset: In `handleConnectionFailure()`, `cleanupForReconnect()`, `handleCompleteFailure()`, and `ConnectionClosedEvent` handler
+/// - Reset: In `handleConnectionFailure()`, `cleanupForReconnect()`, and `handleCompleteFailure()`
 /// - Purpose: Monitors server heartbeats and triggers timeout if no heartbeat received within the timeout period
 actor SseConnectionManager: SseConnectionManagerProtocol {
     private let logger: Logger
@@ -310,30 +310,21 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         logger.logWithModuleTag("SSE Manager: Connection closed", level: .info)
 
-        // Check if this is an unexpected close (still in connected/connecting state)
-        // vs a close following an error (already in disconnected state from handleConnectionFailed)
-        // vs an intentional stop (in disconnecting state from stopConnection)
+        // A close is unexpected while still connecting or connected. It needs nothing after a failure
+        // (already disconnected by handleConnectionFailed) or an intentional stop (disconnecting).
         //
         // On iOS, URLSession reports server-initiated closes as didCompleteWithError(error: nil).
         // LDSwiftEventSource 3.3.x turns that into onClosed() only, without going through the error
         // handler. This differs from Android/OkHttp where such closes throw StreamClosedByServerException
         // and go through the error path. We need to treat unexpected closes as retriable errors to match
-        // Android's behavior. From 3.4.0 the library calls the error handler first, so SseService has
-        // already sent `.connectionFailed` and the state is disconnected by the time this runs.
-        let wasUnexpectedClose = connectionState == .connecting || connectionState == .connected
-
-        // Reset heartbeat timer when connection closes
-        await heartbeatTimer.reset(generation: generation)
-
-        updateConnectionState(.disconnected)
-
-        // If connection closed unexpectedly (not following an error or intentional stop),
-        // treat it as a retriable network error
-        if wasUnexpectedClose {
-            logger.logWithModuleTag("SSE Manager: ⚠️ Unexpected connection close - treating as retriable error", level: .info)
-            let error = SseError.networkError(message: "Connection closed unexpectedly", underlyingError: nil)
-            await retryHelper.scheduleRetry(error: error, generation: generation)
-        }
+        // Android's behavior.
+        //
+        // handleConnectionFailed checks and updates the state before it awaits anything, so a close that
+        // follows a failure (every server close from LDSwiftEventSource 3.4.0, and a network error on an
+        // open stream) is ignored. Awaiting before that check would let the failure's retry start the
+        // next connection in between, and the close would then mark that connection disconnected.
+        let error = SseError.networkError(message: "Connection closed unexpectedly", underlyingError: nil)
+        await handleConnectionFailed(error, generation: generation)
     }
 
     private func handleConnectionFailed(_ error: SseError, generation: UInt64) async {

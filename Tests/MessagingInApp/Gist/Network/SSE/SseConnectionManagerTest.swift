@@ -325,6 +325,69 @@ class SseConnectionManagerTest: XCTestCase {
         XCTAssertTrue(heartbeatTimerMock.resetCalled)
     }
 
+    // A stream that fails while open reports `.connectionFailed` and then `.connectionClosed` (LDSwiftEventSource
+    // 3.4.0 does this for every clean server close). The failure schedules a retry. If the retry starts the
+    // replacement connection while the close is still being handled, the close must not mark the replacement
+    // disconnected, or a failure of the replacement is ignored and never retried.
+    func test_connectionClosedAfterFailure_givenRetryStartsDuringClose_expectReplacementFailureRetried() async {
+        let (retryStream, retryContinuation) = AsyncStreamBackport.makeStream(of: (RetryDecision, UInt64).self)
+        retryHelperMock.createNewRetryStreamReturnValue = retryStream
+        let heartbeatTimer = HoldableHeartbeatTimer()
+
+        let (firstStream, firstContinuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        let (replacementStream, replacementContinuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        let replacementConnected = signal("the replacement connection to start")
+        sseServiceMock.connectClosure = { [self] _, _ in
+            guard sseServiceMock.connectCallsCount > 1 else { return firstStream }
+            replacementConnected.fulfill()
+            return replacementStream
+        }
+        let firstStreamEnded = signal("the first stream to end")
+        firstContinuation.onTermination = { _ in firstStreamEnded.fulfill() }
+
+        let firstFailureScheduled = signal("a retry for the first failure")
+        let replacementFailureScheduled = signal("a retry for the replacement's failure")
+        retryHelperMock.scheduleRetryClosure = { [self] _, _ in
+            if retryHelperMock.scheduleRetryCallsCount == 1 { firstFailureScheduled.fulfill() }
+            if retryHelperMock.scheduleRetryCallsCount == 2 { replacementFailureScheduled.fulfill() }
+        }
+
+        sut = SseConnectionManager(
+            logger: loggerMock,
+            inAppMessageManager: inAppMessageManagerMock,
+            sseService: sseServiceMock,
+            retryHelper: retryHelperMock,
+            heartbeatTimer: heartbeatTimer
+        )
+
+        await sut.startConnection()
+        firstContinuation.yield(.connectionOpen)
+        firstContinuation.yield(.connectionFailed(.networkError(message: "Connection lost", underlyingError: nil)))
+        await fulfillment(of: [firstFailureScheduled], timeout: signalTimeout)
+
+        // Hold the manager in the next heartbeat reset, if handling the close awaits one. A heartbeat event
+        // after the close shows the close was handled without one.
+        let closeHandled = signal("the close to be handled or held")
+        await heartbeatTimer.holdNextReset(onHeld: { closeHandled.fulfill() })
+        await heartbeatTimer.setOnStartTimer { closeHandled.fulfill() }
+        firstContinuation.yield(.connectionClosed)
+        firstContinuation.yield(.serverEvent(ServerEvent(id: nil, type: "heartbeat", data: "{\"heartbeat\": 30}")))
+        await fulfillment(of: [closeHandled], timeout: signalTimeout)
+
+        // The retry starts the replacement while the close is held, then the close finishes.
+        retryContinuation.yield((.retryNow(attemptCount: 1), 1))
+        await fulfillment(of: [replacementConnected], timeout: signalTimeout)
+        await heartbeatTimer.releaseHeldReset()
+        await fulfillment(of: [firstStreamEnded], timeout: signalTimeout)
+
+        replacementContinuation.yield(.connectionFailed(.serverError(message: "Unavailable", responseCode: 503, shouldRetry: true)))
+        await fulfillment(of: [replacementFailureScheduled], timeout: signalTimeout)
+
+        XCTAssertEqual(retryHelperMock.scheduleRetryCallsCount, 2)
+        replacementContinuation.finish()
+        retryContinuation.finish()
+    }
+
     // MARK: - Server Event Tests
 
     func test_serverEvent_givenConnectedEvent_expectHeartbeatTimerStarted() async {
@@ -510,5 +573,45 @@ private final class ConfirmationCounter: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         count += 1
+    }
+}
+
+/// Heartbeat timer that can hold a reset open, so a test controls what happens while the manager awaits it.
+private actor HoldableHeartbeatTimer: HeartbeatTimerProtocol {
+    private var holdsNextReset = false
+    private var onHeld: (() -> Void)?
+    private var heldReset: CheckedContinuation<Void, Never>?
+    private var onStartTimer: (() -> Void)?
+
+    /// Holds the next reset until `releaseHeldReset()`, calling `onHeld` once it is held.
+    func holdNextReset(onHeld: @escaping () -> Void) {
+        holdsNextReset = true
+        self.onHeld = onHeld
+    }
+
+    /// Lets a held reset finish, or stops holding the next one if none was held.
+    func releaseHeldReset() {
+        holdsNextReset = false
+        heldReset?.resume()
+        heldReset = nil
+    }
+
+    func setOnStartTimer(_ handler: @escaping () -> Void) {
+        onStartTimer = handler
+    }
+
+    func setCallback(_ callback: @escaping (UInt64) async -> Void) {}
+
+    func startTimer(timeoutSeconds: TimeInterval, generation: UInt64) {
+        onStartTimer?()
+    }
+
+    func reset(generation: UInt64) async {
+        guard holdsNextReset else { return }
+        holdsNextReset = false
+        await withCheckedContinuation { continuation in
+            heldReset = continuation
+            onHeld?()
+        }
     }
 }
