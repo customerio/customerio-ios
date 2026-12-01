@@ -60,9 +60,10 @@ let package = Package(
         .package(name: "CioAnalytics", url: "https://github.com/customerio/cdp-analytics-swift.git", .exact("1.7.3+cio.1")),
         
         // SSE (Server-Sent Events) client for real-time in-app messaging.
-        // Kept below 3.4.0, matching the podspec. 3.4.0 changes how a server-closed stream is reported,
-        // so bump it deliberately.
-        .package(url: "https://github.com/LaunchDarkly/swift-eventsource.git", .upToNextMinor(from: "3.3.0")),
+        // Allows 3.3.x and 3.4.x, matching the podspec. 3.4.0 reports a server-closed stream through the
+        // connection error handler as well as `onClosed`, and `SseService` handles both. Apps that also use
+        // LaunchDarkly's iOS SDK 11.7 or later need 3.4.0. Check what 3.5 changes before allowing it.
+        .package(url: "https://github.com/LaunchDarkly/swift-eventsource.git", "3.3.0"..<"3.5.0"),
 
         // Jist SwiftUI renderer used by the Visual Inbox overlay (`CioMessagingInbox`).
         // Published release from the Jist monorepo (its root Package.swift exposes the `Jist` product;

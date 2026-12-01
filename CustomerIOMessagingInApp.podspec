@@ -24,6 +24,6 @@ Pod::Spec.new do |spec|
   spec.module_name = "CioMessagingInApp"  # the `import X` name when using SDK in Swift files
   
   spec.dependency "CustomerIOCommon", "= #{spec.version.to_s}"
-  # Kept below 3.4.0, for the same reason as Package.swift.
-  spec.dependency "LDSwiftEventSource", "~> 3.3.0"
+  # Same range as Package.swift: 3.3.x and 3.4.x, not 3.5 until it has been checked.
+  spec.dependency "LDSwiftEventSource", ">= 3.3.0", "< 3.5.0"
  end

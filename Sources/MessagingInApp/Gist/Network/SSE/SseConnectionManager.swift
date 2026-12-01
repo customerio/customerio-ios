@@ -314,11 +314,12 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         // vs a close following an error (already in disconnected state from handleConnectionFailed)
         // vs an intentional stop (in disconnecting state from stopConnection)
         //
-        // On iOS, URLSession reports server-initiated closes as didCompleteWithError(error: nil),
-        // which triggers onClosed() without going through the error handler. This differs from
-        // Android/OkHttp where such closes throw StreamClosedByServerException and go through
-        // the error path. We need to treat unexpected closes as retriable errors to match
-        // Android's behavior.
+        // On iOS, URLSession reports server-initiated closes as didCompleteWithError(error: nil).
+        // LDSwiftEventSource 3.3.x turns that into onClosed() only, without going through the error
+        // handler. This differs from Android/OkHttp where such closes throw StreamClosedByServerException
+        // and go through the error path. We need to treat unexpected closes as retriable errors to match
+        // Android's behavior. From 3.4.0 the library calls the error handler first, so SseService has
+        // already sent `.connectionFailed` and the state is disconnected by the time this runs.
         let wasUnexpectedClose = connectionState == .connecting || connectionState == .connected
 
         // Reset heartbeat timer when connection closes

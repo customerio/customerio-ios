@@ -20,6 +20,9 @@ actor SseService: SseServiceProtocol {
     private var eventSource: LDSwiftEventSource.EventSource?
     /// The connection ID passed from the manager. Used to ensure disconnect() only affects the intended connection.
     private var activeConnectionId: UInt64 = 0
+    /// Session configuration each `EventSource` starts from. Tests replace it with one that routes requests
+    /// through a stub `URLProtocol`, because a custom `URLSession` ignores protocols registered globally.
+    var urlSessionConfiguration: URLSessionConfiguration = .default
 
     init(logger: Logger) {
         self.logger = logger
@@ -81,26 +84,9 @@ actor SseService: SseServiceProtocol {
         var config = LDSwiftEventSource.EventSource.Config(handler: handler, url: url)
         config.headers = headers
         config.idleTimeout = 300.0 // 5 minutes read timeout
+        config.urlSessionConfiguration = urlSessionConfiguration
 
-        // Handle connection errors - emit to our stream before shutting down
-        // This is called INSTEAD of onError for connection-level failures
-        config.connectionErrorHandler = { [logger] error in
-            logger.logWithModuleTag("SseService: ✗ Connection error: \(error.localizedDescription)", level: .error)
-
-            // Extract HTTP response code if available (LDSwiftEventSource provides UnsuccessfulResponseError for HTTP errors)
-            let responseCode = (error as? UnsuccessfulResponseError)?.responseCode
-            if let code = responseCode {
-                logger.logWithModuleTag("SseService: HTTP response code: \(code)", level: .debug)
-            }
-
-            // Classify and emit error to stream
-            let sseError = classifySseError(error, responseCode: responseCode)
-            logger.logWithModuleTag("SseService: Classified as \(sseError.errorType), shouldRetry: \(sseError.shouldRetry)", level: .info)
-            continuation.yield(.connectionFailed(sseError))
-
-            // Shutdown - we'll handle retry logic ourselves
-            return .shutdown
-        }
+        config.connectionErrorHandler = makeConnectionErrorHandler(continuation: continuation)
 
         // Create EventSource and store reference synchronously (no race condition)
         let newEventSource = LDSwiftEventSource.EventSource(config: config)
@@ -140,6 +126,37 @@ actor SseService: SseServiceProtocol {
 
     // MARK: - Private Helpers
 
+    /// Handles connection errors: emits them to our stream before shutting down.
+    /// LDSwiftEventSource calls this INSTEAD of onError for connection-level failures.
+    private func makeConnectionErrorHandler(continuation: AsyncStream<SseEvent>.Continuation) -> ConnectionErrorHandler {
+        { [logger] error in
+            // From 3.4.0 the library reports a stream the server ended cleanly here, before `onClosed`. It gets
+            // the same retryable network error that SseConnectionManager raises for that close on 3.3.x, where
+            // only `onClosed` is called. Returning `.shutdown` stops the library from also reconnecting itself.
+            if isStreamClosedByServer(error) {
+                logger.logWithModuleTag("SseService: Server closed the connection", level: .info)
+                continuation.yield(.connectionFailed(.networkError(message: "Connection closed by server", underlyingError: error)))
+                return .shutdown
+            }
+
+            logger.logWithModuleTag("SseService: ✗ Connection error: \(error.localizedDescription)", level: .error)
+
+            // Extract HTTP response code if available (LDSwiftEventSource provides UnsuccessfulResponseError for HTTP errors)
+            let responseCode = (error as? UnsuccessfulResponseError)?.responseCode
+            if let code = responseCode {
+                logger.logWithModuleTag("SseService: HTTP response code: \(code)", level: .debug)
+            }
+
+            // Classify and emit error to stream
+            let sseError = classifySseError(error, responseCode: responseCode)
+            logger.logWithModuleTag("SseService: Classified as \(sseError.errorType), shouldRetry: \(sseError.shouldRetry)", level: .info)
+            continuation.yield(.connectionFailed(sseError))
+
+            // Shutdown - we'll handle retry logic ourselves
+            return .shutdown
+        }
+    }
+
     func buildSseUrl(state: InAppMessageState, identifier: String) -> URL? {
         // SSE API URL includes full path (like Android's getSseApiUrl())
         let sseUrlString = state.environment.networkSettings.sseAPI
@@ -178,6 +195,12 @@ actor SseService: SseServiceProtocol {
         headers[HTTPHeader.userAnonymous.rawValue] = String(isAnonymous)
         return headers
     }
+}
+
+/// Whether `error` is LDSwiftEventSource's `StreamClosedByServerError`. The type only exists from 3.4.0, so it is
+/// matched by name to keep building against 3.3.x.
+private func isStreamClosedByServer(_ error: Error) -> Bool {
+    String(reflecting: type(of: error)) == "LDSwiftEventSource.StreamClosedByServerError"
 }
 
 // MARK: - LDSwiftEventSource Event Handler
