@@ -138,16 +138,21 @@ when archiving. Your build passes one signing identity to every target, as fastl
 `codesigning_identity` does, or `xcodebuild CODE_SIGN_IDENTITY=...`. The `Customer.io_` targets are the
 resource bundles of the Swift package, which hold its privacy manifests. Xcode signs Swift package targets
 itself, and your project's signing settings don't reach them, so with that identity and no team they fail. As
-pods they didn't, because CocoaPods leaves pod resource bundles unsigned. Any one of these fixes it:
+pods they didn't, because CocoaPods leaves pod resource bundles unsigned. This happens even when your
+project uses Xcode's automatic signing, as long as the build command passes an identity. Any one of these
+fixes it:
 
-- Add `CODE_SIGN_STYLE=Manual` and pass the identity's full name, for example
+- Stop passing a build-wide identity and pass only your team, `DEVELOPMENT_TEAM=TEAMID`. With `gym`, remove
+  `codesigning_identity` and add `xcargs: "DEVELOPMENT_TEAM=TEAMID"`.
+- If every target in your app, extensions included, already has a provisioning profile set, you can keep the
+  identity: add `CODE_SIGN_STYLE=Manual` and pass the identity's full name, for example
   `CODE_SIGN_IDENTITY="Apple Distribution: Your Company (TEAMID)"`. A generic name such as
   `Apple Development` still fails. With `gym`, set `codesigning_identity` to the full name and add
-  `xcargs: "CODE_SIGN_STYLE=Manual"`.
-- Stop passing a build-wide identity and pass only your team, `DEVELOPMENT_TEAM=TEAMID`.
+  `xcargs: "CODE_SIGN_STYLE=Manual"`. `CODE_SIGN_STYLE` on the command line applies to every target, so a
+  target that signs automatically then fails with `requires a provisioning profile`.
 - Set the signing identity per target in your Xcode project instead of for the whole build.
 
-Xcode's automatic signing isn't affected.
+If your build command doesn't pass a signing identity, you don't need to change anything.
 
 ## Need help?
 
