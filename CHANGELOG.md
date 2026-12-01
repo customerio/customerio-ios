@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.4.1](https://github.com/customerio/customerio-ios/compare/5.4.0...5.4.1) (2026-12-01)
+
+### Bug Fixes
+
+* allow LDSwiftEventSource 3.4.x so apps using LaunchDarkly 11.7+ resolve ([#1421](https://github.com/customerio/customerio-ios/issues/1421)) ([073c3b3](https://github.com/customerio/customerio-ios/commit/073c3b3ee0575347697e3208653f050925a3a09d))
+
 ## [5.4.0](https://github.com/customerio/customerio-ios/compare/5.3.2...5.4.0) (2026-11-30)
 
 ### Features
