@@ -102,7 +102,7 @@ class QueueManagerCachedResponseTest: UnitTest {
 
         assertSuccessWithQueue(result)
         XCTAssertEqual(dispatchedInboxMessageCounts, [1])
-        XCTAssertEqual(keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner), QueueFetchKey(state: InAppMessageState(userId: "user-a"))?.cacheOwner)
+        XCTAssertEqual(keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner), "identified:user-a")
 
         let otherUserResult = await fetchUserQueue(state: InAppMessageState(userId: "user-b"))
         assertSuccessWithoutQueue(otherUserResult)
@@ -215,43 +215,7 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(keyValueStore.data(.inAppUserQueueFetchCachedResponse), emptyBody)
     }
 
-    // The server answers 304 for a user within one workspace and region. The same user ID under another
-    // site ID, public key or data center has its own queue, so the body cached for the first is never the answer.
-    func test_fetchUserQueue_givenNotModifiedForSameUserInAnotherWorkspace_expectCachedBodyNotReused() async {
-        let cachedFor = InAppMessageState(siteId: "site", dataCenter: "us", userId: "user-a")
-        let elsewhere = [
-            "site ID": InAppMessageState(siteId: "other-site", dataCenter: "us", userId: "user-a"),
-            "data center": InAppMessageState(siteId: "site", dataCenter: "eu", userId: "user-a"),
-            "public key": InAppMessageState(siteId: "site", publicKey: "pk_other", dataCenter: "us", userId: "user-a")
-        ]
-        for (what, state) in elsewhere {
-            stubResponse(statusCode: 200, body: body)
-            _ = await fetchUserQueue(state: cachedFor)
-
-            stubResponse(statusCode: 304, body: Data())
-            let result = await fetchUserQueue(state: state)
-
-            guard case .success(let messages) = result else { return XCTFail("expected success under another \(what), got \(result)") }
-            XCTAssertNil(messages, "expected a body cached under another \(what) not to be replayed")
-        }
-    }
-
-    // An older SDK version stored the owner without the workspace. Its body is the requester's, as it always
-    // was, so an upgrade doesn't leave a 304 with nothing to replay.
-    func test_fetchUserQueue_givenCachedBodyOwnedInOlderFormat_expectReusedThenOwnedByRequester() async {
-        let state = InAppMessageState(siteId: "site", dataCenter: "us", userId: "user-a")
-        keyValueStore.setData(body, forKey: .inAppUserQueueFetchCachedResponse)
-        keyValueStore.setString("identified:user-a", forKey: .inAppUserQueueFetchCachedResponseOwner)
-
-        stubResponse(statusCode: 304, body: Data())
-        let result = await fetchUserQueue(state: state)
-
-        assertSuccessWithQueue(result)
-        XCTAssertEqual(keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner), QueueFetchKey(state: state)?.cacheOwner)
-    }
-
-    // Views and deletes change the server's queue without a new body, so the cached one has to follow them,
-    // or a 304 after a restart brings back what the user already viewed or deleted.
+    // A 304 after a restart must not bring back a message the user already viewed or deleted.
     func test_fetchUserQueue_givenInboxMessageDeletedThenNotModified_expectDeletedMessageNotReplayed() async {
         let user = InAppMessageState(userId: "user-a")
         let cachedBody = #"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#

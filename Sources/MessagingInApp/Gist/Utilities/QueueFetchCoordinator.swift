@@ -2,20 +2,14 @@ import CioInternalCommon
 import Foundation
 
 /// The identity a queue request is made for, resolved the same way `GistQueueNetwork` picks the
-/// user token header and `GistCommonHeaders` the workspace (the public key when set, else the site ID)
-/// and data center, within the generation started by the most recent logout. The same user ID in
-/// another workspace or data center has its own queue, so a request for one never answers the other.
+/// user token header, within the generation started by the most recent logout.
 struct QueueFetchKey: Equatable {
     let userToken: String
     let isAnonymous: Bool
     let generation: Int
-    let workspace: String
-    let dataCenter: String
 
     init?(state: InAppMessageState) {
         self.generation = state.queueFetchGeneration
-        self.workspace = state.publicKey ?? state.siteId
-        self.dataCenter = state.dataCenter
         if let userId = state.userId, !userId.isBlankOrEmpty() {
             self.userToken = userId
             self.isAnonymous = false
@@ -27,14 +21,8 @@ struct QueueFetchKey: Equatable {
         }
     }
 
-    /// Stored next to the cached queue response, so a 304 only reuses a body fetched for this user in
-    /// this workspace and data center.
+    /// Stored next to the cached queue response, so a 304 only reuses a body fetched for this identity.
     var cacheOwner: String {
-        "\(isAnonymous ? "anonymous" : "identified"):\(dataCenter):\(workspace):\(userToken)"
-    }
-
-    /// The owner older SDK versions stored, before it named the workspace and data center.
-    var legacyCacheOwner: String {
         "\(isAnonymous ? "anonymous" : "identified"):\(userToken)"
     }
 }

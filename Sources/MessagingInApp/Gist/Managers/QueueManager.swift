@@ -81,7 +81,7 @@ class QueueManager {
                         self.processQueueResponse(
                             statusCode: response.statusCode,
                             body: data,
-                            requestKey: requestKey,
+                            owner: requestKey?.cacheOwner,
                             inboxEnabledHeader: inboxEnabledHeader,
                             completionHandler: completionHandler
                         )
@@ -100,13 +100,13 @@ class QueueManager {
     private func processQueueResponse(
         statusCode: Int,
         body: Data,
-        requestKey: QueueFetchKey?,
+        owner: String?,
         inboxEnabledHeader: Bool?,
         completionHandler: @escaping (Result<[Message]?, Error>) -> Void
     ) {
         switch statusCode {
         case 304:
-            guard let lastCachedResponse = cachedResponse(for: requestKey) else {
+            guard let lastCachedResponse = cachedResponse(for: owner) else {
                 return completionHandler(.success(nil))
             }
 
@@ -135,7 +135,7 @@ class QueueManager {
                     inboxMessageCache.clearAll()
                 }
 
-                cacheResponse(body, owner: requestKey?.cacheOwner)
+                cacheResponse(body, owner: owner)
                 let processedQueue = processAnonymousMessages(userQueue)
 
                 completionHandler(.success(processedQueue))
@@ -145,19 +145,18 @@ class QueueManager {
         }
     }
 
-    /// The cached body a 304 may replay for `requestKey`. The server answers 304 per user ("nothing changed
+    /// The cached body a 304 may replay for `owner`. The server answers 304 per user ("nothing changed
     /// since this user was last sent their queue"), so a body fetched for anyone else is never the
-    /// answer. A body cached by an older SDK version, before owners were recorded or before they named
-    /// the workspace, is taken as the requester's, the way it was always replayed, and stamped with them.
-    private func cachedResponse(for requestKey: QueueFetchKey?) -> Data? {
-        guard let requestKey else { return nil }
-        let owner = requestKey.cacheOwner
+    /// answer. A body cached before owners were recorded (an older SDK version) is taken as the
+    /// requester's, the way it was always replayed, and stamped with them.
+    private func cachedResponse(for owner: String?) -> Data? {
+        guard let owner else { return nil }
 
         cachedResponseLock.lock()
         defer { cachedResponseLock.unlock() }
 
         guard let body = cachedFetchUserQueueResponse else { return nil }
-        guard let storedOwner = cachedFetchUserQueueResponseOwner, storedOwner != requestKey.legacyCacheOwner else {
+        guard let storedOwner = cachedFetchUserQueueResponseOwner else {
             cachedFetchUserQueueResponseOwner = owner
             return body
         }
