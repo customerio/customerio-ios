@@ -59,9 +59,20 @@ class SseConnectionIntegrationTest: UnitTest {
 
     private func makeConnectionManager(logger: Logger? = nil) {
         let logger = logger ?? log
+        let queueStore = InMemorySharedKeyValueStorage()
+        let queueManager = QueueManager(
+            keyValueStore: queueStore,
+            gistQueueNetwork: GistQueueNetworkMock(),
+            inAppMessageManager: inAppMessageManagerMock,
+            anonymousMessageManager: AnonymousMessageManagerMock(),
+            inboxMessageCache: InboxMessageCacheManager(keyValueStore: queueStore, logger: logger),
+            visualInboxRepository: VisualInboxRepositoryFake(),
+            logger: logger
+        )
         sut = SseConnectionManager(
             logger: logger,
             inAppMessageManager: inAppMessageManagerMock,
+            queueManager: queueManager,
             sseService: makeSseService(logger: logger),
             retryHelper: retryHelper,
             heartbeatTimer: heartbeatTimerMock
