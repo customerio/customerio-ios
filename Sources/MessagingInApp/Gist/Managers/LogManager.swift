@@ -18,13 +18,13 @@ class LogManager {
                 try gistQueueNetwork.request(
                     state: state,
                     request: LogEndpoint.logUserMessageView(queueId: queueId),
-                    completionHandler: { [weak self] response in
+                    completionHandler: { [inboxMessageCache] response in
                         switch response {
                         case .success(let (_, response)):
                             if response.statusCode == 200 {
                                 // The server keeps a broadcast after its view; the SDK tracks its frequency from the replay.
                                 if !message.isAnonymousMessage {
-                                    self?.inboxMessageCache.removeFromCachedQueue(.inApp, queueId: queueId, state: state)
+                                    inboxMessageCache.removeFromCachedQueue(.inApp, queueId: queueId, state: state)
                                 }
                                 completionHandler(.success(()))
                             } else {
