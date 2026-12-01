@@ -110,6 +110,7 @@ class SseConnectionIntegrationTest: UnitTest {
     // stays open, and 3.3.x reconnects it by itself once the server ends it.
     func test_connect_givenPreviousStreamNotEnded_expectPreviousEventSourceStopped() async throws {
         let sseService = makeSseService()
+        addTeardownBlock { await sseService.disconnect(connectionId: 1) }
         let state = inAppMessageManagerMock.underlyingState!
 
         let firstStream = await sseService.connect(state: state, connectionId: 1)
@@ -120,6 +121,7 @@ class SseConnectionIntegrationTest: UnitTest {
                 firstOpened.fulfill()
             }
         }
+        addTeardownBlock { firstStreamConsumer.cancel() }
         let firstConnection = try await server.waitForConnection(1, timeout: signalTimeout)
         firstConnection.open()
         await fulfillment(of: [firstOpened], timeout: signalTimeout)
@@ -135,10 +137,40 @@ class SseConnectionIntegrationTest: UnitTest {
 
         XCTAssertTrue(firstStopped, "The first request should be cancelled once the replacement starts")
         XCTAssertEqual(server.connectionCount, 2, "Only the first request and its replacement should reach the server")
-
-        firstStreamConsumer.cancel()
         withExtendedLifetime(replacementStream) {}
-        await sseService.disconnect(connectionId: 1)
+    }
+
+    // An attempt a stop and restart replaced can reach `connect` after the newer attempt, because the manager awaits
+    // the in-app state before connecting. It must leave the newer connection alone: stopped before the server
+    // answers, that connection reports nothing, and the manager waits on it with no retry.
+    func test_connect_givenCancelledAttempt_expectCurrentConnectionKept() async throws {
+        let sseService = makeSseService()
+        addTeardownBlock { await sseService.disconnect(connectionId: 2) }
+        let state = inAppMessageManagerMock.underlyingState!
+
+        let currentStream = await sseService.connect(state: state, connectionId: 2)
+        let currentOpened = signal("the current stream to open")
+        let currentStreamConsumer = Task {
+            for await event in currentStream where event == .connectionOpen {
+                currentOpened.fulfill()
+            }
+        }
+        addTeardownBlock { currentStreamConsumer.cancel() }
+        let currentConnection = try await server.waitForConnection(1, timeout: signalTimeout)
+
+        // The replaced attempt gets to the service while the current request still waits for the server.
+        let replacedAttempt = Task { () -> AsyncStream<SseEvent> in
+            while !Task.isCancelled {
+                await Task.yield()
+            }
+            return await sseService.connect(state: state, connectionId: 1)
+        }
+        replacedAttempt.cancel()
+        _ = await replacedAttempt.value
+
+        currentConnection.open()
+        await fulfillment(of: [currentOpened], timeout: signalTimeout)
+        XCTAssertEqual(server.connectionCount, 1)
     }
 
     // MARK: - Intentional stop

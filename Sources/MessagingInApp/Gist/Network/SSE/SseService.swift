@@ -40,6 +40,14 @@ actor SseService: SseServiceProtocol {
     ///   - connectionId: The connection ID from the manager, used to coordinate disconnect operations
     /// - Returns: AsyncStream of SSE events
     func connect(state: InAppMessageState, connectionId: UInt64) -> AsyncStream<SseEvent> {
+        // The manager cancels an attempt when a newer one replaces it, and a cancelled attempt can still get here
+        // after the newer one has connected. Going on would stop the newer connection, and an EventSource stopped
+        // before the server answers reports nothing, so its stream would never end.
+        guard !Task.isCancelled else {
+            logger.logWithModuleTag("SseService: Skipping connect from a cancelled attempt (connectionId \(connectionId))", level: .debug)
+            return AsyncStream { $0.finish() }
+        }
+
         // Store the connection ID from the manager - this ensures both layers share the same ID
         activeConnectionId = connectionId
 
