@@ -1,5 +1,10 @@
 # CocoaPods deployment-target normalization
 
+> [!NOTE]
+> This applies to apps that install 5.3.2 or earlier with CocoaPods. CocoaPods support ended with 5.3.2,
+> and later versions are released only as a Swift package. To keep getting fixes, follow
+> [Moving from CocoaPods to Swift Package Manager](migrate-cocoapods-to-spm.md).
+
 Xcode validates the deployment target of every target in `Pods.xcodeproj`, including dependency,
 aggregate, privacy-manifest, and resource-bundle targets. A dependency can support your app's iOS
 version at runtime while its generated target still carries older deployment metadata. Xcode 27

@@ -56,22 +56,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample-app:
-          - "APN-UIKit"
-          - "CocoaPods-FCM"
-        include:
-          - sample-app: "APN-UIKit"
-            apn-or-fcm: "APN"
-            cio-siteid-secret-key: "CUSTOMERIO_APN_WORKSPACE_SITE_ID"
-            cio-cdpapikey-secret-key: "CUSTOMERIO_APN_WORKSPACE_CDP_API_KEY"
-            cio-workspace-name: "Mobile: Native iOS & Android"
-            firebase-app-id: "SAMPLE_APPS_APN_FIREBASE_APP_ID"
-          - sample-app: "CocoaPods-FCM"
-            apn-or-fcm: "FCM"
-            cio-siteid-secret-key: "CUSTOMERIO_FCM_WORKSPACE_SITE_ID"
-            cio-cdpapikey-secret-key: "CUSTOMERIO_FCM_WORKSPACE_CDP_API_KEY"
-            cio-workspace-name: "Mobile: xiOS CocoaPods FCM + Kotlin Android"
-            firebase-app-id: "SAMPLE_APPS_FCM_FIREBASE_APP_ID"
+        # A release-version build installs the SDK from the released tag through Swift Package Manager.
+        # Releases after 5.3.2 publish no CocoaPods pods, so CocoaPods-FCM only builds from this checkout.
+        sample-app: ${{ fromJSON(inputs.use_latest_sdk_version && '["APN-UIKit"]' || '["APN-UIKit", "CocoaPods-FCM"]') }}
+    # Per-app values. They live here rather than in a matrix `include`, because an `include` entry for
+    # CocoaPods-FCM would add it back as a new combination on release-version builds.
+    env:
+      APN_OR_FCM: ${{ matrix.sample-app == 'CocoaPods-FCM' && 'FCM' || 'APN' }}
+      CIO_WORKSPACE_NAME: "${{ matrix.sample-app == 'CocoaPods-FCM' && 'Mobile: xiOS CocoaPods FCM + Kotlin Android' || 'Mobile: Native iOS & Android' }}"
 
     steps:
       - name: Check out code (with full history for tags)
@@ -81,7 +73,6 @@ jobs:
 
       - name: Get latest SDK version if requested
         if: ${{ inputs.use_latest_sdk_version == true }}
-        id: latest-sdk-version-step
         env:
           SDK_VERSION: ${{ inputs.sdk_version }}
         # The `if` above scopes everything here to release-version builds. Ordinary PR and push
@@ -90,7 +81,7 @@ jobs:
         # answered by `git describe` on every build.
         run: |
           if [ -n "$SDK_VERSION" ]; then
-            # The release path passes the version the release job just published.
+            # The deploy workflow passes the version it released (or, on a manual run, the tag it was given).
             latest_tag="$SDK_VERSION"
             echo "LATEST_TAG=$SDK_VERSION" >> "$GITHUB_ENV"
             echo "Using SDK version supplied by the caller: $SDK_VERSION"
@@ -112,32 +103,9 @@ jobs:
             echo "::error::Release tag $latest_tag was not found."
             exit 1
           fi
-          # Manual builds may check out code newer than the selected release.
-          files=$(git ls-tree --name-only "refs/tags/$latest_tag")
-          pods=$(printf '%s\n' "$files" | sed -n 's/\.podspec$//p')
-          if [ -z "$pods" ]; then
-            echo "::error::No podspecs were found at release tag $latest_tag."
-            exit 1
-          fi
-          {
-            echo 'pods<<CIO_PODS'
-            printf '%s\n' "$pods"
-            echo 'CIO_PODS'
-          } >> "$GITHUB_OUTPUT"
 
-      # Manual `use_latest_sdk_version` runs skip deploy-sdk.yml's wait-for-cocoapods job. On the
-      # release path that job already waited, so this passes on its first check. A manual
-      # run targets an existing release and gets a shorter wait when a pod never shipped.
-      # Keep this well under the job's timeout-minutes so the action reports before the job is cancelled.
-      - name: Wait until every pod is downloadable from the CocoaPods CDN
-        if: ${{ inputs.use_latest_sdk_version == true && matrix.sample-app == 'CocoaPods-FCM' }}
-        uses: customerio/mobile-ci-tools/github-actions/wait-until-downloadable/v1@main
-        with:
-          ecosystem: cocoapods
-          version: ${{ env.LATEST_TAG }}
-          packages: ${{ steps.latest-sdk-version-step.outputs.pods }}
-          timeout-minutes: '15'
-
+      # Swift Package Manager fetches the release straight from its git tag, so unlike the CocoaPods CDN
+      # there is nothing to wait for once the tag exists.
       - name: Replace local references with published SDK version
         if: ${{ inputs.use_latest_sdk_version == true }}
         shell: bash
@@ -146,34 +114,15 @@ jobs:
           TAG="${{ env.LATEST_TAG }}"
           echo "Switching local references to published version: $TAG"
 
-          # 1) CocoaPods Podfile in `Apps/CocoaPods-FCM/Podfile`
-          # Example lines to replace:
-          #   pod 'CustomerIODataPipelines', :path => ...
-          #   =>  pod 'CustomerIODataPipelines', '1.2.3'
-          #
-          # One rule for every local `CustomerIO*` pod rather than a hand-listed set.
-          # The list had drifted: `CustomerIOCommon`, `CustomerIOMessagingPush`,
-          # `CustomerIOMessagingPushFCM` and `CustomerIOTrackingMigration` were declared
-          # local but never rewritten, so they resolved from the triggering checkout at
-          # the previous release while the rewritten pods required the new one, and
-          # `pod install` failed on the exact-version conflict.
-          #
-          # `CioFirebaseWrapper` is published from this repo too (it pins CustomerIOMessagingPushFCM
-          # exactly), so it is rewritten with the `CustomerIO*` pods.
-          # `SampleAppsCommon` is not an SDK pod and stays local, which is correct.
-          # Pods declared in both the app and the widget extension targets are rewritten
-          # in every occurrence.
-          PODFILE="Apps/CocoaPods-FCM/Podfile"
-          TAG="$TAG" perl -pi -e "s/pod '(CustomerIO[A-Za-z]*|CioFirebaseWrapper)', :path =>.*/pod '\$1', '\$ENV{TAG}'/" "$PODFILE"
-
-          # 2) SwiftPM package in `Apps/Common/Package.swift`
+          # 1) SwiftPM package in `Apps/Common/Package.swift`
           # Original: .package(path: "../../")
-          # Replace with pinned remote version
+          # Replace with the released version, pinned exactly so a manual run for an older tag builds that
+          # version and not the newest one in its major, which the app and Slack would mislabel.
           sd '\.package\(path: *".*\)' \
-             ".package(name: \"customerio-ios\", url: \"https://github.com/customerio/customerio-ios.git\", .upToNextMajor(from: \"${TAG}\"))" \
+             ".package(name: \"customerio-ios\", url: \"https://github.com/customerio/customerio-ios.git\", .exact(\"${TAG}\"))" \
              "Apps/Common/Package.swift"
 
-          # 3) SwiftPM reference to the SDK repo root inside `Apps/APN-UIKit`
+          # 2) SwiftPM reference to the SDK repo root inside `Apps/APN-UIKit`
           # The LiveActivityExtension target links `LiveActivities_Attributes` / `LiveActivities_Templates`
           # straight from the SDK, so the project holds its own local reference to `../../` on top of the
           # one in `Apps/Common/Package.swift` above. Leaving it local while Common points at the remote
@@ -191,7 +140,7 @@ jobs:
           # `brew install sd` now pours sd 1.1.0, which matches line by line and can never match `\n`.
           # It exits 0 having changed nothing, which is how this substitution stayed silently inert.
           # `perl` is preinstalled on the macOS runners, so there is nothing to install or version-pin.
-          TAG="$TAG" perl -0pi -e 's!isa = XCLocalSwiftPackageReference;\n(\s*)relativePath = "\.\./\.\./";!isa = XCRemoteSwiftPackageReference;\n${1}repositoryURL = "https://github.com/customerio/customerio-ios.git";\n${1}requirement = {\n${1}\tkind = upToNextMajorVersion;\n${1}\tminimumVersion = "$ENV{TAG}";\n${1}};!' "$PBXPROJ"
+          TAG="$TAG" perl -0pi -e 's!isa = XCLocalSwiftPackageReference;\n(\s*)relativePath = "\.\./\.\./";!isa = XCRemoteSwiftPackageReference;\n${1}repositoryURL = "https://github.com/customerio/customerio-ios.git";\n${1}requirement = {\n${1}\tkind = exactVersion;\n${1}\tversion = "$ENV{TAG}";\n${1}};!' "$PBXPROJ"
 
           # Every substitution in this step is silent on no match, so a stale pattern reads exactly
           # like a successful run. Assert the local references are actually gone instead of finding
@@ -202,18 +151,6 @@ jobs:
           fi
           if grep -q '\.package(path:' "Apps/Common/Package.swift"; then
             echo "::error::Apps/Common/Package.swift still points at the local SDK checkout."
-            exit 1
-          fi
-          # Catches a newly added CustomerIO pod that the rule above did not match,
-          # instead of letting it surface as a version conflict during `pod install`.
-          if grep -qE "pod '(CustomerIO[A-Za-z]*|CioFirebaseWrapper)', :path =>" "$PODFILE"; then
-            echo "::error::$PODFILE still declares local Customer.io SDK pods:"
-            grep -nE "pod '(CustomerIO[A-Za-z]*|CioFirebaseWrapper)', :path =>" "$PODFILE"
-            exit 1
-          fi
-          # SampleAppsCommon is the sample apps' own shared code and must stay local.
-          if ! grep -q "pod 'SampleAppsCommon', :path =>" "$PODFILE"; then
-            echo "::error::$PODFILE no longer declares SampleAppsCommon locally; the pod rewrite was too broad."
             exit 1
           fi
 
@@ -227,15 +164,33 @@ jobs:
           NEXT_BUILDS_GROUP: next
           PUBLIC_BUILDS_GROUP: public
           CURRENT_BRANCH: ${{ github.ref }}
-          IS_PRIMARY_APP: ${{ matrix.apn-or-fcm == 'APN' }}
+          IS_PRIMARY_APP: ${{ env.APN_OR_FCM == 'APN' }}
+          USE_LATEST_SDK_VERSION: ${{ inputs.use_latest_sdk_version }}
+          RELEASE_CHECK_TOKEN: ${{ github.token }}
         run: |
           distribution_groups=("$ALL_BUILDS_GROUP")
 
-          if [[ "$IS_PRIMARY_APP" == "true" ]]; then
+          # A release build goes to testers in `next` and `public` only while its tag is the latest GitHub Release.
+          # Checked here, in the job a re-run repeats: a re-run of an older release's sample job reuses that
+          # release's earlier confirmation, after a newer release may have shipped. If the check can't read the
+          # latest release, the build still goes to all-builds.
+          superseded=false
+          if [[ "$USE_LATEST_SDK_VERSION" == "true" ]]; then
+            latest=$(curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $RELEASE_CHECK_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" \
+              | ruby -rjson -e 'puts JSON.parse(STDIN.read)["tag_name"]') || latest=""
+            if [[ "$latest" != "$LATEST_TAG" ]]; then
+              superseded=true
+              echo "::warning::$LATEST_TAG is not the latest GitHub Release (latest: ${latest:-unknown}), so this build goes to $ALL_BUILDS_GROUP only."
+            fi
+          fi
+
+          if [[ "$IS_PRIMARY_APP" == "true" && "$superseded" == "false" ]]; then
             [[ "$CURRENT_BRANCH" == "refs/heads/feature/"* ]] && distribution_groups+=("$FEATURE_BUILDS_GROUP")
             [[ "$CURRENT_BRANCH" == "refs/heads/main" ]] && distribution_groups+=("$NEXT_BUILDS_GROUP")
 
-            if [[ "${{ inputs.use_latest_sdk_version }}" == "true" ]]; then
+            if [[ "$USE_LATEST_SDK_VERSION" == "true" ]]; then
               distribution_groups+=("$PUBLIC_BUILDS_GROUP")
             fi
           fi
@@ -267,13 +222,13 @@ jobs:
         uses: ./.github/actions/build-sample-app
         with:
           xcode-version: '27.0'
-          apn-or-fcm: ${{ matrix.apn-or-fcm }}
+          apn-or-fcm: ${{ env.APN_OR_FCM }}
           sample-app: ${{ matrix.sample-app }}
-          customerio-workspace-siteid: ${{ secrets[matrix.cio-siteid-secret-key] }}
-          customerio-workspace-cdp-api-key: ${{ secrets[matrix.cio-cdpapikey-secret-key] }}
-          customerio-workspace-name: ${{ matrix.cio-workspace-name }}
+          customerio-workspace-siteid: ${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_SITE_ID', env.APN_OR_FCM)] }}
+          customerio-workspace-cdp-api-key: ${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_CDP_API_KEY', env.APN_OR_FCM)] }}
+          customerio-workspace-name: ${{ env.CIO_WORKSPACE_NAME }}
           customerio-public-sdk-version: ${{ env.CUSTOMERIO_SDK_VERSION }}
-          firebase-app-id: ${{ secrets[matrix.firebase-app-id] }}
+          firebase-app-id: ${{ secrets[format('SAMPLE_APPS_{0}_FIREBASE_APP_ID', env.APN_OR_FCM)] }}
           instructions-guide-link: ${{ secrets.SAMPLE_APPS_INSTRUCTIONS_GUIDE_LINK }}
           GOOGLE_CLOUD_MATCH_READONLY_SERVICE_ACCOUNT_B64: ${{ secrets.GOOGLE_CLOUD_MATCH_READONLY_SERVICE_ACCOUNT_B64 }}
           FIREBASE_APP_DISTRIBUTION_SERVICE_ACCOUNT_CREDS_B64: ${{ secrets.FIREBASE_APP_DISTRIBUTION_SERVICE_ACCOUNT_CREDS_B64 }}
