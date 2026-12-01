@@ -160,8 +160,7 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertNil(keyValueStore.data(.inAppUserQueueFetchCachedResponse))
     }
 
-    // SSE delivered a message after the last 200, then the app restarted and the server answered 304.
-    // The body lives in storage, so it outlives the process; the replay has to carry what SSE delivered.
+    // SSE delivered after the last 200, then a restart got a 304: the replay must carry the SSE list.
     func test_fetchUserQueue_givenSseInboxMessagesThenNotModified_expectSseMessagesReplayed() async {
         stubResponse(statusCode: 200, body: emptyBody)
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
@@ -188,8 +187,7 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(dispatchedInboxQueueIds.last, [])
     }
 
-    // SSE `messages` never carries broadcasts, so writing it over the cached in-app list would drop them
-    // from the next 304 replay, and the SDK would then clear every broadcast and its frequency tracking.
+    // SSE `messages` never carries broadcasts, so the replay must keep the cached ones.
     func test_fetchUserQueue_givenSseInAppMessagesThenNotModified_expectCachedBroadcastsKept() async {
         let cachedBody = #"{"inAppMessages":[\#(broadcastJson),{"queueId":"q-old","priority":1,"messageId":"m-old"}],"inboxMessages":[]}"#
         stubResponse(statusCode: 200, body: Data(cachedBody.utf8))

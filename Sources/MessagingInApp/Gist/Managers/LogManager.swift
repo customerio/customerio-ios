@@ -11,7 +11,6 @@ class LogManager {
         self.inboxMessageCache = inboxMessageCache
     }
 
-    /// Called only once the SDK marks `message` shown (`shouldMarkMessageAsShown`).
     func logView(state: InAppMessageState, message: Message, completionHandler: @escaping (Result<Void, Error>) -> Void) {
         do {
             if let queueId = message.queueId, let _ = state.userId {
