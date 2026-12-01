@@ -22,6 +22,22 @@ Customer.io package; follow that package's upgrade guide instead.
 - Your initialization code, `Info.plist` keys, entitlements and App Group setup.
 - The code in your Notification Service Extension and Live Activity widget.
 
+## What your build needs
+
+- **Xcode 16 or later.** The package depends on `customerio/jist` 0.1.0, whose manifest declares
+  `swift-tools-version: 6.0`, and older Xcode versions can't read it. Xcode fetches every dependency of the
+  package, including ones the products you add don't use, so this applies to every app on 5.x.
+- **FCM apps: the Xcode your Firebase version needs.** For example, Firebase 13 requires Xcode 26.2 or later,
+  and Firebase 12.19's Swift package declares `swift-tools-version: 6.1`, which needs Xcode 16.3 or later.
+- **Access to GitHub.** Xcode fetches these six repositories from GitHub when it resolves packages. If your CI
+  restricts network access, allow them or mirror them:
+  - `customerio/customerio-ios`
+  - `customerio/cdp-analytics-swift`
+  - `customerio/jist`
+  - `LaunchDarkly/swift-eventsource`
+  - `segmentio/sovran-swift`
+  - `segmentio/jsonsafeencoding-swift`
+
 ## Which product replaces each pod
 
 | Pod in your Podfile | Swift package product |
@@ -114,6 +130,24 @@ If Firebase is linked statically, make sure your app target's **Other Linker Fla
 CocoaPods can add it through its own build settings, and those go away with the pods. The adapter looks
 Firebase's classes up at runtime, and without `-ObjC` the linker can leave them out;
 `MessagingPushFCM.initialize` then stops the app with a message saying FirebaseMessaging isn't linked.
+
+## Troubleshooting
+
+**`Signing for "Customer.io_CioDataPipelines" requires a development team`** (or another `Customer.io_` name)
+when archiving. Your build passes one signing identity to every target, as fastlane's `gym` with
+`codesigning_identity` does, or `xcodebuild CODE_SIGN_IDENTITY=...`. The `Customer.io_` targets are the
+resource bundles of the Swift package, which hold its privacy manifests. Xcode signs Swift package targets
+itself, and your project's signing settings don't reach them, so with that identity and no team they fail. As
+pods they didn't, because CocoaPods leaves pod resource bundles unsigned. Any one of these fixes it:
+
+- Add `CODE_SIGN_STYLE=Manual` and pass the identity's full name, for example
+  `CODE_SIGN_IDENTITY="Apple Distribution: Your Company (TEAMID)"`. A generic name such as
+  `Apple Development` still fails. With `gym`, set `codesigning_identity` to the full name and add
+  `xcargs: "CODE_SIGN_STYLE=Manual"`.
+- Stop passing a build-wide identity and pass only your team, `DEVELOPMENT_TEAM=TEAMID`.
+- Set the signing identity per target in your Xcode project instead of for the whole build.
+
+Xcode's automatic signing isn't affected.
 
 ## Need help?
 

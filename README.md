@@ -4,7 +4,7 @@
   </a>
 </p>
 
-![min swift version is 5.3](https://img.shields.io/badge/min%20Swift%20version-5.3-orange)
+![min Xcode version is 16](https://img.shields.io/badge/min%20Xcode%20version-16-orange)
 ![min ios version is 15](https://img.shields.io/badge/min%20iOS%20version-15-blue)
 [![codecov](https://codecov.io/gh/customerio/customerio-ios/branch/develop/graph/badge.svg?token=IZ9RP9XD1O)](https://codecov.io/gh/customerio/customerio-ios)
 
@@ -22,9 +22,11 @@ You'll find our [complete SDK documentation at https://customer.io/docs/sdk/ios]
 
 **The SDK has been tested on iOS devices**. It might work on other Apple devices—tvOS, and watchOS—but we have not officially tested, nor do we officially support, non-iOS devices.
 
-### Migrating from an older SDK version? 
+### Upgrading from an older SDK version?
 
-Please follow the relevant migration guide for your current SDK version in our [migration docs](https://customer.io/docs/sdk/ios/migrate-upgrade/).
+From 4.x, follow the [4.x to 5.0.0 upgrade guide](https://docs.customer.io/integrations/sdk/ios/whats-new/5.0.0-upgrade/).
+Guides for older versions are under **What's new** in the
+[iOS SDK documentation](https://docs.customer.io/integrations/sdk/ios/quick-start-guide/).
 
 ## Summary
 
@@ -32,13 +34,20 @@ To get started, you need to install and initialize the relevant SDK packages in 
 
 We've separated our SDK into packages to minimize our impact on your app's size. You should only install the packages that you need for your project. 
 
-| Package | Required? | Description |
+| Product | Required? | Description |
 | :-- | :---: | :--- |
-| Tracking | Yes | [`identify`](https://customer.io/docs/sdk/ios/identify/) people/devices and [send events](https://customer.io/docs/sdk/ios/track-events/) (to trigger campaigns, track metrics, etc). |
-| MessagingPushAPN | No | [Push](https://customer.io/docs/sdk/ios/push/) and [rich push](https://customer.io/docs/sdk/ios/rich-push/) notifications using Apple's Push Notification service (APNs). |
-| MessagingPushFCM | No | [Push](https://customer.io/docs/sdk/ios/push/) and [rich push](https://customer.io/docs/sdk/ios/rich-push/) notifications using Firebase Cloud Messaging (FCM). |
-
-Add `MessagingPushAPN` or `MessagingPushFCM`. `MessagingPush` is the shared core they both include; add it on its own only if your app uses neither.
+| DataPipelines | Yes | [Identify](https://docs.customer.io/integrations/sdk/ios/tracking/identify/) people and [track events](https://docs.customer.io/integrations/sdk/ios/tracking/track-events/) (to trigger campaigns, track metrics, and so on). |
+| MessagingPushAPN | No | [Push](https://docs.customer.io/integrations/sdk/ios/push/push-setup/) and [rich push](https://docs.customer.io/integrations/sdk/ios/push/rich-push/) notifications using Apple's Push Notification service (APNs). |
+| MessagingPushFCM | No | [Push](https://docs.customer.io/integrations/sdk/ios/push/push-setup/) and [rich push](https://docs.customer.io/integrations/sdk/ios/push/rich-push/) notifications using Firebase Cloud Messaging (FCM). Add `CioFirebaseWrapper` with it. |
+| CioFirebaseWrapper | With FCM | Connects `MessagingPushFCM` to Firebase Messaging, which your app adds itself. |
+| MessagingPush | No | The push core that `MessagingPushAPN` and `MessagingPushFCM` already include. Add it on its own only if your app uses neither. |
+| MessagingInApp | No | [In-app messages](https://docs.customer.io/integrations/sdk/ios/in-app/set-up-in-app/). |
+| MessagingInbox | No | The [notification inbox](https://docs.customer.io/integrations/sdk/ios/in-app/inbox/) UI. Includes `MessagingInApp`. |
+| Location | No | [Location tracking](https://docs.customer.io/integrations/sdk/ios/tracking/location/). |
+| LocationGeofence | No | [Geofencing](https://docs.customer.io/integrations/sdk/ios/tracking/geofencing/). Includes `Location`. |
+| LiveActivities | No | [Live Activities](https://docs.customer.io/integrations/sdk/ios/live-activities/set-up/): start activities and update them with push. |
+| LiveActivities_Attributes | No | The `CIOActivityAttribute` protocol, for your app and widget extension. Needed for push-to-start. |
+| LiveActivities_Templates | No | Customer.io's built-in Live Activity layouts, for your app and widget extension. |
 
 ## visionOS Support
 
@@ -55,8 +64,9 @@ While our SDK supports visionOS, there are some limitations:
 # Getting started 
 
 Install the SDK with Swift Package Manager: in Xcode, choose **File > Add Package Dependencies…** and enter
-`https://github.com/customerio/customerio-ios.git`. Moving from CocoaPods? See
-[Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
+`https://github.com/customerio/customerio-ios.git`. You need Xcode 16 or later, and access to the
+[GitHub repositories the package fetches](docs/migrate-cocoapods-to-spm.md#what-your-build-needs). Moving from
+CocoaPods? See [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
 For setup and usage, see our complete SDK documentation at [https://customer.io/docs/sdk/ios/](https://customer.io/docs/sdk/ios/).
 CocoaPods steps there install 5.3.2 at most, the last CocoaPods release, so use Swift Package Manager instead.
