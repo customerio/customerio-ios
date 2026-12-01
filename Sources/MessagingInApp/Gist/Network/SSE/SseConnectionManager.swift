@@ -160,6 +160,13 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         // Ensure retry decision collector is running with fresh stream
         await subscribeToRetryDecisions()
 
+        // A stop, or a stop and a newer start, can run during the awaits above. Starting this attempt then would
+        // connect after the stop, or replace the newer attempt's stream task so that a later stop can't cancel it.
+        guard generation == activeConnectionGeneration, connectionState == .connecting else {
+            logger.logWithModuleTag("SSE Manager: Start of generation \(generation) superseded during setup, not connecting", level: .debug)
+            return
+        }
+
         // Start the connection
         startStreamTask(generation: generation)
     }

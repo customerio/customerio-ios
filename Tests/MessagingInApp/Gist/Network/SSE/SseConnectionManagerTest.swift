@@ -393,6 +393,65 @@ class SseConnectionManagerTest: XCTestCase {
         retryContinuation.finish()
     }
 
+    // A stop can run while a start awaits its retry setup. That start must not connect once it resumes.
+    func test_startConnection_givenStopDuringSetup_expectNoConnect() async {
+        let retryHelper = HoldableRetryHelper()
+        let manager = makeManager(retryHelper: retryHelper)
+        // Inverted: the connection would start in a task of its own, after the start returns.
+        let connected = expectation(description: "a connection to start")
+        connected.isInverted = true
+        stubConnect(returning: AsyncStreamBackport.makeStream(of: SseEvent.self).stream) { connected.fulfill() }
+
+        let startHeld = signal("the start to wait in its retry setup")
+        await retryHelper.holdNextSetActiveGeneration(onHeld: { startHeld.fulfill() })
+        let start = Task { await manager.startConnection() }
+        await fulfillment(of: [startHeld], timeout: signalTimeout)
+
+        await manager.stopConnection()
+        await retryHelper.releaseHeldCall()
+        await start.value
+
+        await fulfillment(of: [connected], timeout: 1)
+    }
+
+    // A stop and a second start can run while the first start awaits its retry setup. The first start must not
+    // replace the second start's stream task once it resumes, or a later stop leaves the running connection going.
+    func test_stopConnection_givenOverlappingStarts_expectRunningConnectionStopped() async {
+        let retryHelper = HoldableRetryHelper()
+        let manager = makeManager(retryHelper: retryHelper)
+        let (runningStream, runningContinuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        let runningStreamEnded = signal("the running connection's stream to end")
+        runningContinuation.onTermination = { _ in runningStreamEnded.fulfill() }
+        let connected = signal("the second start to connect")
+        stubConnect(returning: runningStream) { connected.fulfill() }
+
+        let firstStartHeld = signal("the first start to wait in its retry setup")
+        await retryHelper.holdNextSetActiveGeneration(onHeld: { firstStartHeld.fulfill() })
+        let firstStart = Task { await manager.startConnection() }
+        await fulfillment(of: [firstStartHeld], timeout: signalTimeout)
+
+        await manager.stopConnection()
+        await manager.startConnection()
+        await fulfillment(of: [connected], timeout: signalTimeout)
+        await retryHelper.releaseHeldCall()
+        await firstStart.value
+
+        await manager.stopConnection()
+        await fulfillment(of: [runningStreamEnded], timeout: signalTimeout)
+    }
+
+    private func makeManager(retryHelper: SseRetryHelperProtocol) -> SseConnectionManager {
+        let manager = SseConnectionManager(
+            logger: loggerMock,
+            inAppMessageManager: inAppMessageManagerMock,
+            sseService: sseServiceMock,
+            retryHelper: retryHelper,
+            heartbeatTimer: heartbeatTimerMock
+        )
+        sut = manager
+        return manager
+    }
+
     // MARK: - Server Event Tests
 
     func test_serverEvent_givenConnectedEvent_expectHeartbeatTimerStarted() async {
@@ -579,6 +638,41 @@ private final class ConfirmationCounter: @unchecked Sendable {
         defer { lock.unlock() }
         count += 1
     }
+}
+
+/// Retry helper that can hold `setActiveGeneration` open, so a test controls what happens while a start awaits it.
+private actor HoldableRetryHelper: SseRetryHelperProtocol {
+    private var holdsNextSetActiveGeneration = false
+    private var onHeld: (() -> Void)?
+    private var heldCall: CheckedContinuation<Void, Never>?
+
+    /// Holds the next `setActiveGeneration` until `releaseHeldCall()`, calling `onHeld` once it is held.
+    func holdNextSetActiveGeneration(onHeld: @escaping () -> Void) {
+        holdsNextSetActiveGeneration = true
+        self.onHeld = onHeld
+    }
+
+    func releaseHeldCall() {
+        heldCall?.resume()
+        heldCall = nil
+    }
+
+    func createNewRetryStream() -> AsyncStream<(RetryDecision, UInt64)> {
+        AsyncStreamBackport.makeStream(of: (RetryDecision, UInt64).self).stream
+    }
+
+    func setActiveGeneration(_ generation: UInt64) async {
+        guard holdsNextSetActiveGeneration else { return }
+        holdsNextSetActiveGeneration = false
+        await withCheckedContinuation { continuation in
+            heldCall = continuation
+            onHeld?()
+        }
+    }
+
+    func scheduleRetry(error: SseError, generation: UInt64) {}
+
+    func resetRetryState(generation: UInt64) {}
 }
 
 /// Heartbeat timer that can hold a reset open, so a test controls what happens while the manager awaits it.
