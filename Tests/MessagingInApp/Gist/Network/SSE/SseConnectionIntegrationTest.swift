@@ -51,17 +51,18 @@ class SseConnectionIntegrationTest: UnitTest {
         try await super.tearDown()
     }
 
-    private func makeSseService() -> SseService {
+    private func makeSseService(logger: Logger? = nil) -> SseService {
         let sessionConfiguration = URLSessionConfiguration.ephemeral
         sessionConfiguration.protocolClasses = [StubSseServer.self]
-        return SseService(logger: log, urlSessionConfiguration: sessionConfiguration)
+        return SseService(logger: logger ?? log, urlSessionConfiguration: sessionConfiguration)
     }
 
-    private func makeConnectionManager() {
+    private func makeConnectionManager(logger: Logger? = nil) {
+        let logger = logger ?? log
         sut = SseConnectionManager(
-            logger: log,
+            logger: logger,
             inAppMessageManager: inAppMessageManagerMock,
-            sseService: makeSseService(),
+            sseService: makeSseService(logger: logger),
             retryHelper: retryHelper,
             heartbeatTimer: heartbeatTimerMock
         )
@@ -100,6 +101,25 @@ class SseConnectionIntegrationTest: UnitTest {
         let retries = await retryHelper.scheduledRetries
         XCTAssertEqual(retries.count, 1)
         XCTAssertEqual(retries.first?.shouldRetry, true)
+    }
+
+    func test_serverClosesOpenStream_expectNoErrorLogged() async throws {
+        let loggerMock = LoggerMock()
+        makeConnectionManager(logger: loggerMock)
+        let connected = signal("the connection to be established")
+        heartbeatTimerMock.startTimerClosure = { _, _ in connected.fulfill() }
+
+        await sut.startConnection()
+        let firstConnection = try await server.waitForConnection(1, timeout: signalTimeout)
+        firstConnection.open()
+        await fulfillment(of: [connected], timeout: signalTimeout)
+
+        firstConnection.close()
+
+        let secondConnection = try await server.waitForConnection(2, timeout: signalTimeout)
+        secondConnection.open()
+
+        XCTAssertEqual(loggerMock.errorCallsCount, 0, "\(loggerMock.errorReceivedInvocations.map(\.message))")
     }
 
     // MARK: - Replacing a connection

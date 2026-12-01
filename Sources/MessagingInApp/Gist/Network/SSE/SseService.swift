@@ -152,6 +152,16 @@ actor SseService: SseServiceProtocol {
         // Handle connection errors - emit to our stream before shutting down
         // This is called INSTEAD of onError for connection-level failures
         config.connectionErrorHandler = { [logger] error in
+            // LDSwiftEventSource 3.4.0 and later report the server ending the stream here first, as
+            // StreamClosedByServerError. 3.3.x only calls onClosed() and doesn't declare that type, so it's matched
+            // by name. Reporting it as a close keeps both versions on the same routine-close path.
+            if String(describing: type(of: error)) == "StreamClosedByServerError" {
+                logger.logWithModuleTag("SseService: Server closed the connection", level: .info)
+                continuation.yield(.connectionClosed)
+                continuation.finish()
+                return .shutdown
+            }
+
             logger.logWithModuleTag("SseService: ✗ Connection error: \(error.localizedDescription)", level: .error)
 
             // Extract HTTP response code if available (LDSwiftEventSource provides UnsuccessfulResponseError for HTTP errors)

@@ -320,21 +320,18 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         // A close is unexpected while still connecting or connected. It needs nothing after a failure
         // (already disconnected by handleConnectionFailed) or an intentional stop (disconnecting).
         //
-        // On iOS, URLSession reports server-initiated closes as didCompleteWithError(error: nil).
-        // LDSwiftEventSource 3.3.x turns that into onClosed() only, without going through the error
-        // handler. This differs from Android/OkHttp where such closes throw StreamClosedByServerException
-        // and go through the error path. We need to treat unexpected closes as retriable errors to match
-        // Android's behavior.
+        // iOS retries an unexpected close on purpose, through the same path as a retryable network error.
+        // A server ending the stream is routine, so it logs at info rather than error.
         //
         // handleConnectionFailed checks and updates the state before it awaits anything, so a close that
-        // follows a failure (every server close from LDSwiftEventSource 3.4.0, and a network error on an
-        // open stream) is ignored. Awaiting before that check would let the failure's retry start the
-        // next connection in between, and the close would then mark that connection disconnected.
+        // follows a failure (a network error on an open stream) is ignored. Awaiting before that check would
+        // let the failure's retry start the next connection in between, and the close would then mark that
+        // connection disconnected.
         let error = SseError.networkError(message: "Connection closed unexpectedly", underlyingError: nil)
-        await handleConnectionFailed(error, generation: generation)
+        await handleConnectionFailed(error, generation: generation, logLevel: .info)
     }
 
-    private func handleConnectionFailed(_ error: SseError, generation: UInt64) async {
+    private func handleConnectionFailed(_ error: SseError, generation: UInt64, logLevel: CioLogLevel = .error) async {
         // Verify generation is still current
         guard generation == activeConnectionGeneration else {
             logger.logWithModuleTag("SSE Manager: Ignoring failure for stale generation \(generation)", level: .debug)
@@ -347,7 +344,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             return
         }
 
-        logger.logWithModuleTag("SSE Manager: ✗ Connection failed: \(error.message), retryable: \(error.shouldRetry)", level: .error)
+        logger.logWithModuleTag("SSE Manager: ✗ Connection failed: \(error.message), retryable: \(error.shouldRetry)", level: logLevel)
         logger.logWithModuleTag("SSE Manager: Error type: \(error.errorType)", level: .debug)
 
         // Cleanup between retries
