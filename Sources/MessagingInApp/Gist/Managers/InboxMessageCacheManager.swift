@@ -84,7 +84,6 @@ class InboxMessageCacheManager {
     }
 }
 
-/// A message list in the queue response, by its key in the response body.
 enum QueueMessageList: String {
     case inApp = "inAppMessages"
     case inbox = "inboxMessages"

@@ -359,7 +359,6 @@ extension QueueManager {
         }
     }
 
-    /// Cached broadcasts (`Message.isAnonymousMessage`) that `messages` doesn't already carry.
     private func cachedBroadcasts(in cached: Any?, missingFrom messages: [Any]) -> [Any] {
         let queueIds = Set(messages.compactMap { ($0 as? [String: Any])?["queueId"] as? String })
         return ((cached as? [[String: Any]]) ?? []).filter { entry in

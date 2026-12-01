@@ -376,6 +376,7 @@ class SseConnectionManagerTest: XCTestCase {
         sut = SseConnectionManager(
             logger: loggerMock,
             inAppMessageManager: inAppMessageManagerMock,
+            queueManager: queueManager,
             sseService: sseServiceMock,
             retryHelper: retryHelperMock,
             heartbeatTimer: heartbeatTimer
@@ -460,6 +461,7 @@ class SseConnectionManagerTest: XCTestCase {
         let manager = SseConnectionManager(
             logger: loggerMock,
             inAppMessageManager: inAppMessageManagerMock,
+            queueManager: queueManager,
             sseService: sseServiceMock,
             retryHelper: retryHelper,
             heartbeatTimer: heartbeatTimerMock
