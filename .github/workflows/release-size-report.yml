@@ -113,7 +113,7 @@ jobs:
                       "type": "section",
                       "text": {
                           "type": "mrkdwn",
-                          "text": ${{ toJSON(format('The SDK size report for *Version {0}* failed, so its GitHub Release has no size report files. The release itself is out. View <https://github.com/{1}/actions/runs/{2}|CI server logs> to learn why, fix the cause, then re-run the failed jobs. After 7 days the generated report has expired, so re-run all jobs instead.', github.event.release.tag_name, github.repository, github.run_id)) }}
+                          "text": ${{ toJSON(format('The SDK size report for *Version {0}* failed, so its GitHub Release has no size report files. The release itself is out. View <https://github.com/{1}/actions/runs/{2}|CI server logs> to learn why, fix the cause, then re-run all jobs.', github.event.release.tag_name, github.repository, github.run_id)) }}
                       }
                   }
               ]
