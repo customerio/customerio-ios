@@ -91,6 +91,9 @@ extension DIGraphShared {
         _ = logManager
         countDependenciesResolved += 1
 
+        _ = priorityWaitStore
+        countDependenciesResolved += 1
+
         _ = queueManager
         countDependenciesResolved += 1
 
@@ -250,6 +253,18 @@ extension DIGraphShared {
         LogManager(gistQueueNetwork: gistQueueNetwork, inboxMessageCache: inboxMessageCacheManager)
     }
 
+    // PriorityWaitStore (singleton)
+    var priorityWaitStore: PriorityWaitStore {
+        getOverriddenInstance() ??
+            getSingletonOrCreate {
+                _get_priorityWaitStore()
+            }
+    }
+
+    private func _get_priorityWaitStore() -> PriorityWaitStore {
+        PriorityWaitStoreImpl(keyValueStorage: sharedKeyValueStorage, logger: logger)
+    }
+
     // QueueManager (singleton)
     var queueManager: QueueManager {
         getOverriddenInstance() ??
@@ -259,7 +274,7 @@ extension DIGraphShared {
     }
 
     private func _get_queueManager() -> QueueManager {
-        QueueManager(keyValueStore: sharedKeyValueStorage, gistQueueNetwork: gistQueueNetwork, inAppMessageManager: inAppMessageManager, anonymousMessageManager: anonymousMessageManager, inboxMessageCache: inboxMessageCacheManager, visualInboxRepository: visualInboxRepository, logger: logger)
+        QueueManager(keyValueStore: sharedKeyValueStorage, gistQueueNetwork: gistQueueNetwork, inAppMessageManager: inAppMessageManager, anonymousMessageManager: anonymousMessageManager, inboxMessageCache: inboxMessageCacheManager, visualInboxRepository: visualInboxRepository, priorityWaitStore: priorityWaitStore, logger: logger)
     }
 
     // ApplicationStateProvider

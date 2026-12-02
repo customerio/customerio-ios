@@ -71,6 +71,7 @@ class InAppMessageStateTests: IntegrationTest {
             anonymousMessageManager: diGraphShared.anonymousMessageManager,
             inboxMessageCache: diGraphShared.inboxMessageCacheManager,
             visualInboxRepository: diGraphShared.visualInboxRepository,
+            priorityWaitStore: diGraphShared.priorityWaitStore,
             logger: diGraphShared.logger
         )
 
@@ -710,11 +711,9 @@ class InAppMessageStateTests: IntegrationTest {
             gistQueueNetwork: queueNetworkMock,
             inAppMessageManager: inAppMessageManagerMock,
             anonymousMessageManager: AnonymousMessageManagerMock(),
-            inboxMessageCache: InboxMessageCacheManager(
-                keyValueStore: InMemorySharedKeyValueStorage(),
-                logger: diGraphShared.logger
-            ),
+            inboxMessageCache: InboxMessageCacheManager(keyValueStore: InMemorySharedKeyValueStorage(), logger: diGraphShared.logger),
             visualInboxRepository: diGraphShared.visualInboxRepository,
+            priorityWaitStore: PriorityWaitStoreImpl(keyValueStorage: InMemorySharedKeyValueStorage(), logger: diGraphShared.logger),
             logger: diGraphShared.logger
         )
 
@@ -1018,6 +1017,7 @@ class InAppMessageStateTests: IntegrationTest {
             anonymousMessageManager: diGraphShared.anonymousMessageManager,
             inboxMessageCache: diGraphShared.inboxMessageCacheManager,
             visualInboxRepository: repository,
+            priorityWaitStore: diGraphShared.priorityWaitStore,
             logger: diGraphShared.logger
         )
 
@@ -1070,6 +1070,7 @@ class InAppMessageStateTests: IntegrationTest {
             anonymousMessageManager: diGraphShared.anonymousMessageManager,
             inboxMessageCache: diGraphShared.inboxMessageCacheManager,
             visualInboxRepository: repository,
+            priorityWaitStore: diGraphShared.priorityWaitStore,
             logger: diGraphShared.logger
         )
 
@@ -1127,6 +1128,7 @@ class InAppMessageStateTests: IntegrationTest {
             anonymousMessageManager: diGraphShared.anonymousMessageManager,
             inboxMessageCache: diGraphShared.inboxMessageCacheManager,
             visualInboxRepository: repository,
+            priorityWaitStore: diGraphShared.priorityWaitStore,
             logger: diGraphShared.logger
         )
 

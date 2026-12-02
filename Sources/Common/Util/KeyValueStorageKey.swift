@@ -14,6 +14,9 @@ public enum KeyValueStorageKey: String {
     case broadcastMessagesExpiry = "broadcast_messages_expiry"
     case broadcastMessagesTracking = "broadcast_messages_tracking"
     case inboxMessagesOpenedStatus = "inbox_messages_opened_status"
+    // The workspace's priority waits, the device's clocks and the started showings. Kept through
+    // reset, so nothing clears it by name.
+    case inAppPriorityWaitState = "in_app_priority_wait_state"
     // Visual-inbox render assets, persisted (workspace-scoped) using the same key-value mechanism the
     // headless inbox uses for its queue response body. These hold the last-known payloads (no
     // wall-clock expiry); freshness is decided by once-per-session server revalidation, not a TTL.
