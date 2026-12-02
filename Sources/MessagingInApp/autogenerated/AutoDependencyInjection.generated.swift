@@ -291,7 +291,7 @@ extension DIGraphShared {
     }
 
     private func _get_sseConnectionManagerProtocol() -> SseConnectionManagerProtocol {
-        SseConnectionManager(logger: logger, inAppMessageManager: inAppMessageManager, sseService: sseServiceProtocol, retryHelper: sseRetryHelperProtocol, heartbeatTimer: heartbeatTimerProtocol)
+        SseConnectionManager(logger: logger, inAppMessageManager: inAppMessageManager, queueManager: queueManager, sseService: sseServiceProtocol, retryHelper: sseRetryHelperProtocol, heartbeatTimer: heartbeatTimerProtocol)
     }
 
     // SseRetryHelperProtocol
