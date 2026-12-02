@@ -78,7 +78,8 @@ jobs:
   notify-failure:
     name: Notify team of failure
     needs: [generate-sdk-size-report, attach-sdk-size-report]
-    if: ${{ failure() }} # only run this if either job above failed
+    # A job that times out ends as cancelled, which failure() doesn't count, so check both results.
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -112,7 +113,7 @@ jobs:
                       "type": "section",
                       "text": {
                           "type": "mrkdwn",
-                          "text": ${{ toJSON(format('The SDK size report for *Version {0}* failed, so its GitHub Release has no size report files. The release itself is out. View <https://github.com/{1}/actions/runs/{2}|CI server logs> to learn why, fix the cause, then re-run the failed jobs.', github.event.release.tag_name, github.repository, github.run_id)) }}
+                          "text": ${{ toJSON(format('The SDK size report for *Version {0}* failed, so its GitHub Release has no size report files. The release itself is out. View <https://github.com/{1}/actions/runs/{2}|CI server logs> to learn why, fix the cause, then re-run the failed jobs. After 7 days the generated report has expired, so re-run all jobs instead.', github.event.release.tag_name, github.repository, github.run_id)) }}
                       }
                   }
               ]
