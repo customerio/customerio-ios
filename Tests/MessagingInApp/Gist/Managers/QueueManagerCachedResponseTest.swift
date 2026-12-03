@@ -236,6 +236,8 @@ class QueueManagerCachedResponseTest: UnitTest {
         guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
         XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse"])
         XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-sse"])
+        // The SSE-started body has no broadcasts, so its replay must not clear the stored ones.
+        XCTAssertFalse(anonymousMessageManagerMock.updateMessagesLocalStoreCalled)
     }
 
     func test_fetchUserQueue_givenSseAfterAnotherUsersBodyThenNotModified_expectOnlySseMessagesReplayed() async {
@@ -250,6 +252,8 @@ class QueueManagerCachedResponseTest: UnitTest {
         guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
         XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse"])
         XCTAssertEqual(dispatchedInboxQueueIds.last, [])
+        // Only user-a's 200 updated the broadcast store; the replay of user-b's SSE-started body did not.
+        XCTAssertEqual(anonymousMessageManagerMock.updateMessagesLocalStoreCallsCount, 1)
     }
 
     // A 304 after a restart must not bring back a message the user already viewed or deleted.

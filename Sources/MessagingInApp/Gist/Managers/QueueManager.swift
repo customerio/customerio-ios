@@ -117,7 +117,7 @@ class QueueManager {
 
             do {
                 let userQueue = try parseResponseBody(lastCachedResponse, fromCache: true, inboxEnabledHeader: inboxEnabledHeader)
-                let processedQueue = processAnonymousMessages(userQueue)
+                let processedQueue = processAnonymousMessages(userQueue, fromCache: true)
 
                 completionHandler(.success(processedQueue))
             } catch {
@@ -141,7 +141,7 @@ class QueueManager {
                 }
 
                 cacheResponse(body, owner: owner, sseRevisions: sseRevisions)
-                let processedQueue = processAnonymousMessages(userQueue)
+                let processedQueue = processAnonymousMessages(userQueue, fromCache: false)
 
                 completionHandler(.success(processedQueue))
             } catch {
@@ -182,7 +182,7 @@ class QueueManager {
     /// - Filters out server-provided anonymous messages from the queue
     /// - Retrieves eligible anonymous messages from local storage
     /// - Combines regular messages with eligible anonymous messages
-    private func processAnonymousMessages(_ userQueue: [InAppMessageResponse]?) -> [Message]? {
+    private func processAnonymousMessages(_ userQueue: [InAppMessageResponse]?, fromCache: Bool) -> [Message]? {
         guard let userQueue = userQueue else {
             return nil
         }
@@ -197,8 +197,10 @@ class QueueManager {
             }
         }
 
-        // Update local store with anonymous messages from server
-        anonymousMessageManager.updateMessagesLocalStore(messages: anonymousMessages)
+        // Update local store with anonymous messages from server; a replay without broadcasts keeps the stored ones
+        if !fromCache || !anonymousMessages.isEmpty {
+            anonymousMessageManager.updateMessagesLocalStore(messages: anonymousMessages)
+        }
 
         // Get eligible anonymous messages from local storage
         let eligibleAnonymousMessages = anonymousMessageManager.getEligibleMessages()
