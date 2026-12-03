@@ -210,7 +210,7 @@ class QueueManager {
             }
         }
 
-        // Update local store with anonymous messages from server; a replay without broadcasts keeps the stored ones
+        // Update local store with anonymous messages from server, unless a replay has none
         if !fromCache || !anonymousMessages.isEmpty {
             anonymousMessageManager.updateMessagesLocalStore(messages: anonymousMessages)
         }
