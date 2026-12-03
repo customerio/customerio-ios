@@ -2309,6 +2309,49 @@ class InAppMessageStateTests: IntegrationTest {
         state = await inAppMessageManager.state
         XCTAssertTrue(state.deletedInboxMessageIds.isEmpty, "resetState clears inbox tombstones")
     }
+
+    func test_deleteMessage_givenServerRejectsDelete_expectMessageRestored() async throws {
+        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+
+        let keep = makeInboxMessage(queueId: "keep-1", sentAt: Date(timeIntervalSinceNow: -60))
+        let doomed = makeInboxMessage(queueId: "doomed-1")
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [keep, doomed]))
+        _ = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["doomed-1", "keep-1"] }
+
+        await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: doomed)))
+        var state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
+        XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
+
+        let deleteRequest = gistQueueNetworkMock.requestReceivedInvocations.last { invocation in
+            guard case .logUserMessageView(let queueId)? = invocation.request as? LogEndpoint else { return false }
+            return queueId == "doomed-1"
+        }
+        let deleteCompletion = try XCTUnwrap(deleteRequest?.completionHandler)
+        deleteCompletion(.failure(GistNetworkError.unexpectedStatusCode(500)))
+
+        state = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["doomed-1", "keep-1"] }
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["doomed-1", "keep-1"])
+        XCTAssertFalse(state.deletedInboxMessageIds.contains("doomed-1"))
+    }
+
+    func test_restoreInboxMessage_givenTombstoneClearedByReset_expectMessageNotRestored() async throws {
+        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+
+        let doomed = makeInboxMessage(queueId: "doomed-1")
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [doomed]))
+        _ = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["doomed-1"] }
+        await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: doomed)))
+
+        await inAppMessageManager.dispatchAsync(action: .resetState)
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .restoreInboxMessage(message: doomed))
+
+        let state = await inAppMessageManager.state
+        XCTAssertTrue(state.inboxMessages.isEmpty, "a restore after reset must not leak the previous user's message")
+    }
 }
 
 extension InAppMessageManager {

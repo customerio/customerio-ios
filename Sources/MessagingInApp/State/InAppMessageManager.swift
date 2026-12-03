@@ -56,7 +56,13 @@ class InAppMessageStoreManager: InAppMessageManager {
 
     init(logger: Logger, threadUtil: ThreadUtil, logManager: LogManager, gistDelegate: GistDelegate, anonymousMessageManager: AnonymousMessageManager, eventBusHandler: EventBusHandler) {
         self.logger = logger
-        self.store = InAppMessageStore(
+        // Middleware's own dispatch is synchronous; network callbacks dispatch through the store's actor instead
+        weak var weakStore: InAppMessageStore?
+        let dispatchAsync: DispatchFunction = { action in
+            guard let inAppStore = weakStore else { return }
+            Task { await inAppStore.dispatch(action) }
+        }
+        let store = InAppMessageStore(
             reducer: inAppMessageReducer(logger: logger),
             state: InAppMessageState(),
             // Sequence of middleware is important. The order of middleware is the order they are executed.
@@ -68,11 +74,13 @@ class InAppMessageStoreManager: InAppMessageManager {
                 modalMessageDisplayStateMiddleware(logger: logger, threadUtil: threadUtil),
                 messageMetricsMiddleware(logger: logger, logManager: logManager, anonymousMessageManager: anonymousMessageManager),
                 messageQueueProcessorMiddleware(logger: logger),
-                inboxMessageMiddleware(logger: logger, logManager: logManager, eventBusHandler: eventBusHandler),
+                inboxMessageMiddleware(logger: logger, logManager: logManager, eventBusHandler: eventBusHandler, dispatchAsync: dispatchAsync),
                 messageEventCallbacksMiddleware(delegate: gistDelegate),
                 errorReportingMiddleware(logger: logger)
             ]
         )
+        weakStore = store
+        self.store = store
     }
 
     /// Fetches current state of the InAppMessage store and calls the completion block with result.

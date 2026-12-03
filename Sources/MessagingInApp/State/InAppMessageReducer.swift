@@ -70,6 +70,12 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
             : state.deletedInboxMessageIds.intersection(incomingIds)
         return state.copy(inboxMessages: filteredMessages, deletedInboxMessageIds: prunedTombstones)
 
+    case .restoreInboxMessage(let message):
+        // Undo a delete the server rejected, unless a reset or a newer poll already dropped its tombstone
+        guard state.deletedInboxMessageIds.contains(message.queueId) else { return state }
+        let restoredMessages = (state.inboxMessages + [message]).sorted { $0.sentAt > $1.sentAt }
+        return state.copy(inboxMessages: restoredMessages, deletedInboxMessageIds: state.deletedInboxMessageIds.subtracting([message.queueId]))
+
     case .embedMessages(let messages):
         var newEmbeddedMessages = state.embeddedMessagesState
         for message in messages {

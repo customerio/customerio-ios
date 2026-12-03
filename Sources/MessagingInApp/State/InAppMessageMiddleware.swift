@@ -295,11 +295,12 @@ private func handleUpdateOpened(
 
 // swiftlint:enable function_parameter_count
 
-private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager) {
+private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
     logger.logWithModuleTag("Deleting inbox message: \(message.describeForLogs)", level: .debug)
     logManager.markInboxMessageDeleted(state: state, queueId: message.queueId) { response in
         if case .failure(let error) = response {
             logger.logWithModuleTag("Failed to delete inbox message \(message.describeForLogs): \(error)", level: .error)
+            dispatchAsync(.restoreInboxMessage(message: message))
         }
     }
 }
@@ -319,7 +320,7 @@ private func handleTrackClicked(message: InboxMessage, actionName: String?, acti
     }
 }
 
-func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler) -> InAppMessageMiddleware {
+func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler, dispatchAsync: @escaping DispatchFunction) -> InAppMessageMiddleware {
     middleware { _, getState, next, action in
         let state = getState()
 
@@ -346,7 +347,7 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
                         eventBusHandler: eventBusHandler
                     )
                 case .deleteMessage:
-                    handleDeleteMessage(message: currentMessage, state: state, logger: logger, logManager: logManager)
+                    handleDeleteMessage(message: currentMessage, state: state, logger: logger, logManager: logManager, dispatchAsync: dispatchAsync)
                 case .trackClicked(_, let actionName, let actionValue):
                     handleTrackClicked(message: currentMessage, actionName: actionName, actionValue: actionValue, logger: logger, eventBusHandler: eventBusHandler)
                 }
