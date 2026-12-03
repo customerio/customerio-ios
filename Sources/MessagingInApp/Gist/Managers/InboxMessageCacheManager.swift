@@ -84,7 +84,7 @@ class InboxMessageCacheManager {
     }
 }
 
-enum QueueMessageList: String {
+enum QueueMessageList: String, CaseIterable {
     case inApp = "inAppMessages"
     case inbox = "inboxMessages"
 }
@@ -95,11 +95,15 @@ extension QueueManager {
     /// Guards every read-modify-write of the cached queue body.
     static let sharedCachedResponseLock = NSLock()
 
+    /// Bumped by each SSE write to a list, so a 200 requested before it keeps that list. Guarded by the lock.
+    static var sseListRevisions: [QueueMessageList: Int] = [:]
+
     /// Replaces `list` in the body cached for `owner` with what `update` returns (nil leaves it).
     static func updateCachedList(
         _ list: QueueMessageList,
         owner: String,
         keyValueStore: SharedKeyValueStorage,
+        fromSse: Bool = false,
         update: ([Any]?) -> [Any]?
     ) {
         sharedCachedResponseLock.lock()
@@ -114,5 +118,6 @@ extension QueueManager {
         body[list.rawValue] = updatedList
         guard let updatedBody = try? JSONSerialization.data(withJSONObject: body) else { return }
         keyValueStore.setData(updatedBody, forKey: .inAppUserQueueFetchCachedResponse)
+        if fromSse { sseListRevisions[list, default: 0] += 1 }
     }
 }

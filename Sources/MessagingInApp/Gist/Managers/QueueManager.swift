@@ -62,6 +62,9 @@ class QueueManager {
 
     func fetchUserQueue(state: InAppMessageState, completionHandler: @escaping (Result<[Message]?, Error>) -> Void) {
         let requestKey = QueueFetchKey(state: state)
+        cachedResponseLock.lock()
+        let sseRevisions = Self.sseListRevisions
+        cachedResponseLock.unlock()
         do {
             try gistQueueNetwork.request(state: state, request: QueueEndpoint.getUserQueue, completionHandler: { response in
                 switch response {
@@ -82,6 +85,7 @@ class QueueManager {
                             statusCode: response.statusCode,
                             body: data,
                             owner: requestKey?.cacheOwner,
+                            sseRevisions: sseRevisions,
                             inboxEnabledHeader: inboxEnabledHeader,
                             completionHandler: completionHandler
                         )
@@ -101,6 +105,7 @@ class QueueManager {
         statusCode: Int,
         body: Data,
         owner: String?,
+        sseRevisions: [QueueMessageList: Int],
         inboxEnabledHeader: Bool?,
         completionHandler: @escaping (Result<[Message]?, Error>) -> Void
     ) {
@@ -135,7 +140,7 @@ class QueueManager {
                     inboxMessageCache.clearAll()
                 }
 
-                cacheResponse(body, owner: owner)
+                cacheResponse(body, owner: owner, sseRevisions: sseRevisions)
                 let processedQueue = processAnonymousMessages(userQueue)
 
                 completionHandler(.success(processedQueue))
@@ -163,11 +168,12 @@ class QueueManager {
         return storedOwner == owner ? body : nil
     }
 
-    private func cacheResponse(_ body: Data, owner: String?) {
+    private func cacheResponse(_ body: Data, owner: String?, sseRevisions: [QueueMessageList: Int]) {
         cachedResponseLock.lock()
         defer { cachedResponseLock.unlock() }
 
-        cachedFetchUserQueueResponse = body
+        let newerLists = QueueMessageList.allCases.filter { Self.sseListRevisions[$0] != sseRevisions[$0] }
+        cachedFetchUserQueueResponse = keepCachedLists(newerLists, in: body, owner: owner)
         cachedFetchUserQueueResponseOwner = owner
     }
 
@@ -354,9 +360,33 @@ extension QueueManager {
             return
         }
 
-        Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore) { cached in
+        Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore, fromSse: true) { cached in
             list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
         }
+    }
+
+    /// Keeps the cached copy of each of `lists`, which SSE rewrote after the response was requested.
+    private func keepCachedLists(_ lists: [QueueMessageList], in responseBody: Data, owner: String?) -> Data {
+        guard !lists.isEmpty, owner != nil, cachedFetchUserQueueResponseOwner == owner,
+              let cachedData = cachedFetchUserQueueResponse,
+              let cached = (try? JSONSerialization.jsonObject(with: cachedData)) as? [String: Any],
+              var body = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any]
+        else { return responseBody }
+
+        for list in lists {
+            guard var kept = cached[list.rawValue] as? [Any] else { continue }
+            if list == .inApp {
+                // Only a 200 carries broadcasts, so this one's replace the cached ones.
+                kept = kept.filter { !isBroadcast($0) }
+                kept += cachedBroadcasts(in: body[list.rawValue], missingFrom: kept)
+            }
+            body[list.rawValue] = kept
+        }
+        return (try? JSONSerialization.data(withJSONObject: body)) ?? responseBody
+    }
+
+    private func isBroadcast(_ entry: Any) -> Bool {
+        (entry as? [String: Any]).flatMap { InAppMessageResponse(dictionary: $0) }?.toMessage().isAnonymousMessage == true
     }
 
     private func cachedBroadcasts(in cached: Any?, missingFrom messages: [Any]) -> [Any] {

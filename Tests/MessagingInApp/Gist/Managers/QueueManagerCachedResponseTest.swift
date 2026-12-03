@@ -204,6 +204,26 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(replayedIds, ["q-sse", "q-broadcast"])
     }
 
+    // A 200 requested before SSE updated the cache lands after it, so the cache keeps the SSE lists.
+    func test_fetchUserQueue_givenSseWhileOlderResponseInFlight_expectReplayKeepsSseListsAndBroadcast() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: emptyBody)
+        _ = await fetchUserQueue(state: user)
+
+        let olderBody = Data(#"{"inAppMessages":[\#(broadcastJson)],"inboxMessages":[]}"#.utf8)
+        stubResponse(statusCode: 200, body: olderBody, beforeReleasing: { [queueManager, sseInboxJson, sseInAppJson] in
+            queueManager?.cacheSseMessages(.inbox, messagesJson: sseInboxJson, state: user)
+            queueManager?.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: user)
+        })
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-sse"])
+        XCTAssertEqual(cachedInAppQueueIds, ["q-sse", "q-broadcast"])
+    }
+
     func test_cacheSseMessages_givenBodyCachedForAnotherUser_expectBodyUnchanged() async {
         stubResponse(statusCode: 200, body: emptyBody)
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
@@ -366,13 +386,16 @@ class QueueManagerCachedResponseTest: UnitTest {
         }
     }
 
-    /// - Parameter switchingTo: An identity that becomes current while the request is in flight.
-    private func stubResponse(statusCode: Int, body: Data, switchingTo: InAppMessageState? = nil) {
+    /// - Parameters:
+    ///   - switchingTo: An identity that becomes current while the request is in flight.
+    ///   - beforeReleasing: Runs while the request is in flight, before its response is handled.
+    private func stubResponse(statusCode: Int, body: Data, switchingTo: InAppMessageState? = nil, beforeReleasing: (() -> Void)? = nil) {
         let manager: InAppMessageManagerMock = inAppMessageManagerMock
         gistQueueNetworkMock.requestClosure = { _, _, completion in
             if let switchingTo {
                 manager.underlyingState = switchingTo
             }
+            beforeReleasing?()
             let response = HTTPURLResponse(
                 url: URL(string: "https://example.com/api/v1/users")!,
                 statusCode: statusCode,
