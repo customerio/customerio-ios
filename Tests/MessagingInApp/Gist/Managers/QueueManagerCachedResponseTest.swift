@@ -109,6 +109,21 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(dispatchedInboxMessageCounts, [1])
     }
 
+    // SSE adopts a body cached before owners were recorded, as a 304 does, so the other list survives.
+    func test_fetchUserQueue_givenSseOverCachedBodyWithoutOwnerThenNotModified_expectOtherListReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        keyValueStore.setData(body, forKey: .inAppUserQueueFetchCachedResponse)
+
+        cacheSse(.inApp, sseInAppJson, user: user)
+
+        stubResponse(statusCode: 304, body: Data())
+        let result = await fetchUserQueue(state: user)
+
+        guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse"])
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q1"])
+    }
+
     // A response for an identity that is no longer current is discarded before it can touch the
     // cache or the inbox.
     func test_fetchUserQueue_givenUserChangedWhileInFlight_expectNothingCachedOrPublished() async {

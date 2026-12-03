@@ -113,6 +113,12 @@ extension QueueManager {
         (try? JSONSerialization.data(withJSONObject: emptyQueueBody)) ?? Data("{}".utf8)
     }
 
+    /// The body cached for `owner`, or one cached before owners were recorded (an older SDK). Call under the lock.
+    private static func cachedBody(for owner: String, in keyValueStore: SharedKeyValueStorage) -> Data? {
+        let storedOwner = keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner)
+        return storedOwner == nil || storedOwner == owner ? keyValueStore.data(.inAppUserQueueFetchCachedResponse) : nil
+    }
+
     /// Replaces `list` in the body cached for `owner` with what `update` returns (nil leaves it).
     static func updateCachedList(
         _ list: QueueMessageList,
@@ -124,9 +130,7 @@ extension QueueManager {
         sharedCachedResponseLock.lock()
         defer { sharedCachedResponseLock.unlock() }
 
-        let storedBody = keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner) == owner
-            ? keyValueStore.data(.inAppUserQueueFetchCachedResponse).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-            : nil
+        let storedBody = cachedBody(for: owner, in: keyValueStore).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         // The server's 304 doesn't depend on what this device cached, so SSE starts a body for its owner.
         guard var body = storedBody ?? (fromSse ? emptyQueueBody : nil),
               let updatedList = update(body[list.rawValue] as? [Any])
@@ -167,12 +171,11 @@ extension QueueManager {
         Self.sharedCachedResponseLock.lock()
         defer { Self.sharedCachedResponseLock.unlock() }
 
-        guard let body = cachedFetchUserQueueResponse else { return nil }
-        guard let storedOwner = cachedFetchUserQueueResponseOwner else {
+        guard let body = Self.cachedBody(for: owner, in: keyValueStore) else { return nil }
+        if cachedFetchUserQueueResponseOwner == nil {
             cachedFetchUserQueueResponseOwner = owner
-            return body
         }
-        return storedOwner == owner ? body : nil
+        return body
     }
 
     func cacheResponse(_ body: Data, owner: String?, sseRevisions: [QueueMessageList: Int], state: InAppMessageState) {
