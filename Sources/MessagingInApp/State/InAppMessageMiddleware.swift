@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import CioInternalCommon
 import Foundation
 
@@ -295,12 +296,29 @@ private func handleUpdateOpened(
 
 // swiftlint:enable function_parameter_count
 
-private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
+private func sendInboxDelete(_ message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, onFailure: @escaping () -> Void) {
     logger.logWithModuleTag("Deleting inbox message: \(message.describeForLogs)", level: .debug)
     logManager.markInboxMessageDeleted(state: state, queueId: message.queueId) { response in
         if case .failure(let error) = response {
             logger.logWithModuleTag("Failed to delete inbox message \(message.describeForLogs): \(error)", level: .error)
-            dispatchAsync(.restoreInboxMessage(message: message))
+            onFailure()
+        }
+    }
+}
+
+private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
+    sendInboxDelete(message, state: state, logger: logger, logManager: logManager) {
+        dispatchAsync(.recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: message, retries: 0)))
+    }
+}
+
+private func retryInboxDelete(_ failedDelete: FailedInboxDelete, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
+    sendInboxDelete(failedDelete.message, state: state, logger: logger, logManager: logManager) {
+        let retries = failedDelete.retries + 1
+        if retries < FailedInboxDelete.maxRetries {
+            dispatchAsync(.recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: failedDelete.message, retries: retries)))
+        } else {
+            dispatchAsync(.restoreInboxMessage(message: failedDelete.message))
         }
     }
 }
@@ -328,6 +346,14 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
             guard !messages.isEmpty else { return next(action) }
             let sortedMessages = deduplicateAndSortInboxMessages(messages)
             return next(.processInboxMessages(messages: sortedMessages))
+        }
+
+        if case .retryFailedInboxDeletes = action {
+            // Taken inside one dispatch, so a retry still in flight is never sent twice
+            let failedDeletes = state.failedInboxDeletes.values.filter { state.deletedInboxMessageIds.contains($0.message.queueId) }
+            next(action)
+            failedDeletes.forEach { retryInboxDelete($0, state: state, logger: logger, logManager: logManager, dispatchAsync: dispatchAsync) }
+            return
         }
 
         if case .inboxAction(let inboxAction) = action {

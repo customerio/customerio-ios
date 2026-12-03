@@ -5,7 +5,6 @@ typealias GistNetworkResponse = (Data, HTTPURLResponse)
 enum GistNetworkError: Error {
     case serverError
     case requestFailed
-    case unexpectedStatusCode(Int)
 }
 
 enum BaseNetwork {
@@ -53,12 +52,10 @@ enum BaseNetwork {
                 completionHandler(.failure(error))
                 return
             }
-            guard let data = data, let response = response as? HTTPURLResponse else {
+            guard let data = data, let response = response as? HTTPURLResponse,
+                  (200 ... 304).contains(response.statusCode)
+            else {
                 completionHandler(.failure(GistNetworkError.serverError))
-                return
-            }
-            guard (200 ... 304).contains(response.statusCode) else {
-                completionHandler(.failure(GistNetworkError.unexpectedStatusCode(response.statusCode)))
                 return
             }
             completionHandler(.success(GistNetworkResponse(data, response)))

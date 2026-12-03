@@ -28,6 +28,7 @@ class InAppMessageStateTests: IntegrationTest {
         let gist: Gist
         let threadUtil: ThreadUtilStub
         let queueNetwork: GistQueueNetworkMock
+        let inAppMessageManager: InAppMessageManagerMock
     }
 
     var inAppMessageManager: InAppMessageManager!
@@ -675,9 +676,10 @@ class InAppMessageStateTests: IntegrationTest {
     /// inbox repository can be reached.
     private func makeFetchHarness(
         applicationState: UIApplication.State,
-        pollInterval: TimeInterval = 600
+        pollInterval: TimeInterval = 600,
+        failedInboxDeletes: [String: FailedInboxDelete] = [:]
     ) async -> FetchHarness {
-        let state = InAppMessageState(siteId: .random, dataCenter: .random, pollInterval: pollInterval, userId: .random)
+        let state = InAppMessageState(siteId: .random, dataCenter: .random, pollInterval: pollInterval, userId: .random, failedInboxDeletes: failedInboxDeletes)
         let applicationStateProvider = ApplicationStateProviderMock()
         applicationStateProvider.underlyingApplicationState = applicationState
 
@@ -731,11 +733,31 @@ class InAppMessageStateTests: IntegrationTest {
             )
         }
 
-        return FetchHarness(
-            gist: gistUnderTest,
-            threadUtil: threadUtil,
-            queueNetwork: queueNetworkMock
-        )
+        return FetchHarness(gist: gistUnderTest, threadUtil: threadUtil, queueNetwork: queueNetworkMock, inAppMessageManager: inAppMessageManagerMock)
+    }
+
+    func test_fetchUserMessages_givenFailedInboxDelete_expectRetryDispatchedAfterSuccessfulFetch() async {
+        let failedDelete = FailedInboxDelete(message: makeInboxMessage(queueId: "doomed-1"), retries: 0)
+        let harness = await makeFetchHarness(applicationState: .active, failedInboxDeletes: ["doomed-1": failedDelete])
+
+        await MainActor.run { harness.gist.fetchUserMessages() }
+
+        let actions = harness.inAppMessageManager.dispatchReceivedInvocations.map { $0.action }
+        XCTAssertEqual(actions.last, .retryFailedInboxDeletes)
+    }
+
+    func test_fetchUserMessages_givenFailedInboxDeleteAndFetchFails_expectNoRetry() async {
+        let failedDelete = FailedInboxDelete(message: makeInboxMessage(queueId: "doomed-1"), retries: 0)
+        let harness = await makeFetchHarness(applicationState: .active, failedInboxDeletes: ["doomed-1": failedDelete])
+        harness.queueNetwork.requestClosure = { _, _, completionHandler in
+            completionHandler(.failure(GistNetworkError.serverError))
+        }
+
+        await MainActor.run { harness.gist.fetchUserMessages() }
+
+        let actions = harness.inAppMessageManager.dispatchReceivedInvocations.map { $0.action }
+        XCTAssertTrue(actions.contains(.clearMessageQueue))
+        XCTAssertFalse(actions.contains(.retryFailedInboxDeletes))
     }
 
     func test_fetchUserMessages_givenIdentifiedUser_expectSingleQueueFetchScheduledAtUtilityPriority() async throws {
@@ -2310,47 +2332,144 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertTrue(state.deletedInboxMessageIds.isEmpty, "resetState clears inbox tombstones")
     }
 
-    func test_deleteMessage_givenServerRejectsDelete_expectMessageRestored() async throws {
+    // MARK: - Failed inbox delete retry
+
+    private func seedInboxAndDelete(_ messages: [InboxMessage], deleting doomed: InboxMessage) async {
         await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        let keep = makeInboxMessage(queueId: "keep-1", sentAt: Date(timeIntervalSinceNow: -60))
-        let doomed = makeInboxMessage(queueId: "doomed-1")
-        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [keep, doomed]))
-        _ = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["doomed-1", "keep-1"] }
-
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: messages))
         await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: doomed)))
-        var state = await inAppMessageManager.state
-        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
-        XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
-
-        let deleteRequest = gistQueueNetworkMock.requestReceivedInvocations.last { invocation in
-            guard case .logUserMessageView(let queueId)? = invocation.request as? LogEndpoint else { return false }
-            return queueId == "doomed-1"
-        }
-        let deleteCompletion = try XCTUnwrap(deleteRequest?.completionHandler)
-        deleteCompletion(.failure(GistNetworkError.unexpectedStatusCode(500)))
-
-        state = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["doomed-1", "keep-1"] }
-        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["doomed-1", "keep-1"])
-        XCTAssertFalse(state.deletedInboxMessageIds.contains("doomed-1"))
     }
 
-    func test_restoreInboxMessage_givenTombstoneClearedByReset_expectMessageNotRestored() async throws {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+    private func inboxDeleteCompletions(queueId: String) -> [(Result<GistNetworkResponse, Error>) -> Void] {
+        gistQueueNetworkMock.requestReceivedInvocations.compactMap { invocation in
+            guard case .logUserMessageView(let requestQueueId)? = invocation.request as? LogEndpoint, requestQueueId == queueId else { return nil }
+            return invocation.completionHandler
+        }
+    }
 
+    // What a successful queue fetch dispatches: the poll's inbox messages, then the retry from Gist.
+    private func queueFetchSucceeds(returning messages: [InboxMessage]) async {
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: messages))
+        await inAppMessageManager.dispatchAsync(action: .retryFailedInboxDeletes)
+    }
+
+    private func failInboxDelete(_ index: Int, queueId: String = "doomed-1") {
+        inboxDeleteCompletions(queueId: queueId)[index](.failure(GistNetworkError.serverError))
+    }
+
+    private func acceptInboxDelete(_ index: Int, queueId: String = "doomed-1") {
+        let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+        inboxDeleteCompletions(queueId: queueId)[index](.success((Data(), response)))
+    }
+
+    func test_markInboxMessageDeleted_given204Response_expectSuccess() {
+        var result: Result<Void, Error>?
+        diGraphShared.logManager.markInboxMessageDeleted(state: InAppMessageState(userId: .random), queueId: "doomed-1") { result = $0 }
+
+        acceptInboxDelete(0)
+
+        guard case .success? = result else { return XCTFail("Expected success, got \(String(describing: result))") }
+    }
+
+    func test_deleteMessage_givenServerRejectsDelete_expectMessageStaysHidden() async {
+        let keep = makeInboxMessage(queueId: "keep-1")
         let doomed = makeInboxMessage(queueId: "doomed-1")
-        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [doomed]))
-        _ = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["doomed-1"] }
-        await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: doomed)))
+        await seedInboxAndDelete([keep, doomed], deleting: doomed)
+
+        failInboxDelete(0)
+
+        let state = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"] != nil }
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
+        XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
+        XCTAssertEqual(state.failedInboxDeletes["doomed-1"], FailedInboxDelete(message: doomed, retries: 0))
+    }
+
+    func test_retryFailedInboxDeletes_givenLaterFetchSucceeds_expectDeleteSentAgain() async {
+        let keep = makeInboxMessage(queueId: "keep-1")
+        let doomed = makeInboxMessage(queueId: "doomed-1")
+        await seedInboxAndDelete([keep, doomed], deleting: doomed)
+        failInboxDelete(0)
+        _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"] != nil }
+
+        await queueFetchSucceeds(returning: [keep, doomed])
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 2)
+
+        // A retry still in flight is not sent again by the next fetch
+        await queueFetchSucceeds(returning: [keep, doomed])
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 2)
+
+        acceptInboxDelete(1)
+        await queueFetchSucceeds(returning: [keep, doomed])
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 2)
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
+        XCTAssertTrue(state.failedInboxDeletes.isEmpty)
+    }
+
+    func test_retryFailedInboxDeletes_givenThreeRetriesFail_expectMessageRestored() async {
+        let keep = makeInboxMessage(queueId: "keep-1")
+        let doomed = makeInboxMessage(queueId: "doomed-1")
+        await seedInboxAndDelete([keep, doomed], deleting: doomed)
+        failInboxDelete(0)
+        _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"]?.retries == 0 }
+
+        for retry in 1 ... 2 {
+            await queueFetchSucceeds(returning: [keep, doomed])
+            failInboxDelete(retry)
+            let state = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"]?.retries == retry }
+            XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
+        }
+        await queueFetchSucceeds(returning: [keep, doomed])
+        failInboxDelete(3)
+
+        let state = await inAppMessageManager.waitForState { $0.inboxMessages.contains { $0.queueId == "doomed-1" } }
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 4)
+        XCTAssertEqual(Set(state.inboxMessages.map(\.queueId)), ["keep-1", "doomed-1"])
+        XCTAssertFalse(state.deletedInboxMessageIds.contains("doomed-1"))
+        XCTAssertTrue(state.failedInboxDeletes.isEmpty)
+
+        await queueFetchSucceeds(returning: [keep, doomed])
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 4)
+    }
+
+    func test_retryFailedInboxDeletes_givenRetryFailsAfterReset_expectNotRestoredOrRetried() async {
+        let keep = makeInboxMessage(queueId: "keep-1")
+        let doomed = makeInboxMessage(queueId: "doomed-1")
+        await seedInboxAndDelete([keep, doomed], deleting: doomed)
+        failInboxDelete(0)
+        _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"] != nil }
+        await queueFetchSucceeds(returning: [keep, doomed])
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 2)
 
         await inAppMessageManager.dispatchAsync(action: .resetState)
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-        await inAppMessageManager.dispatchAsync(action: .restoreInboxMessage(message: doomed))
+        // What the retry's failure dispatches, awaited here so the assertions below see it
+        await inAppMessageManager.dispatchAsync(action: .recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: doomed, retries: 1)))
+        let stateAfterLateFailure = await inAppMessageManager.state
+        XCTAssertTrue(stateAfterLateFailure.failedInboxDeletes.isEmpty)
+
+        await queueFetchSucceeds(returning: [keep])
 
         let state = await inAppMessageManager.state
-        XCTAssertTrue(state.inboxMessages.isEmpty, "a restore after reset must not leak the previous user's message")
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 2)
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
+    }
+
+    func test_retryFailedInboxDeletes_givenLaterFetchNoLongerListsMessage_expectNoRetry() async {
+        let keep = makeInboxMessage(queueId: "keep-1")
+        let doomed = makeInboxMessage(queueId: "doomed-1")
+        await seedInboxAndDelete([keep, doomed], deleting: doomed)
+        failInboxDelete(0)
+        _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"] != nil }
+
+        await queueFetchSucceeds(returning: [keep])
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 1)
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
+        XCTAssertTrue(state.failedInboxDeletes.isEmpty)
     }
 }
 

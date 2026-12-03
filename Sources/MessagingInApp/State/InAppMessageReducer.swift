@@ -76,6 +76,16 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         let restoredMessages = (state.inboxMessages + [message]).sorted { $0.sentAt > $1.sentAt }
         return state.copy(inboxMessages: restoredMessages, deletedInboxMessageIds: state.deletedInboxMessageIds.subtracting([message.queueId]))
 
+    case .recordFailedInboxDelete(let failedDelete):
+        let queueId = failedDelete.message.queueId
+        guard state.deletedInboxMessageIds.contains(queueId) else { return state }
+        var failedDeletes = state.failedInboxDeletes
+        failedDeletes[queueId] = failedDelete
+        return state.copy(failedInboxDeletes: failedDeletes)
+
+    case .retryFailedInboxDeletes:
+        return state.copy(failedInboxDeletes: [:])
+
     case .embedMessages(let messages):
         var newEmbeddedMessages = state.embeddedMessagesState
         for message in messages {

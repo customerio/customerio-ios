@@ -26,6 +26,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
     /// from incoming messages, and prune once the server no longer returns them.
     /// Internal-only: not part of equality / public API.
     let deletedInboxMessageIds: Set<String>
+    /// Deletes the server rejected, retried after the next successful queue fetch. Not part of equality.
+    let failedInboxDeletes: [String: FailedInboxDelete]
 
     init(
         siteId: String = "",
@@ -44,6 +46,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         inboxMessages: [InboxMessage] = [],
         shownMessageQueueIds: Set<String> = [],
         deletedInboxMessageIds: Set<String> = [],
+        failedInboxDeletes: [String: FailedInboxDelete] = [:],
         queueFetchGeneration: Int = 0
     ) {
         self.siteId = siteId
@@ -63,6 +66,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         self.inboxMessages = inboxMessages
         self.shownMessageQueueIds = shownMessageQueueIds
         self.deletedInboxMessageIds = deletedInboxMessageIds
+        self.failedInboxDeletes = failedInboxDeletes
     }
 
     /// Copies the state, replacing the supplied properties.
@@ -78,7 +82,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         messagesInQueue: Set<Message>? = nil,
         inboxMessages: [InboxMessage]? = nil,
         shownMessageQueueIds: Set<String>? = nil,
-        deletedInboxMessageIds: Set<String>? = nil
+        deletedInboxMessageIds: Set<String>? = nil,
+        failedInboxDeletes: [String: FailedInboxDelete]? = nil
     ) -> InAppMessageState {
         InAppMessageState(
             siteId: siteId,
@@ -97,6 +102,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
             inboxMessages: inboxMessages ?? self.inboxMessages,
             shownMessageQueueIds: shownMessageQueueIds ?? self.shownMessageQueueIds,
             deletedInboxMessageIds: deletedInboxMessageIds ?? self.deletedInboxMessageIds,
+            failedInboxDeletes: failedInboxDeletes ?? self.failedInboxDeletes,
             queueFetchGeneration: queueFetchGeneration
         )
     }
@@ -207,6 +213,14 @@ extension InAppMessageState {
             shownMessageQueueIds: shownMessageQueueIds
         )
     }
+}
+
+/// An inbox delete the server rejected, kept with its message so it can be restored.
+struct FailedInboxDelete: Equatable {
+    static let maxRetries = 3
+
+    let message: InboxMessage
+    let retries: Int
 }
 
 /// Modal message lifecycle from loading through display and dismissal.
