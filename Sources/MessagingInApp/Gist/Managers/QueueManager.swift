@@ -4,7 +4,7 @@ import Foundation
 // sourcery: InjectRegisterShared = "QueueManager"
 // sourcery: InjectSingleton
 class QueueManager {
-    private var keyValueStore: SharedKeyValueStorage
+    private(set) var keyValueStore: SharedKeyValueStorage
     private let gistQueueNetwork: GistQueueNetwork
     private let inAppMessageManager: InAppMessageManager
     private let anonymousMessageManager: AnonymousMessageManager
@@ -14,25 +14,7 @@ class QueueManager {
 
     // The cached body and its owner are read and written as a pair, so two overlapping responses
     // can't leave one response's body stored under the other's owner.
-    private let cachedResponseLock = NSLock()
-
-    private var cachedFetchUserQueueResponse: Data? {
-        get {
-            keyValueStore.data(.inAppUserQueueFetchCachedResponse)
-        }
-        set {
-            keyValueStore.setData(newValue, forKey: .inAppUserQueueFetchCachedResponse)
-        }
-    }
-
-    private var cachedFetchUserQueueResponseOwner: String? {
-        get {
-            keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner)
-        }
-        set {
-            keyValueStore.setString(newValue, forKey: .inAppUserQueueFetchCachedResponseOwner)
-        }
-    }
+    private let cachedResponseLock = QueueManager.sharedCachedResponseLock
 
     init(
         keyValueStore: SharedKeyValueStorage,
@@ -62,6 +44,9 @@ class QueueManager {
 
     func fetchUserQueue(state: InAppMessageState, completionHandler: @escaping (Result<[Message]?, Error>) -> Void) {
         let requestKey = QueueFetchKey(state: state)
+        cachedResponseLock.lock()
+        let sseRevisions = Self.sseListRevisions
+        cachedResponseLock.unlock()
         do {
             try gistQueueNetwork.request(state: state, request: QueueEndpoint.getUserQueue, completionHandler: { response in
                 switch response {
@@ -81,7 +66,7 @@ class QueueManager {
                         self.processQueueResponse(
                             statusCode: response.statusCode,
                             body: data,
-                            owner: requestKey?.cacheOwner,
+                            cache: QueueCacheContext(owner: requestKey?.cacheOwner, sseRevisions: sseRevisions, state: currentState),
                             inboxEnabledHeader: inboxEnabledHeader,
                             completionHandler: completionHandler
                         )
@@ -100,19 +85,19 @@ class QueueManager {
     private func processQueueResponse(
         statusCode: Int,
         body: Data,
-        owner: String?,
+        cache: QueueCacheContext,
         inboxEnabledHeader: Bool?,
         completionHandler: @escaping (Result<[Message]?, Error>) -> Void
     ) {
         switch statusCode {
         case 304:
-            guard let lastCachedResponse = cachedResponse(for: owner) else {
+            guard let lastCachedResponse = cachedResponse(for: cache.owner) else {
                 return completionHandler(.success(nil))
             }
 
             do {
                 let userQueue = try parseResponseBody(lastCachedResponse, fromCache: true, inboxEnabledHeader: inboxEnabledHeader)
-                let processedQueue = processAnonymousMessages(userQueue)
+                let processedQueue = processAnonymousMessages(userQueue, fromCache: true)
 
                 completionHandler(.success(processedQueue))
             } catch {
@@ -121,9 +106,10 @@ class QueueManager {
         case 204:
             // An authoritative empty queue, not a failure: parsing the empty body would
             // throw, stranding stale rows on screen and skipping the inbox pipeline.
-            // The cached 200 body goes too, so a later 304 cannot re-parse it and
-            // republish the rows this response just cleared.
-            clearCachedUserQueue()
+            // The cached 200 body goes too (bar lists SSE rewrote after the request), so a
+            // later 304 cannot re-parse it and republish the rows this response just cleared.
+            clearCachedResponse(owner: cache.owner, sseRevisions: cache.sseRevisions)
+            inboxMessageCache.clearAll()
             publishInboxMessages([], inboxEnabledHeader: inboxEnabledHeader)
             completionHandler(.success([]))
         default:
@@ -135,8 +121,8 @@ class QueueManager {
                     inboxMessageCache.clearAll()
                 }
 
-                cacheResponse(body, owner: owner)
-                let processedQueue = processAnonymousMessages(userQueue)
+                cacheResponse(body, owner: cache.owner, sseRevisions: cache.sseRevisions, state: cache.state)
+                let processedQueue = processAnonymousMessages(userQueue, fromCache: false)
 
                 completionHandler(.success(processedQueue))
             } catch {
@@ -145,38 +131,12 @@ class QueueManager {
         }
     }
 
-    /// The cached body a 304 may replay for `owner`. The server answers 304 per user ("nothing changed
-    /// since this user was last sent their queue"), so a body fetched for anyone else is never the
-    /// answer. A body cached before owners were recorded (an older SDK version) is taken as the
-    /// requester's, the way it was always replayed, and stamped with them.
-    private func cachedResponse(for owner: String?) -> Data? {
-        guard let owner else { return nil }
-
-        cachedResponseLock.lock()
-        defer { cachedResponseLock.unlock() }
-
-        guard let body = cachedFetchUserQueueResponse else { return nil }
-        guard let storedOwner = cachedFetchUserQueueResponseOwner else {
-            cachedFetchUserQueueResponseOwner = owner
-            return body
-        }
-        return storedOwner == owner ? body : nil
-    }
-
-    private func cacheResponse(_ body: Data, owner: String?) {
-        cachedResponseLock.lock()
-        defer { cachedResponseLock.unlock() }
-
-        cachedFetchUserQueueResponse = body
-        cachedFetchUserQueueResponseOwner = owner
-    }
-
     /// Processes anonymous messages from the server response.
     /// - Stores anonymous messages locally with expiry
     /// - Filters out server-provided anonymous messages from the queue
     /// - Retrieves eligible anonymous messages from local storage
     /// - Combines regular messages with eligible anonymous messages
-    private func processAnonymousMessages(_ userQueue: [InAppMessageResponse]?) -> [Message]? {
+    private func processAnonymousMessages(_ userQueue: [InAppMessageResponse]?, fromCache: Bool) -> [Message]? {
         guard let userQueue = userQueue else {
             return nil
         }
@@ -191,11 +151,15 @@ class QueueManager {
             }
         }
 
+        // A replay without broadcasts keeps the store (it may hold another user's) and shows none
+        let replayWithoutBroadcasts = fromCache && anonymousMessages.isEmpty
         // Update local store with anonymous messages from server
-        anonymousMessageManager.updateMessagesLocalStore(messages: anonymousMessages)
+        if !replayWithoutBroadcasts {
+            anonymousMessageManager.updateMessagesLocalStore(messages: anonymousMessages)
+        }
 
         // Get eligible anonymous messages from local storage
-        let eligibleAnonymousMessages = anonymousMessageManager.getEligibleMessages()
+        let eligibleAnonymousMessages = replayWithoutBroadcasts ? [] : anonymousMessageManager.getEligibleMessages()
 
         // Combine regular messages with eligible anonymous messages
         let combinedMessages = regularMessages + eligibleAnonymousMessages
@@ -340,5 +304,23 @@ class QueueManager {
             }
         }
         await repository.enableAndLoad()
+    }
+}
+
+// MARK: - SSE deliveries
+
+extension QueueManager {
+    /// Writes an SSE list over the cached one so a 304 replays it; the in-app list keeps cached broadcasts.
+    func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, streamKey: QueueFetchKey?, currentState: InAppMessageState) {
+        guard let owner = streamKey?.cacheOwner, QueueFetchKey(state: currentState) == streamKey else { return }
+        guard let parsed = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
+            logger.logWithModuleTag("Gist: Could not save SSE \(list.rawValue) to the cached queue", level: .debug)
+            return
+        }
+        let messages = withoutRemoved(parsed, list, state: currentState)
+
+        Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore, fromSse: true) { cached in
+            list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
+        }
     }
 }
