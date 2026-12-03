@@ -742,7 +742,7 @@ class InAppMessageStateTests: IntegrationTest {
 
         await MainActor.run { harness.gist.fetchUserMessages() }
 
-        let actions = harness.inAppMessageManager.dispatchReceivedInvocations.map { $0.action }
+        let actions = harness.inAppMessageManager.dispatchReceivedInvocations.map(\.action)
         XCTAssertEqual(actions.last, .retryFailedInboxDeletes)
     }
 
@@ -755,7 +755,7 @@ class InAppMessageStateTests: IntegrationTest {
 
         await MainActor.run { harness.gist.fetchUserMessages() }
 
-        let actions = harness.inAppMessageManager.dispatchReceivedInvocations.map { $0.action }
+        let actions = harness.inAppMessageManager.dispatchReceivedInvocations.map(\.action)
         XCTAssertTrue(actions.contains(.clearMessageQueue))
         XCTAssertFalse(actions.contains(.retryFailedInboxDeletes))
     }
