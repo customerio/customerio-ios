@@ -98,6 +98,10 @@ extension QueueManager {
     /// Bumped by each SSE write to a list, so a 200 requested before it keeps that list. Guarded by the lock.
     static var sseListRevisions: [QueueMessageList: Int] = [:]
 
+    private static var emptyQueueBody: [String: Any] {
+        [QueueMessageList.inApp.rawValue: [Any](), QueueMessageList.inbox.rawValue: [Any]()]
+    }
+
     /// Replaces `list` in the body cached for `owner` with what `update` returns (nil leaves it).
     static func updateCachedList(
         _ list: QueueMessageList,
@@ -109,15 +113,18 @@ extension QueueManager {
         sharedCachedResponseLock.lock()
         defer { sharedCachedResponseLock.unlock() }
 
-        guard keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner) == owner,
-              let cachedBody = keyValueStore.data(.inAppUserQueueFetchCachedResponse),
-              var body = (try? JSONSerialization.jsonObject(with: cachedBody)) as? [String: Any],
+        let storedBody = keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner) == owner
+            ? keyValueStore.data(.inAppUserQueueFetchCachedResponse).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            : nil
+        // The server's 304 doesn't depend on what this device cached, so SSE starts a body for its owner.
+        guard var body = storedBody ?? (fromSse ? emptyQueueBody : nil),
               let updatedList = update(body[list.rawValue] as? [Any])
         else { return }
 
         body[list.rawValue] = updatedList
         guard let updatedBody = try? JSONSerialization.data(withJSONObject: body) else { return }
         keyValueStore.setData(updatedBody, forKey: .inAppUserQueueFetchCachedResponse)
+        keyValueStore.setString(owner, forKey: .inAppUserQueueFetchCachedResponseOwner)
         if fromSse { sseListRevisions[list, default: 0] += 1 }
     }
 }

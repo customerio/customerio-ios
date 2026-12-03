@@ -224,13 +224,32 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(cachedInAppQueueIds, ["q-sse", "q-broadcast"])
     }
 
-    func test_cacheSseMessages_givenBodyCachedForAnotherUser_expectBodyUnchanged() async {
-        stubResponse(statusCode: 200, body: emptyBody)
+    // The server answers 304 from what it last sent the user, not from what this device cached.
+    func test_fetchUserQueue_givenSseBeforeAnyCachedResponseThenNotModified_expectSseMessagesReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        queueManager.cacheSseMessages(.inbox, messagesJson: sseInboxJson, state: user)
+        queueManager.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: user)
+
+        stubResponse(statusCode: 304, body: Data())
+        let result = await fetchUserQueue(state: user)
+
+        guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse"])
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-sse"])
+    }
+
+    func test_fetchUserQueue_givenSseAfterAnotherUsersBodyThenNotModified_expectOnlySseMessagesReplayed() async {
+        stubResponse(statusCode: 200, body: body)
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
 
-        queueManager.cacheSseMessages(.inbox, messagesJson: sseInboxJson, state: InAppMessageState(userId: "user-b"))
+        queueManager.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: InAppMessageState(userId: "user-b"))
 
-        XCTAssertEqual(keyValueStore.data(.inAppUserQueueFetchCachedResponse), emptyBody)
+        stubResponse(statusCode: 304, body: Data())
+        let result = await fetchUserQueue(state: InAppMessageState(userId: "user-b"))
+
+        guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse"])
+        XCTAssertEqual(dispatchedInboxQueueIds.last, [])
     }
 
     // A 304 after a restart must not bring back a message the user already viewed or deleted.
