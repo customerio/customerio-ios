@@ -126,8 +126,8 @@ class QueueManager {
         case 204:
             // An authoritative empty queue, not a failure: parsing the empty body would
             // throw, stranding stale rows on screen and skipping the inbox pipeline.
-            // The cached 200 body goes too, so a later 304 cannot re-parse it and
-            // republish the rows this response just cleared.
+            // The cached 200 body goes too (bar lists SSE rewrote after the request), so a
+            // later 304 cannot re-parse it and republish the rows this response just cleared.
             clearCachedResponse(owner: owner, sseRevisions: sseRevisions)
             publishInboxMessages([], inboxEnabledHeader: inboxEnabledHeader)
             completionHandler(.success([]))
