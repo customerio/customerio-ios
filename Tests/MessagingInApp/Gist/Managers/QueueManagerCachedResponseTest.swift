@@ -291,6 +291,55 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-b"])
     }
 
+    // A later snapshot that still carries a deleted or viewed message must not put it back.
+    func test_fetchUserQueue_givenInboxMessageDeletedThenOlderSseSnapshot_expectDeletedMessageNotReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        let bothMessages = "[\(inboxJson("q-a")),\(inboxJson("q-b"))]"
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":\#(bothMessages)}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        let afterDelete = inAppMessageReducer(logger: log)(.inboxAction(action: .deleteMessage(message: inboxMessage("q-a"))), user)
+        stubResponse(statusCode: 200, body: Data())
+        await markInboxMessageDeleted("q-a", state: afterDelete)
+        cacheSse(.inbox, bothMessages, user: afterDelete)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: afterDelete)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-b"])
+    }
+
+    func test_fetchUserQueue_givenInboxMessageDeletedThenOlderResponse_expectDeletedMessageNotReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        let olderBody = Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#.utf8)
+        stubResponse(statusCode: 200, body: olderBody)
+        _ = await fetchUserQueue(state: user)
+
+        let afterDelete = inAppMessageReducer(logger: log)(.inboxAction(action: .deleteMessage(message: inboxMessage("q-a"))), user)
+        stubResponse(statusCode: 200, body: Data())
+        await markInboxMessageDeleted("q-a", state: afterDelete)
+        stubResponse(statusCode: 200, body: olderBody)
+        _ = await fetchUserQueue(state: afterDelete)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: afterDelete)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-b"])
+    }
+
+    func test_fetchUserQueue_givenInAppMessageViewedThenOlderSseSnapshot_expectViewedMessageNotReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(inAppJson("q-m"))],"inboxMessages":[]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        let afterView = inAppMessageReducer(logger: log)(.displayMessage(message: message(inAppJson("q-m"))), user)
+        stubResponse(statusCode: 200, body: Data())
+        runMessageMetricsMiddleware(.displayMessage(message: message(inAppJson("q-m"))), state: user)
+        cacheSse(.inApp, "[\(inAppJson("q-m")),\(inAppJson("q-n"))]", user: afterView)
+
+        XCTAssertEqual(cachedInAppQueueIds, ["q-n"])
+    }
+
     func test_fetchUserQueue_givenInAppMessageViewedThenNotModified_expectViewedMessageNotReplayedAndBroadcastKept() async {
         let user = InAppMessageState(userId: "user-a")
         let cachedBody = #"{"inAppMessages":[\#(inAppJson("q-m")),\#(broadcastJson)],"inboxMessages":[]}"#
@@ -358,6 +407,11 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Caches `list` as an SSE stream opened for `user` delivers it, while `user` is current.
     private func cacheSse(_ list: QueueMessageList, _ json: String, user: InAppMessageState) {
         queueManager.cacheSseMessages(list, messagesJson: json, streamKey: QueueFetchKey(state: user), currentState: user)
+    }
+
+    private func inboxMessage(_ queueId: String) -> InboxMessage {
+        let dictionary = (try? JSONSerialization.jsonObject(with: Data(inboxJson(queueId).utf8))) as? [String: Any] ?? [:]
+        return InboxMessageFactory.fromResponse(InboxMessageResponse(dictionary: dictionary)!)
     }
 
     private func message(_ json: String) -> Message {

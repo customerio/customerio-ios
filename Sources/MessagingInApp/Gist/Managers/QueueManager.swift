@@ -86,6 +86,7 @@ class QueueManager {
                             body: data,
                             owner: requestKey?.cacheOwner,
                             sseRevisions: sseRevisions,
+                            state: currentState,
                             inboxEnabledHeader: inboxEnabledHeader,
                             completionHandler: completionHandler
                         )
@@ -106,6 +107,7 @@ class QueueManager {
         body: Data,
         owner: String?,
         sseRevisions: [QueueMessageList: Int],
+        state: InAppMessageState,
         inboxEnabledHeader: Bool?,
         completionHandler: @escaping (Result<[Message]?, Error>) -> Void
     ) {
@@ -140,7 +142,7 @@ class QueueManager {
                     inboxMessageCache.clearAll()
                 }
 
-                cacheResponse(body, owner: owner, sseRevisions: sseRevisions)
+                cacheResponse(body, owner: owner, sseRevisions: sseRevisions, state: state)
                 let processedQueue = processAnonymousMessages(userQueue, fromCache: false)
 
                 completionHandler(.success(processedQueue))
@@ -168,12 +170,12 @@ class QueueManager {
         return storedOwner == owner ? body : nil
     }
 
-    private func cacheResponse(_ body: Data, owner: String?, sseRevisions: [QueueMessageList: Int]) {
+    private func cacheResponse(_ body: Data, owner: String?, sseRevisions: [QueueMessageList: Int], state: InAppMessageState) {
         cachedResponseLock.lock()
         defer { cachedResponseLock.unlock() }
 
         let newerLists = QueueMessageList.allCases.filter { Self.sseListRevisions[$0] != sseRevisions[$0] }
-        cachedFetchUserQueueResponse = keepCachedLists(newerLists, in: body, owner: owner)
+        cachedFetchUserQueueResponse = withoutRemoved(keepCachedLists(newerLists, in: body, owner: owner), state: state)
         cachedFetchUserQueueResponseOwner = owner
     }
 
@@ -368,10 +370,11 @@ extension QueueManager {
     /// Writes an SSE list over the cached one so a 304 replays it; the in-app list keeps cached broadcasts.
     func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, streamKey: QueueFetchKey?, currentState: InAppMessageState) {
         guard let owner = streamKey?.cacheOwner, QueueFetchKey(state: currentState) == streamKey else { return }
-        guard let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
+        guard let parsed = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
             logger.logWithModuleTag("Gist: Could not save SSE \(list.rawValue) to the cached queue", level: .debug)
             return
         }
+        let messages = withoutRemoved(parsed, list, state: currentState)
 
         Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore, fromSse: true) { cached in
             list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
@@ -396,6 +399,29 @@ extension QueueManager {
             body[list.rawValue] = kept
         }
         return (try? JSONSerialization.data(withJSONObject: body)) ?? responseBody
+    }
+
+    /// Messages deleted or viewed in this process stay out of later snapshots, as they do in memory.
+    private func withoutRemoved(_ responseBody: Data, state: InAppMessageState) -> Data {
+        guard !state.deletedInboxMessageIds.isEmpty || !state.shownMessageQueueIds.isEmpty,
+              var body = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any]
+        else { return responseBody }
+
+        for list in QueueMessageList.allCases {
+            if let messages = body[list.rawValue] as? [Any] {
+                body[list.rawValue] = withoutRemoved(messages, list, state: state)
+            }
+        }
+        return (try? JSONSerialization.data(withJSONObject: body)) ?? responseBody
+    }
+
+    private func withoutRemoved(_ messages: [Any], _ list: QueueMessageList, state: InAppMessageState) -> [Any] {
+        let removed = list == .inbox ? state.deletedInboxMessageIds : state.shownMessageQueueIds
+        guard !removed.isEmpty else { return messages }
+        return messages.filter { entry in
+            guard let queueId = (entry as? [String: Any])?["queueId"] as? String, removed.contains(queueId) else { return true }
+            return list == .inApp && isBroadcast(entry)
+        }
     }
 
     private func isBroadcast(_ entry: Any) -> Bool {
