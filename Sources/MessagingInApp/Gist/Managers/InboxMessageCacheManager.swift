@@ -102,6 +102,10 @@ extension QueueManager {
         [QueueMessageList.inApp.rawValue: [Any](), QueueMessageList.inbox.rawValue: [Any]()]
     }
 
+    static var emptyQueueBodyData: Data {
+        (try? JSONSerialization.data(withJSONObject: emptyQueueBody)) ?? Data("{}".utf8)
+    }
+
     /// Replaces `list` in the body cached for `owner` with what `update` returns (nil leaves it).
     static func updateCachedList(
         _ list: QueueMessageList,

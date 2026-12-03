@@ -224,6 +224,25 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(cachedInAppQueueIds, ["q-sse", "q-broadcast"])
     }
 
+    // A 204 requested before SSE updated the cache lands after it, so the cache keeps the SSE lists.
+    func test_fetchUserQueue_givenSseWhileOlderNoContentInFlight_expectReplayKeepsSseLists() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: body)
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 204, body: Data(), beforeReleasing: { [weak self, sseInboxJson] in
+            self?.cacheSse(.inbox, sseInboxJson, user: user)
+        })
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 304, body: Data())
+        let result = await fetchUserQueue(state: user)
+
+        assertSuccessWithQueue(result)
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-sse"])
+        XCTAssertEqual(cachedInAppQueueIds, [])
+    }
+
     // The server answers 304 from what it last sent the user, not from what this device cached.
     func test_fetchUserQueue_givenSseBeforeAnyCachedResponseThenNotModified_expectSseMessagesReplayed() async {
         let user = InAppMessageState(userId: "user-a")

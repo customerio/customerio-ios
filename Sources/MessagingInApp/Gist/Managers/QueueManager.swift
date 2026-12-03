@@ -128,7 +128,7 @@ class QueueManager {
             // throw, stranding stale rows on screen and skipping the inbox pipeline.
             // The cached 200 body goes too, so a later 304 cannot re-parse it and
             // republish the rows this response just cleared.
-            clearCachedUserQueue()
+            clearCachedResponse(owner: owner, sseRevisions: sseRevisions)
             publishInboxMessages([], inboxEnabledHeader: inboxEnabledHeader)
             completionHandler(.success([]))
         default:
@@ -175,6 +175,17 @@ class QueueManager {
         let newerLists = QueueMessageList.allCases.filter { Self.sseListRevisions[$0] != sseRevisions[$0] }
         cachedFetchUserQueueResponse = keepCachedLists(newerLists, in: body, owner: owner)
         cachedFetchUserQueueResponseOwner = owner
+    }
+
+    /// Clears the cached body for a 204, keeping the lists SSE rewrote after the request, as a 200 does.
+    private func clearCachedResponse(owner: String?, sseRevisions: [QueueMessageList: Int]) {
+        cachedResponseLock.lock()
+        let newerLists = QueueMessageList.allCases.filter { Self.sseListRevisions[$0] != sseRevisions[$0] }
+        let keepsSseLists = !newerLists.isEmpty && owner != nil && cachedFetchUserQueueResponseOwner == owner
+        cachedFetchUserQueueResponse = keepsSseLists ? keepCachedLists(newerLists, in: Self.emptyQueueBodyData, owner: owner) : nil
+        cachedFetchUserQueueResponseOwner = keepsSseLists ? owner : nil
+        cachedResponseLock.unlock()
+        inboxMessageCache.clearAll()
     }
 
     /// Processes anonymous messages from the server response.
