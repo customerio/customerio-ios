@@ -367,7 +367,7 @@ extension Gist {
                     }
 
                     handleQueueResponse(response)
-                    if case .success = response, !currentState.failedInboxDeletes.isEmpty {
+                    if case .success = response, currentState.failedInboxDeletes.values.contains(where: { !$0.inFlight }) {
                         inAppMessageManager.dispatch(action: .retryFailedInboxDeletes)
                     }
 

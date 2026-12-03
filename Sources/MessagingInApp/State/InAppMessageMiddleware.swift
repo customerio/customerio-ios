@@ -350,7 +350,7 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
 
         if case .retryFailedInboxDeletes = action {
             // Taken inside one dispatch, so a retry still in flight is never sent twice
-            let failedDeletes = state.failedInboxDeletes.values.filter { state.deletedInboxMessageIds.contains($0.message.queueId) }
+            let failedDeletes = state.failedInboxDeletes.values.filter { !$0.inFlight }
             next(action)
             failedDeletes.forEach { retryInboxDelete($0, state: state, logger: logger, logManager: logManager, dispatchAsync: dispatchAsync) }
             return

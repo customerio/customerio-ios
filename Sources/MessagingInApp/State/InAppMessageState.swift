@@ -26,7 +26,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
     /// from incoming messages, and prune once the server no longer returns them.
     /// Internal-only: not part of equality / public API.
     let deletedInboxMessageIds: Set<String>
-    /// Deletes the server rejected, retried after the next successful queue fetch. Not part of equality.
+    /// Deletes the server rejected, retried after the next successful queue fetch; kept while their tombstone is. Not part of equality.
     let failedInboxDeletes: [String: FailedInboxDelete]
 
     init(
@@ -221,6 +221,7 @@ struct FailedInboxDelete: Equatable {
 
     let message: InboxMessage
     let retries: Int
+    var inFlight = false
 }
 
 /// Modal message lifecycle from loading through display and dismissal.
