@@ -4,7 +4,7 @@ import Foundation
 // sourcery: InjectRegisterShared = "QueueManager"
 // sourcery: InjectSingleton
 class QueueManager {
-    private var keyValueStore: SharedKeyValueStorage
+    private(set) var keyValueStore: SharedKeyValueStorage
     private let gistQueueNetwork: GistQueueNetwork
     private let inAppMessageManager: InAppMessageManager
     private let anonymousMessageManager: AnonymousMessageManager
@@ -15,24 +15,6 @@ class QueueManager {
     // The cached body and its owner are read and written as a pair, so two overlapping responses
     // can't leave one response's body stored under the other's owner.
     private let cachedResponseLock = QueueManager.sharedCachedResponseLock
-
-    private var cachedFetchUserQueueResponse: Data? {
-        get {
-            keyValueStore.data(.inAppUserQueueFetchCachedResponse)
-        }
-        set {
-            keyValueStore.setData(newValue, forKey: .inAppUserQueueFetchCachedResponse)
-        }
-    }
-
-    private var cachedFetchUserQueueResponseOwner: String? {
-        get {
-            keyValueStore.string(.inAppUserQueueFetchCachedResponseOwner)
-        }
-        set {
-            keyValueStore.setString(newValue, forKey: .inAppUserQueueFetchCachedResponseOwner)
-        }
-    }
 
     init(
         keyValueStore: SharedKeyValueStorage,
@@ -84,9 +66,7 @@ class QueueManager {
                         self.processQueueResponse(
                             statusCode: response.statusCode,
                             body: data,
-                            owner: requestKey?.cacheOwner,
-                            sseRevisions: sseRevisions,
-                            state: currentState,
+                            cache: QueueCacheContext(owner: requestKey?.cacheOwner, sseRevisions: sseRevisions, state: currentState),
                             inboxEnabledHeader: inboxEnabledHeader,
                             completionHandler: completionHandler
                         )
@@ -105,15 +85,13 @@ class QueueManager {
     private func processQueueResponse(
         statusCode: Int,
         body: Data,
-        owner: String?,
-        sseRevisions: [QueueMessageList: Int],
-        state: InAppMessageState,
+        cache: QueueCacheContext,
         inboxEnabledHeader: Bool?,
         completionHandler: @escaping (Result<[Message]?, Error>) -> Void
     ) {
         switch statusCode {
         case 304:
-            guard let lastCachedResponse = cachedResponse(for: owner) else {
+            guard let lastCachedResponse = cachedResponse(for: cache.owner) else {
                 return completionHandler(.success(nil))
             }
 
@@ -130,7 +108,8 @@ class QueueManager {
             // throw, stranding stale rows on screen and skipping the inbox pipeline.
             // The cached 200 body goes too (bar lists SSE rewrote after the request), so a
             // later 304 cannot re-parse it and republish the rows this response just cleared.
-            clearCachedResponse(owner: owner, sseRevisions: sseRevisions)
+            clearCachedResponse(owner: cache.owner, sseRevisions: cache.sseRevisions)
+            inboxMessageCache.clearAll()
             publishInboxMessages([], inboxEnabledHeader: inboxEnabledHeader)
             completionHandler(.success([]))
         default:
@@ -142,7 +121,7 @@ class QueueManager {
                     inboxMessageCache.clearAll()
                 }
 
-                cacheResponse(body, owner: owner, sseRevisions: sseRevisions, state: state)
+                cacheResponse(body, owner: cache.owner, sseRevisions: cache.sseRevisions, state: cache.state)
                 let processedQueue = processAnonymousMessages(userQueue, fromCache: false)
 
                 completionHandler(.success(processedQueue))
@@ -150,44 +129,6 @@ class QueueManager {
                 completionHandler(.failure(error))
             }
         }
-    }
-
-    /// The cached body a 304 may replay for `owner`. The server answers 304 per user ("nothing changed
-    /// since this user was last sent their queue"), so a body fetched for anyone else is never the
-    /// answer. A body cached before owners were recorded (an older SDK version) is taken as the
-    /// requester's, the way it was always replayed, and stamped with them.
-    private func cachedResponse(for owner: String?) -> Data? {
-        guard let owner else { return nil }
-
-        cachedResponseLock.lock()
-        defer { cachedResponseLock.unlock() }
-
-        guard let body = cachedFetchUserQueueResponse else { return nil }
-        guard let storedOwner = cachedFetchUserQueueResponseOwner else {
-            cachedFetchUserQueueResponseOwner = owner
-            return body
-        }
-        return storedOwner == owner ? body : nil
-    }
-
-    private func cacheResponse(_ body: Data, owner: String?, sseRevisions: [QueueMessageList: Int], state: InAppMessageState) {
-        cachedResponseLock.lock()
-        defer { cachedResponseLock.unlock() }
-
-        let newerLists = QueueMessageList.allCases.filter { Self.sseListRevisions[$0] != sseRevisions[$0] }
-        cachedFetchUserQueueResponse = withoutRemoved(keepCachedLists(newerLists, in: body, owner: owner), state: state)
-        cachedFetchUserQueueResponseOwner = owner
-    }
-
-    /// Clears the cached body for a 204, keeping the lists SSE rewrote after the request, as a 200 does.
-    private func clearCachedResponse(owner: String?, sseRevisions: [QueueMessageList: Int]) {
-        cachedResponseLock.lock()
-        let newerLists = QueueMessageList.allCases.filter { Self.sseListRevisions[$0] != sseRevisions[$0] }
-        let keepsSseLists = !newerLists.isEmpty && owner != nil && cachedFetchUserQueueResponseOwner == owner
-        cachedFetchUserQueueResponse = keepsSseLists ? keepCachedLists(newerLists, in: Self.emptyQueueBodyData, owner: owner) : nil
-        cachedFetchUserQueueResponseOwner = keepsSseLists ? owner : nil
-        cachedResponseLock.unlock()
-        inboxMessageCache.clearAll()
     }
 
     /// Processes anonymous messages from the server response.
@@ -378,61 +319,6 @@ extension QueueManager {
 
         Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore, fromSse: true) { cached in
             list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
-        }
-    }
-
-    /// Keeps the cached copy of each of `lists`, which SSE rewrote after the response was requested.
-    private func keepCachedLists(_ lists: [QueueMessageList], in responseBody: Data, owner: String?) -> Data {
-        guard !lists.isEmpty, owner != nil, cachedFetchUserQueueResponseOwner == owner,
-              let cachedData = cachedFetchUserQueueResponse,
-              let cached = (try? JSONSerialization.jsonObject(with: cachedData)) as? [String: Any],
-              var body = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any]
-        else { return responseBody }
-
-        for list in lists {
-            guard var kept = cached[list.rawValue] as? [Any] else { continue }
-            if list == .inApp {
-                // Only a 200 carries broadcasts, so this one's replace the cached ones.
-                kept = kept.filter { !isBroadcast($0) }
-                kept += cachedBroadcasts(in: body[list.rawValue], missingFrom: kept)
-            }
-            body[list.rawValue] = kept
-        }
-        return (try? JSONSerialization.data(withJSONObject: body)) ?? responseBody
-    }
-
-    /// Messages deleted or viewed in this process stay out of later snapshots, as they do in memory.
-    private func withoutRemoved(_ responseBody: Data, state: InAppMessageState) -> Data {
-        guard !state.deletedInboxMessageIds.isEmpty || !state.shownMessageQueueIds.isEmpty,
-              var body = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any]
-        else { return responseBody }
-
-        for list in QueueMessageList.allCases {
-            if let messages = body[list.rawValue] as? [Any] {
-                body[list.rawValue] = withoutRemoved(messages, list, state: state)
-            }
-        }
-        return (try? JSONSerialization.data(withJSONObject: body)) ?? responseBody
-    }
-
-    private func withoutRemoved(_ messages: [Any], _ list: QueueMessageList, state: InAppMessageState) -> [Any] {
-        let removed = list == .inbox ? state.deletedInboxMessageIds : state.shownMessageQueueIds
-        guard !removed.isEmpty else { return messages }
-        return messages.filter { entry in
-            guard let queueId = (entry as? [String: Any])?["queueId"] as? String, removed.contains(queueId) else { return true }
-            return list == .inApp && isBroadcast(entry)
-        }
-    }
-
-    private func isBroadcast(_ entry: Any) -> Bool {
-        (entry as? [String: Any]).flatMap { InAppMessageResponse(dictionary: $0) }?.toMessage().isAnonymousMessage == true
-    }
-
-    private func cachedBroadcasts(in cached: Any?, missingFrom messages: [Any]) -> [Any] {
-        let queueIds = Set(messages.compactMap { ($0 as? [String: Any])?["queueId"] as? String })
-        return ((cached as? [[String: Any]]) ?? []).filter { entry in
-            guard let message = InAppMessageResponse(dictionary: entry)?.toMessage() else { return false }
-            return message.isAnonymousMessage && !queueIds.contains(message.queueId ?? "")
         }
     }
 }
