@@ -2434,7 +2434,7 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 4)
     }
 
-    func test_retryFailedInboxDeletes_givenRetryFailsAfterReset_expectNotRestoredOrRetried() async {
+    func test_recordFailedInboxDelete_givenTombstoneClearedByReset_expectNotRecordedOrRetried() async {
         let keep = makeInboxMessage(queueId: "keep-1")
         let doomed = makeInboxMessage(queueId: "doomed-1")
         await seedInboxAndDelete([keep, doomed], deleting: doomed)
@@ -2445,7 +2445,7 @@ class InAppMessageStateTests: IntegrationTest {
 
         await inAppMessageManager.dispatchAsync(action: .resetState)
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-        // What the retry's failure dispatches, awaited here so the assertions below see it
+        // Dispatched by hand: the real failure callback dispatches from an unawaited Task
         await inAppMessageManager.dispatchAsync(action: .recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: doomed, retries: 1)))
         let stateAfterLateFailure = await inAppMessageManager.state
         XCTAssertTrue(stateAfterLateFailure.failedInboxDeletes.isEmpty)
@@ -2455,6 +2455,18 @@ class InAppMessageStateTests: IntegrationTest {
         let state = await inAppMessageManager.state
         XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 2)
         XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
+    }
+
+    func test_restoreInboxMessage_givenTombstoneClearedByReset_expectMessageNotRestored() async {
+        let doomed = makeInboxMessage(queueId: "doomed-1")
+        await seedInboxAndDelete([doomed], deleting: doomed)
+
+        await inAppMessageManager.dispatchAsync(action: .resetState)
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .restoreInboxMessage(message: doomed))
+
+        let state = await inAppMessageManager.state
+        XCTAssertTrue(state.inboxMessages.isEmpty, "a restore after reset must not leak the previous user's message")
     }
 
     func test_retryFailedInboxDeletes_givenLaterFetchNoLongerListsMessage_expectNoRetry() async {
