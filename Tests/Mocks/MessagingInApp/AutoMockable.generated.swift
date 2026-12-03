@@ -2605,11 +2605,8 @@ class SseRetryHelperProtocolMock: @unchecked Sendable, SseRetryHelperProtocol, M
 
     public func resetMock() {
         _createNewRetryStreamCallsCount.wrappedValue = 0
-
-        mockCalled = false // do last as resetting properties above can make this true
-        _setActiveGenerationCallsCount.wrappedValue = 0
-        _setActiveGenerationReceivedArguments.wrappedValue = nil
-        _setActiveGenerationReceivedInvocations.wrappedValue = []
+        _createNewRetryStreamReceivedArguments.wrappedValue = nil
+        _createNewRetryStreamReceivedInvocations.wrappedValue = []
 
         mockCalled = false // do last as resetting properties above can make this true
         _scheduleRetryCallsCount.wrappedValue = 0
@@ -2637,9 +2634,21 @@ class SseRetryHelperProtocolMock: @unchecked Sendable, SseRetryHelperProtocol, M
         createNewRetryStreamCallsCount > 0
     }
 
+    /// The arguments from the *last* time the function was called.
+    private let _createNewRetryStreamReceivedArguments: CioInternalCommon.Synchronized<UInt64?> = .init(nil)
+    var createNewRetryStreamReceivedArguments: UInt64? {
+        _createNewRetryStreamReceivedArguments.wrappedValue
+    }
+
+    /// Arguments from *all* of the times that the function was called.
+    private let _createNewRetryStreamReceivedInvocations: CioInternalCommon.Synchronized<[UInt64]> = .init([])
+    var createNewRetryStreamReceivedInvocations: [UInt64] {
+        _createNewRetryStreamReceivedInvocations.wrappedValue
+    }
+
     /// Value to return from the mocked function.
     private let _createNewRetryStreamReturnValue: CioInternalCommon.Synchronized<AsyncStream<(RetryDecision, UInt64)>?> = .init(nil)
-    var createNewRetryStreamReturnValue: AsyncStream<(RetryDecision, UInt64)>! {
+    var createNewRetryStreamReturnValue: AsyncStream<(RetryDecision, UInt64)>? {
         get { _createNewRetryStreamReturnValue.wrappedValue }
         set { _createNewRetryStreamReturnValue.wrappedValue = newValue }
     }
@@ -2649,52 +2658,15 @@ class SseRetryHelperProtocolMock: @unchecked Sendable, SseRetryHelperProtocol, M
      The closure has first priority to return a value for the mocked function. If the closure returns `nil`,
      then the mock will attempt to return the value for `createNewRetryStreamReturnValue`
      */
-    var createNewRetryStreamClosure: (() -> AsyncStream<(RetryDecision, UInt64)>)?
+    var createNewRetryStreamClosure: ((UInt64) -> AsyncStream<(RetryDecision, UInt64)>?)?
 
-    /// Mocked function for `createNewRetryStream()`. Your opportunity to return a mocked value and check result of mock in test code.
-    func createNewRetryStream() -> AsyncStream<(RetryDecision, UInt64)> {
+    /// Mocked function for `createNewRetryStream(generation: UInt64)`. Your opportunity to return a mocked value and check result of mock in test code.
+    func createNewRetryStream(generation: UInt64) -> AsyncStream<(RetryDecision, UInt64)>? {
         mockCalled = true
         _createNewRetryStreamCallsCount += 1
-        return createNewRetryStreamClosure.map { $0() } ?? createNewRetryStreamReturnValue
-    }
-
-    // MARK: - setActiveGeneration
-
-    /// Number of times the function was called.
-    private let _setActiveGenerationCallsCount: CioInternalCommon.Synchronized<Int> = .init(0)
-    var setActiveGenerationCallsCount: Int {
-        _setActiveGenerationCallsCount.wrappedValue
-    }
-
-    /// `true` if the function was ever called.
-    var setActiveGenerationCalled: Bool {
-        setActiveGenerationCallsCount > 0
-    }
-
-    /// The arguments from the *last* time the function was called.
-    private let _setActiveGenerationReceivedArguments: CioInternalCommon.Synchronized<UInt64?> = .init(nil)
-    var setActiveGenerationReceivedArguments: UInt64? {
-        _setActiveGenerationReceivedArguments.wrappedValue
-    }
-
-    /// Arguments from *all* of the times that the function was called.
-    private let _setActiveGenerationReceivedInvocations: CioInternalCommon.Synchronized<[UInt64]> = .init([])
-    var setActiveGenerationReceivedInvocations: [UInt64] {
-        _setActiveGenerationReceivedInvocations.wrappedValue
-    }
-
-    /**
-     Set closure to get called when function gets called. Great way to test logic or return a value for the function.
-     */
-    var setActiveGenerationClosure: ((UInt64) -> Void)?
-
-    /// Mocked function for `setActiveGeneration(_ generation: UInt64)`. Your opportunity to return a mocked value and check result of mock in test code.
-    func setActiveGeneration(_ generation: UInt64) {
-        mockCalled = true
-        _setActiveGenerationCallsCount += 1
-        _setActiveGenerationReceivedArguments.wrappedValue = generation
-        _setActiveGenerationReceivedInvocations.append(generation)
-        setActiveGenerationClosure?(generation)
+        _createNewRetryStreamReceivedArguments.wrappedValue = generation
+        _createNewRetryStreamReceivedInvocations.append(generation)
+        return createNewRetryStreamClosure.map { $0(generation) } ?? createNewRetryStreamReturnValue
     }
 
     // MARK: - scheduleRetry

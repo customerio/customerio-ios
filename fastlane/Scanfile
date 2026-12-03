@@ -19,6 +19,9 @@ output_directory(".")
 
 code_coverage(true)
 result_bundle(true) # required to get code coverage report 
+# Adds the internal modules to Package.swift's products so the coverage report gives them their own entries (see Package.swift).
+# Set here because the shared mobile-ci-tools test workflow runs this Scanfile and takes no environment input.
+ENV["CUSTOMERIO_EXPOSE_INTERNAL_PRODUCTS"] = "1"
 derived_data_path(".build/derivedData")
 
 skip_build(true) # speed up testing 

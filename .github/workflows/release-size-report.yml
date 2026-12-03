@@ -1,0 +1,120 @@
+name: Release SDK size report
+
+# Builds the SDK size reports for each published GitHub Release and attaches them to it as release assets.
+# This runs after the release rather than inside deploy-sdk.yml, so a failed build or a code signing outage
+# can't hold up a release. A failed run posts to #mobile-deployments so someone re-runs it.
+# deploy-sdk.yml creates the Release with the release App's token, which starts this workflow. A Release
+# created with GITHUB_TOKEN would not.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  generate-sdk-size-report:
+    name: Generate SDK size report
+    # The report comes from an iOS sample app archive built with Xcode, so this needs macOS.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      # Checks out the release's tag, so the report is built from the released source.
+      - uses: actions/checkout@v7
+
+      # The action's default Xcode (26.6), which release reports have used since 4.7.3, so new reports compare
+      # with recent ones. PR size reports use 27.0.
+      - uses: ./.github/actions/generate-sdk-size-report
+        id: generate-sdk-size-report
+        with:
+          GOOGLE_CLOUD_MATCH_READONLY_SERVICE_ACCOUNT_B64: ${{ secrets.GOOGLE_CLOUD_MATCH_READONLY_SERVICE_ACCOUNT_B64 }}
+
+      # Through env rather than inline ${{ }}, so the report text is never parsed as shell.
+      - name: Write the reports to files
+        env:
+          SDK_SIZE_REPORT: ${{ steps.generate-sdk-size-report.outputs.sdk-size-report }}
+          SDK_SIZE_INCLUDING_DEPENDENCIES_REPORT: ${{ steps.generate-sdk-size-report.outputs.sdk-size-including-dependencies-report }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdk-size-report"
+          printf '%s\n' "$SDK_SIZE_REPORT" > "$RUNNER_TEMP/sdk-size-report/sdk-binary-size.txt"
+          printf '%s\n' "$SDK_SIZE_INCLUDING_DEPENDENCIES_REPORT" > "$RUNNER_TEMP/sdk-size-report/sdk-binary-size-including-dependencies.txt"
+
+      # A file rather than a job output: the next job would have to read an output through an env var, and Linux
+      # caps a single env var at 128 KB. Each report is about 60 KB and grows with the SDK.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk-size-report
+          path: ${{ runner.temp }}/sdk-size-report/
+          if-no-files-found: error
+          retention-days: 7
+          # A full re-run uploads under the same name again.
+          overwrite: true
+
+  # Its own job so only this short upload gets write access, not the macOS build with its signing and third-party tools.
+  attach-sdk-size-report:
+    name: Attach SDK size report to the GitHub Release
+    needs: [generate-sdk-size-report]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk-size-report
+          path: sdk-size-report
+
+      # --clobber replaces the files a previous attempt uploaded, so a re-run succeeds.
+      - name: Upload the reports to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" sdk-size-report/sdk-binary-size.txt sdk-size-report/sdk-binary-size-including-dependencies.txt \
+            --clobber --repo "$GITHUB_REPOSITORY"
+
+  # The release is already out when this workflow fails, so nothing else would flag the missing report.
+  notify-failure:
+    name: Notify team of failure
+    needs: [generate-sdk-size-report, attach-sdk-size-report]
+    # A job that times out ends as cancelled, which failure() doesn't count, so check both results.
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Notify team of failure
+        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
+        with:
+          webhook: ${{ secrets.SLACK_NOTIFY_RELEASES_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          # Fail the step when Slack rejects the message, as v1 of this action did.
+          errors: true
+          # Use block kit for format of the JSON payloads: https://app.slack.com/block-kit-builder
+          # toJSON quotes and escapes the tag, so a quote in it cannot produce invalid JSON.
+          payload: |
+            {
+              "text": "iOS SDK size report failure",
+              "username": "iOS deployment bot",
+              "icon_url": "https://pngimg.com/uploads/apple_logo/apple_logo_PNG19687.png",
+              "channel": "#mobile-deployments",
+              "blocks": [
+                  {
+                      "type": "section",
+                      "text": {
+                          "type": "mrkdwn",
+                          "text": "*iOS* SDK size report :warning: failure :warning:"
+                      }
+                  },
+                  {
+                      "type": "divider"
+                  },
+                  {
+                      "type": "section",
+                      "text": {
+                          "type": "mrkdwn",
+                          "text": ${{ toJSON(format('The SDK size report for *Version {0}* failed, so its GitHub Release has no size report files. The release itself is out. View <https://github.com/{1}/actions/runs/{2}|CI server logs> to learn why, fix the cause, then re-run all jobs.', github.event.release.tag_name, github.repository, github.run_id)) }}
+                      }
+                  }
+              ]
+            }

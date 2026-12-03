@@ -33,12 +33,12 @@ var products: [PackageDescription.Product] = [
     .library(name: "LiveActivities_Templates", targets: ["CioLiveActivities_Templates"])
 ]
 
-// When we execute the automated test suite, we use tools to determine the code coverage of our tests. 
-// Xcode generates this code coverage report for us, for all of the products in this Package.swift file. 
-// It's important that we track the test code coverage of our internal modules, but we don't want to expose internal modules to customers when they install our SDK. 
-// Therefore, we dynamically modify the products array to include the internal modules only when executing the test suite and generating code coverage reports.
-if (ProcessInfo.processInfo.environment["CI"] != nil) { // true if running on a CI machine. Important this is false for a customer trying to install our SDK on their machine. 
-    // append all internal modules to the products array.
+// We don't want to expose internal modules to customers when they install our SDK, but two of our own jobs need them as products:
+// - the test coverage report only gives a module its own entry when it's a product (fastlane/Scanfile sets the variable);
+// - the API baselines need a scheme per module, and Xcode only creates schemes for products (scripts/generate-api-docs.sh sets it).
+// Don't use `CI` here: almost every CI service sets it, so customers would see a different product list on their CI machines
+// than on their laptops.
+if (ProcessInfo.processInfo.environment["CUSTOMERIO_EXPOSE_INTERNAL_PRODUCTS"] != nil) {
     products.append(.library(name: "InternalCommon", targets: ["CioInternalCommon"]))
     products.append(.library(name: "Migration", targets: ["CioTrackingMigration"]))
 }

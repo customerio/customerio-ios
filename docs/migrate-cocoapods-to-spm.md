@@ -27,8 +27,9 @@ Customer.io package; follow that package's upgrade guide instead.
 - **Xcode 16 or later.** The package depends on `customerio/jist` 0.1.0, whose manifest declares
   `swift-tools-version: 6.0`, and older Xcode versions can't read it. Xcode fetches every dependency of the
   package, including ones the products you add don't use, so this applies to every app on 5.x.
-- **FCM apps: the Xcode your Firebase version needs.** For example, Firebase 13 requires Xcode 26.2 or later,
-  and Firebase 12.19's Swift package declares `swift-tools-version: 6.1`, which needs Xcode 16.3 or later.
+- **FCM apps: the Xcode your Firebase version supports.** Firebase 12.12 and later require Xcode 26.2 or later.
+  Firebase 12.19's package still resolves from Xcode 16.3, but Firebase doesn't support building it there.
+  Firebase 11.12 to 12.11 require Xcode 16.2 or later.
 - **Access to GitHub.** Xcode fetches these six repositories from GitHub when it resolves packages. If your CI
   restricts network access, allow them or mirror them:
   - `customerio/customerio-ios`
@@ -109,6 +110,17 @@ Skip this if your app has no Live Activity widget.
 2. Build the Notification Service Extension and widget schemes too, if your project has them.
 3. Send a test push and, if you use them, start a test Live Activity, to confirm both extensions still
    work.
+
+### 6. Commit `Package.resolved`
+
+Xcode records the package versions it resolved in `Package.resolved`, under `xcshareddata/swiftpm` in your
+`.xcworkspace` (or, without a workspace, in `YourApp.xcodeproj/project.xcworkspace`). Commit it.
+
+When you change the Customer.io version later, resolve packages again and commit the updated `Package.resolved`
+with the version change. Xcode resolves when you change the version under **Package Dependencies**; from the
+command line, run `xcodebuild -resolvePackageDependencies` with your `-workspace` (or `-project`) and `-scheme`.
+A CI build with `-onlyUsePackageVersionsFromResolvedFile` or `-disableAutomaticPackageResolution` fails with
+`an out-of-date resolved file was detected` while the file still has the old version.
 
 ## FCM apps
 

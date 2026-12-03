@@ -284,12 +284,8 @@ private actor RecordingRetryHelper: SseRetryHelperProtocol {
         self.helper = SseRetryHelper(logger: logger)
     }
 
-    func createNewRetryStream() async -> AsyncStream<(RetryDecision, UInt64)> {
-        await helper.createNewRetryStream()
-    }
-
-    func setActiveGeneration(_ generation: UInt64) async {
-        await helper.setActiveGeneration(generation)
+    func createNewRetryStream(generation: UInt64) async -> AsyncStream<(RetryDecision, UInt64)>? {
+        await helper.createNewRetryStream(generation: generation)
     }
 
     func scheduleRetry(error: SseError, generation: UInt64) async {
