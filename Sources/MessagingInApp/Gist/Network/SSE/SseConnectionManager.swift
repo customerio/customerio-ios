@@ -63,7 +63,8 @@ protocol SseConnectionManagerProtocol: AutoMockable {
 /// - Cancelled: In `stopConnection()` when explicitly stopping the connection (matches Android's behavior)
 ///
 /// **HeartbeatTimer**:
-/// - Started: In `setupSuccessfulConnection()` when connection is confirmed (ConnectionOpenEvent/CONNECTED event)
+/// - Started: In `executeConnectionAttempt()` for each attempt, and again in `setupSuccessfulConnection()` when the
+///   connection is confirmed (ConnectionOpenEvent/CONNECTED event)
 /// - Reset: In `handleConnectionFailure()`, `cleanupForReconnect()`, and `handleCompleteFailure()`
 /// - Purpose: Monitors server heartbeats and triggers timeout if no heartbeat received within the timeout period
 actor SseConnectionManager: SseConnectionManagerProtocol {
@@ -234,6 +235,9 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             logger.logWithModuleTag("SSE Manager: Stale connection attempt (generation \(generation) vs \(activeConnectionGeneration)), aborting", level: .debug)
             return
         }
+
+        // A server that never answers times out like a missed heartbeat.
+        await heartbeatTimer.startTimer(timeoutSeconds: HeartbeatTimer.initialTimeoutSeconds, generation: generation)
 
         // Fetch current state from manager
         let state = await inAppMessageManager.state
