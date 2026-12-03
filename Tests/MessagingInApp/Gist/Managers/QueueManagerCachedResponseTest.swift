@@ -204,6 +204,9 @@ class QueueManagerCachedResponseTest: UnitTest {
 
     // SSE `messages` never carries broadcasts, so the replay must keep the cached ones.
     func test_fetchUserQueue_givenSseInAppMessagesThenNotModified_expectCachedBroadcastsKept() async {
+        var storedBroadcasts: [Message] = []
+        anonymousMessageManagerMock.updateMessagesLocalStoreClosure = { storedBroadcasts = $0.filter(\.isAnonymousMessage) }
+        anonymousMessageManagerMock.getEligibleMessagesClosure = { storedBroadcasts }
         let cachedBody = #"{"inAppMessages":[\#(broadcastJson),{"queueId":"q-old","priority":1,"messageId":"m-old"}],"inboxMessages":[]}"#
         stubResponse(statusCode: 200, body: Data(cachedBody.utf8))
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
@@ -211,9 +214,10 @@ class QueueManagerCachedResponseTest: UnitTest {
         cacheSse(.inApp, sseInAppJson, user: InAppMessageState(userId: "user-a"))
 
         stubResponse(statusCode: 304, body: Data())
-        _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+        let result = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
 
-        XCTAssertEqual(anonymousMessageManagerMock.updateMessagesLocalStoreReceivedArguments?.compactMap(\.queueId), ["q-broadcast"])
+        guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse", "q-broadcast"])
         let replayed = (try? JSONSerialization.jsonObject(with: keyValueStore.data(.inAppUserQueueFetchCachedResponse) ?? Data())) as? [String: Any]
         let replayedIds = (replayed?["inAppMessages"] as? [[String: Any]])?.compactMap { $0["queueId"] as? String }
         XCTAssertEqual(replayedIds, ["q-sse", "q-broadcast"])
