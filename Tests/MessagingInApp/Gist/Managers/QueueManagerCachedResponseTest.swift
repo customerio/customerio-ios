@@ -290,6 +290,24 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(anonymousMessageManagerMock.updateMessagesLocalStoreCallsCount, 1)
     }
 
+    // The broadcast store is device-wide, so a replay without broadcasts must not show user-a's.
+    func test_fetchUserQueue_givenAnotherUsersBroadcastStoredThenSseBodyNotModified_expectBroadcastNotReplayed() async {
+        var storedBroadcasts: [Message] = []
+        anonymousMessageManagerMock.updateMessagesLocalStoreClosure = { storedBroadcasts = $0.filter(\.isAnonymousMessage) }
+        anonymousMessageManagerMock.getEligibleMessagesClosure = { storedBroadcasts }
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(broadcastJson)],"inboxMessages":[]}"#.utf8))
+        let userAResult = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
+        XCTAssertEqual(try? userAResult.get()?.compactMap(\.queueId), ["q-broadcast"])
+
+        let userB = InAppMessageState(userId: "user-b")
+        cacheSse(.inApp, sseInAppJson, user: userB)
+        stubResponse(statusCode: 304, body: Data())
+        let result = await fetchUserQueue(state: userB)
+
+        guard case .success(let messages) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(messages?.compactMap(\.queueId), ["q-sse"])
+    }
+
     // A 304 after a restart must not bring back a message the user already viewed or deleted.
     func test_fetchUserQueue_givenInboxMessageDeletedThenNotModified_expectDeletedMessageNotReplayed() async {
         let user = InAppMessageState(userId: "user-a")

@@ -151,13 +151,15 @@ class QueueManager {
             }
         }
 
-        // Update local store with anonymous messages from server, unless a replay has none
-        if !fromCache || !anonymousMessages.isEmpty {
+        // A replay without broadcasts keeps the store (it may hold another user's) and shows none
+        let replayWithoutBroadcasts = fromCache && anonymousMessages.isEmpty
+        // Update local store with anonymous messages from server
+        if !replayWithoutBroadcasts {
             anonymousMessageManager.updateMessagesLocalStore(messages: anonymousMessages)
         }
 
         // Get eligible anonymous messages from local storage
-        let eligibleAnonymousMessages = anonymousMessageManager.getEligibleMessages()
+        let eligibleAnonymousMessages = replayWithoutBroadcasts ? [] : anonymousMessageManager.getEligibleMessages()
 
         // Combine regular messages with eligible anonymous messages
         let combinedMessages = regularMessages + eligibleAnonymousMessages
