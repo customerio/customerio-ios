@@ -571,6 +571,33 @@ class SseConnectionManagerTest: XCTestCase {
         XCTAssertEqual(cachedQueueIds(.inApp), [])
     }
 
+    // An event from the previous user's stream, handled after another user identified, belongs to the previous user.
+    func test_serverEvent_givenUserChangedWhileStreamOpen_expectNewUsersCachedBodyUnchanged() async {
+        let (stream, continuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        let connected = signal("the SSE service to connect")
+        stubConnect(returning: stream) { connected.fulfill() }
+        stubDispatch()
+        let streamEnded = signal("the event stream to finish")
+        heartbeatTimerMock.resetClosure = { _ in streamEnded.fulfill() }
+
+        await sut.startConnection()
+        await fulfillment(of: [connected], timeout: signalTimeout)
+
+        let newUser = InAppMessageState(siteId: "test-site-id", dataCenter: "us", environment: .production, userId: "user-b")
+        inAppMessageManagerMock.underlyingState = newUser
+        let newUsersBody = Data(#"{"inAppMessages":[],"inboxMessages":[{"queueId":"q-b","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}]}"#.utf8)
+        queueStore.setData(newUsersBody, forKey: .inAppUserQueueFetchCachedResponse)
+        queueStore.setString(QueueFetchKey(state: newUser)?.cacheOwner, forKey: .inAppUserQueueFetchCachedResponseOwner)
+
+        let inboxJson = #"[{"queueId":"q-a","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}]"#
+        continuation.yield(.serverEvent(ServerEvent(id: nil, type: "inbox_messages", data: inboxJson)))
+        continuation.finish()
+        await fulfillment(of: [streamEnded], timeout: signalTimeout)
+
+        XCTAssertEqual(cachedQueueIds(.inbox), ["q-b"])
+        XCTAssertEqual(queueStore.string(.inAppUserQueueFetchCachedResponseOwner), "identified:user-b")
+    }
+
     /// Queue ids in `list` of the cached queue body, the one the next 304 replays.
     private func cachedQueueIds(_ list: QueueMessageList) -> [String]? {
         guard let data = queueStore.data(.inAppUserQueueFetchCachedResponse),

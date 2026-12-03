@@ -244,6 +244,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         // Fetch current state from manager
         let state = await inAppMessageManager.state
+        let streamKey = QueueFetchKey(state: state)
 
         let eventStream = await sseService.connect(state: state, connectionId: generation)
 
@@ -263,7 +264,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
                 return
             }
 
-            await handleEvent(event, generation: generation)
+            await handleEvent(event, generation: generation, streamKey: streamKey)
         }
 
         // Stream ended - pass attempt and generation to verify it's still current
@@ -272,13 +273,13 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
     // MARK: - Event Handlers
 
-    private func handleEvent(_ event: SseEvent, generation: UInt64) async {
+    private func handleEvent(_ event: SseEvent, generation: UInt64, streamKey: QueueFetchKey?) async {
         switch event {
         case .connectionOpen:
             await handleConnectionOpen(generation: generation)
 
         case .serverEvent(let serverEvent):
-            await handleServerEvent(serverEvent, generation: generation)
+            await handleServerEvent(serverEvent, generation: generation, streamKey: streamKey)
 
         case .connectionFailed(let error):
             await handleConnectionFailed(error, generation: generation)
@@ -361,7 +362,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
     // MARK: - Server Event Handlers
 
-    private func handleServerEvent(_ event: ServerEvent, generation: UInt64) async {
+    private func handleServerEvent(_ event: ServerEvent, generation: UInt64, streamKey: QueueFetchKey?) async {
         guard generation == activeConnectionGeneration else { return }
 
         logger.logWithModuleTag("SSE Manager: ← Server event '\(event.eventType)'", level: .info)
@@ -381,10 +382,10 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             await handleHeartbeatEvent(event, generation: generation)
 
         case .messages:
-            await handleMessagesEvent(event)
+            await handleMessagesEvent(event, streamKey: streamKey)
 
         case .inboxMessages:
-            await handleInboxMessagesEvent(event)
+            await handleInboxMessagesEvent(event, streamKey: streamKey)
 
         case .ttlExceeded:
             logger.logWithModuleTag("SSE Manager: TTL exceeded - reconnecting", level: .info)
@@ -417,7 +418,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         await heartbeatTimer.startTimer(timeoutSeconds: timeoutWithBuffer, generation: generation)
     }
 
-    private func handleMessagesEvent(_ event: ServerEvent) async {
+    private func handleMessagesEvent(_ event: ServerEvent, streamKey: QueueFetchKey?) async {
         logger.logWithModuleTag("SSE Manager: Message event received", level: .info)
 
         guard let messages = event.messages, !messages.isEmpty else {
@@ -429,10 +430,10 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         // Dispatch to message queue processor (same as polling does)
         inAppMessageManager.dispatch(action: .processMessageQueue(messages: messages))
-        await queueManager.cacheSseMessages(.inApp, messagesJson: event.data, state: inAppMessageManager.state)
+        await queueManager.cacheSseMessages(.inApp, messagesJson: event.data, streamKey: streamKey, currentState: inAppMessageManager.state)
     }
 
-    private func handleInboxMessagesEvent(_ event: ServerEvent) async {
+    private func handleInboxMessagesEvent(_ event: ServerEvent, streamKey: QueueFetchKey?) async {
         logger.logWithModuleTag("SSE Manager: Inbox messages event received", level: .info)
 
         guard let inboxMessages = event.inboxMessages else {
@@ -444,7 +445,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         // Dispatch to inbox message processor (same as polling does)
         inAppMessageManager.dispatch(action: .processInboxMessages(messages: inboxMessages))
-        await queueManager.cacheSseMessages(.inbox, messagesJson: event.data, state: inAppMessageManager.state)
+        await queueManager.cacheSseMessages(.inbox, messagesJson: event.data, streamKey: streamKey, currentState: inAppMessageManager.state)
     }
 
     // MARK: - Heartbeat Timeout Handler

@@ -353,8 +353,8 @@ class QueueManager {
 
 extension QueueManager {
     /// Writes an SSE list over the cached one so a 304 replays it; the in-app list keeps cached broadcasts.
-    func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, state: InAppMessageState) {
-        guard let owner = QueueFetchKey(state: state)?.cacheOwner else { return }
+    func cacheSseMessages(_ list: QueueMessageList, messagesJson: String, streamKey: QueueFetchKey?, currentState: InAppMessageState) {
+        guard let owner = streamKey?.cacheOwner, QueueFetchKey(state: currentState) == streamKey else { return }
         guard let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJson.utf8))) as? [Any] else {
             logger.logWithModuleTag("Gist: Could not save SSE \(list.rawValue) to the cached queue", level: .debug)
             return

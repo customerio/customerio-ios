@@ -165,7 +165,7 @@ class QueueManagerCachedResponseTest: UnitTest {
         stubResponse(statusCode: 200, body: emptyBody)
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
 
-        queueManager.cacheSseMessages(.inbox, messagesJson: sseInboxJson, state: InAppMessageState(userId: "user-a"))
+        cacheSse(.inbox, sseInboxJson, user: InAppMessageState(userId: "user-a"))
 
         stubResponse(statusCode: 304, body: Data())
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
@@ -177,7 +177,7 @@ class QueueManagerCachedResponseTest: UnitTest {
         stubResponse(statusCode: 200, body: emptyBody)
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
 
-        queueManager.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: InAppMessageState(userId: "user-a"))
+        cacheSse(.inApp, sseInAppJson, user: InAppMessageState(userId: "user-a"))
 
         stubResponse(statusCode: 304, body: Data())
         let result = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
@@ -193,7 +193,7 @@ class QueueManagerCachedResponseTest: UnitTest {
         stubResponse(statusCode: 200, body: Data(cachedBody.utf8))
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
 
-        queueManager.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: InAppMessageState(userId: "user-a"))
+        cacheSse(.inApp, sseInAppJson, user: InAppMessageState(userId: "user-a"))
 
         stubResponse(statusCode: 304, body: Data())
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
@@ -211,9 +211,9 @@ class QueueManagerCachedResponseTest: UnitTest {
         _ = await fetchUserQueue(state: user)
 
         let olderBody = Data(#"{"inAppMessages":[\#(broadcastJson)],"inboxMessages":[]}"#.utf8)
-        stubResponse(statusCode: 200, body: olderBody, beforeReleasing: { [queueManager, sseInboxJson, sseInAppJson] in
-            queueManager?.cacheSseMessages(.inbox, messagesJson: sseInboxJson, state: user)
-            queueManager?.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: user)
+        stubResponse(statusCode: 200, body: olderBody, beforeReleasing: { [weak self, sseInboxJson, sseInAppJson] in
+            self?.cacheSse(.inbox, sseInboxJson, user: user)
+            self?.cacheSse(.inApp, sseInAppJson, user: user)
         })
         _ = await fetchUserQueue(state: user)
 
@@ -227,8 +227,8 @@ class QueueManagerCachedResponseTest: UnitTest {
     // The server answers 304 from what it last sent the user, not from what this device cached.
     func test_fetchUserQueue_givenSseBeforeAnyCachedResponseThenNotModified_expectSseMessagesReplayed() async {
         let user = InAppMessageState(userId: "user-a")
-        queueManager.cacheSseMessages(.inbox, messagesJson: sseInboxJson, state: user)
-        queueManager.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: user)
+        cacheSse(.inbox, sseInboxJson, user: user)
+        cacheSse(.inApp, sseInAppJson, user: user)
 
         stubResponse(statusCode: 304, body: Data())
         let result = await fetchUserQueue(state: user)
@@ -242,7 +242,7 @@ class QueueManagerCachedResponseTest: UnitTest {
         stubResponse(statusCode: 200, body: body)
         _ = await fetchUserQueue(state: InAppMessageState(userId: "user-a"))
 
-        queueManager.cacheSseMessages(.inApp, messagesJson: sseInAppJson, state: InAppMessageState(userId: "user-b"))
+        cacheSse(.inApp, sseInAppJson, user: InAppMessageState(userId: "user-b"))
 
         stubResponse(statusCode: 304, body: Data())
         let result = await fetchUserQueue(state: InAppMessageState(userId: "user-b"))
@@ -330,6 +330,11 @@ class QueueManagerCachedResponseTest: UnitTest {
 
     private func inAppJson(_ queueId: String, persistent: Bool = false) -> String {
         #"{"queueId":"\#(queueId)","priority":1,"messageId":"m-\#(queueId)","properties":{"gist":{"persistent":\#(persistent)}}}"#
+    }
+
+    /// Caches `list` as an SSE stream opened for `user` delivers it, while `user` is current.
+    private func cacheSse(_ list: QueueMessageList, _ json: String, user: InAppMessageState) {
+        queueManager.cacheSseMessages(list, messagesJson: json, streamKey: QueueFetchKey(state: user), currentState: user)
     }
 
     private func message(_ json: String) -> Message {
