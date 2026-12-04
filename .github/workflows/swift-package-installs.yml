@@ -58,6 +58,7 @@ jobs:
           DEPLOY_RUN_ID: ${{ github.event.workflow_run.id }}
           DEPLOY_EVENT: ${{ github.event.workflow_run.event }}
           DEPLOY_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEPLOY_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           version="$REQUESTED_VERSION"
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
@@ -70,8 +71,10 @@ jobs:
             fi
             # A version is out once this job passes, even if the sample app build after it failed.
             confirm_job="Confirm the GitHub Release is published"
-            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN_ID/jobs?per_page=100")
-            confirm=$(jq -r --arg name "$confirm_job" '.jobs[] | select(.name == $name) | .conclusion' <<<"$jobs")
+            confirm_filter=".jobs[] | select(.name == \"$confirm_job\") | .conclusion"
+            attempts="repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN_ID/attempts"
+            jobs=$(gh api "$attempts/$DEPLOY_RUN_ATTEMPT/jobs?per_page=100")
+            confirm=$(jq -r "$confirm_filter" <<<"$jobs")
             if [[ -z "$confirm" && $(jq '.jobs | length' <<<"$jobs") -gt 0 ]]; then
               echo "::error::$deploy_run has no job named '$confirm_job', so this can't tell whether it released a version. If deploy-sdk.yml renamed that job, rename it here too."
               exit 1
@@ -80,15 +83,22 @@ jobs:
               echo "$deploy_run released no version ('$confirm_job': ${confirm:-not run}). Nothing to check."
               exit 0
             fi
+            # Re-running a later job, such as the sample app build, copies the passed job into the new attempt.
+            # That release was checked when the earlier attempt finished.
+            if (( DEPLOY_RUN_ATTEMPT > 1 )) &&
+              [[ $(gh api "$attempts/$((DEPLOY_RUN_ATTEMPT - 1))/jobs?per_page=100" --jq "$confirm_filter") == "success" ]]; then
+              echo "$deploy_run confirmed its release in attempt $((DEPLOY_RUN_ATTEMPT - 1)), which started the check for it. Nothing to check."
+              exit 0
+            fi
             # semantic-release tags the release commit it adds on top of the commit the Deploy SDK run started from.
-            for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '.[].tag_name'); do
+            for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'); do
               if gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.parents[].sha' | grep -qxF "$DEPLOY_HEAD_SHA"; then
                 version="$tag"
                 break
               fi
             done
             if [[ -z "$version" ]]; then
-              echo "::error::$deploy_run published a release, but none of the 20 newest GitHub Releases is tagged on a commit whose parent is $DEPLOY_HEAD_SHA, so this can't tell which version to build."
+              echo "::error::$deploy_run published a release, but none of the 100 newest GitHub Releases is tagged on a commit whose parent is $DEPLOY_HEAD_SHA, so this can't tell which version to build."
               exit 1
             fi
           elif [[ -z "$version" ]]; then
