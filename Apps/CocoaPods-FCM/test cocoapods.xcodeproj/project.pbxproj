@@ -7,13 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		41B0BE7007894429994B78A0 /* Pods_LiveActivityWidget.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 683973B2804D053B6F2A46A0 /* Pods_LiveActivityWidget.framework */; };
+		3DD08DA99706E4754313A5F3 /* SampleAppsCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 2D199025C3F05C7D8E6980BB /* SampleAppsCommon */; };
+		44692CA4E5761C7C231B7F9C /* MessagingPushFCM in Frameworks */ = {isa = PBXBuildFile; productRef = 76CE8E35C695DD4FF05871BC /* MessagingPushFCM */; };
 		4EE580F894EDB861A2290AE3 /* AbrilFatface-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = BBA86DAE296801933AD533C6 /* AbrilFatface-Regular.ttf */; };
-		6E5FCDF6F87C41885D0664D9 /* Pods_Rich_Push_Notification_Service_Extension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1CB2D1A1084EF646C1783B01 /* Pods_Rich_Push_Notification_Service_Extension.framework */; };
+		66B2881566691BBD0B1C11A7 /* MessagingPushFCM in Frameworks */ = {isa = PBXBuildFile; productRef = F62A0617513567FB1AEF712F /* MessagingPushFCM */; };
+		67D0A3DE6CD4F2550565E3D5 /* LiveActivities_Templates in Frameworks */ = {isa = PBXBuildFile; productRef = 3F2B4D1E72F3E031DD7F8F59 /* LiveActivities_Templates */; };
 		783F365E0715DA468A240F08 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DF4D7C950FB6DDE24501646C /* Foundation.framework */; };
+		936C7D268C809BF07D8BC623 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = FB939E296097E81981FA9FCC /* FirebaseMessaging */; };
+		97752F1DA5727A6C34BD76D4 /* CioFirebaseWrapper in Frameworks */ = {isa = PBXBuildFile; productRef = 0A5656F0EE3823E93D63F253 /* CioFirebaseWrapper */; };
 		9A5F3EF6C18BB6051455CB08 /* DMSans-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0A1D13DA34D6A97267DAFE8B /* DMSans-SemiBold.ttf */; };
 		A1B3DAC47C4D2D32F920810B /* DMSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F7A83CEE96E851A199C0D557 /* DMSans-Regular.ttf */; };
-		AA388902D5AB80FE19615675 /* Pods_test_cocoapods.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B494FDD88150CEB34735859 /* Pods_test_cocoapods.framework */; };
+		B614E2DFA82A6B7ED4CCC54F /* LiveActivities_Attributes in Frameworks */ = {isa = PBXBuildFile; productRef = 92C5B89FEECDA7673B2D0118 /* LiveActivities_Attributes */; };
 		C081EEEC0A9D14252AF57D9C /* LiveActivityWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B5B9C53A7B4B5020BC9ECD /* LiveActivityWidgetBundle.swift */; };
 		DFBC92F38DBB8F248627B6F8 /* DMSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 51D33228A5430A20C4B02AD8 /* DMSans-Bold.ttf */; };
 		F7029EBE29F2B00500411BCC /* ColorButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7029EBD29F2B00500411BCC /* ColorButton.swift */; };
@@ -37,13 +41,10 @@
 		F759C74D2A3CB9D3000DD9E8 /* LabeledTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = F759C74C2A3CB9D3000DD9E8 /* LabeledTextField.swift */; };
 		F7714AAB2A5C8C1F00C5C952 /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7714AAA2A5C8C1F00C5C952 /* Toast.swift */; };
 		F7714AAD2A5C8F6400C5C952 /* SwiftUITimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7714AAC2A5C8F6400C5C952 /* SwiftUITimer.swift */; };
-		F78793A6291D5D7B00115DB8 /* CioMessagingPushFCM.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F78793A5291D5D7B00115DB8 /* CioMessagingPushFCM.framework */; };
 		F78B1ED62C2B399400D0C80A /* AnotherPushEventHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78B1ED52C2B399400D0C80A /* AnotherPushEventHandler.swift */; };
 		F78E3D772A05588E00641391 /* ColorExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78E3D762A05588E00641391 /* ColorExtensions.swift */; };
 		F78E3D792A058B5000641391 /* SettingsButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78E3D782A058B5000641391 /* SettingsButton.swift */; };
-		F7BAFCBA2919586400DFAC6E /* CioMessagingPushFCM.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F7BAFCB92919586400DFAC6E /* CioMessagingPushFCM.framework */; };
 		F7BAFCC129195AB700DFAC6E /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7BAFCC029195AB700DFAC6E /* AppDelegate.swift */; };
-		F7BAFCC329195CB900DFAC6E /* CioMessagingPushFCM.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F7BAFCC229195CB900DFAC6E /* CioMessagingPushFCM.framework */; };
 		F7BAFCC629195D2600DFAC6E /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = F7BAFCC529195D2600DFAC6E /* GoogleService-Info.plist */; };
 		F7C1C58E29F2D39300067998 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7C1C58D29F2D39300067998 /* SettingsView.swift */; };
 		F7F4B9BF2A0AACC300557900 /* BuildEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7F4B9BE2A0AACC300557900 /* BuildEnvironment.swift */; };
@@ -86,27 +87,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		0637AF7B2C92E6ED8D14848E /* Pods-Rich Push Notification Service Extension.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Rich Push Notification Service Extension.debug.xcconfig"; path = "Target Support Files/Pods-Rich Push Notification Service Extension/Pods-Rich Push Notification Service Extension.debug.xcconfig"; sourceTree = "<group>"; };
-		074119995A33756E763365B8 /* Pods-test cocoapods.debug-fid.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-test cocoapods.debug-fid.xcconfig"; path = "Target Support Files/Pods-test cocoapods/Pods-test cocoapods.debug-fid.xcconfig"; sourceTree = "<group>"; };
-		08DEEF8AC2A9D9C34B29C435 /* Pods-LiveActivityWidget.debug-fid.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-LiveActivityWidget.debug-fid.xcconfig"; path = "Target Support Files/Pods-LiveActivityWidget/Pods-LiveActivityWidget.debug-fid.xcconfig"; sourceTree = "<group>"; };
 		0A1D13DA34D6A97267DAFE8B /* DMSans-SemiBold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "DMSans-SemiBold.ttf"; path = "src/Fonts/DMSans-SemiBold.ttf"; sourceTree = "<group>"; };
-		0B494FDD88150CEB34735859 /* Pods_test_cocoapods.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_test_cocoapods.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		159CD64019F5BB797C3C3081 /* Pods-LiveActivityWidget.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-LiveActivityWidget.release.xcconfig"; path = "Target Support Files/Pods-LiveActivityWidget/Pods-LiveActivityWidget.release.xcconfig"; sourceTree = "<group>"; };
-		1CB2D1A1084EF646C1783B01 /* Pods_Rich_Push_Notification_Service_Extension.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Rich_Push_Notification_Service_Extension.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		1DADD3435250888162A47BEF /* Pods-LiveActivityWidget.release-fid.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-LiveActivityWidget.release-fid.xcconfig"; path = "Target Support Files/Pods-LiveActivityWidget/Pods-LiveActivityWidget.release-fid.xcconfig"; sourceTree = "<group>"; };
 		38CC6EE54BD2CACF24A05640 /* DMSans-Medium.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "DMSans-Medium.ttf"; path = "src/Fonts/DMSans-Medium.ttf"; sourceTree = "<group>"; };
-		3E55F28DF1346F20A524E5D0 /* Pods-Rich Push Notification Service Extension.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Rich Push Notification Service Extension.release.xcconfig"; path = "Target Support Files/Pods-Rich Push Notification Service Extension/Pods-Rich Push Notification Service Extension.release.xcconfig"; sourceTree = "<group>"; };
 		51D33228A5430A20C4B02AD8 /* DMSans-Bold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "DMSans-Bold.ttf"; path = "src/Fonts/DMSans-Bold.ttf"; sourceTree = "<group>"; };
-		6144268D4B0BC4F73B220A4A /* Pods-Rich Push Notification Service Extension.release-fid.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Rich Push Notification Service Extension.release-fid.xcconfig"; path = "Target Support Files/Pods-Rich Push Notification Service Extension/Pods-Rich Push Notification Service Extension.release-fid.xcconfig"; sourceTree = "<group>"; };
 		647B5E37060E6BD32B049005 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		683973B2804D053B6F2A46A0 /* Pods_LiveActivityWidget.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_LiveActivityWidget.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		69959E1277AA62332DDE4A12 /* Pods-test cocoapods.release-fid.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-test cocoapods.release-fid.xcconfig"; path = "Target Support Files/Pods-test cocoapods/Pods-test cocoapods.release-fid.xcconfig"; sourceTree = "<group>"; };
 		A0B5B9C53A7B4B5020BC9ECD /* LiveActivityWidgetBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveActivityWidgetBundle.swift; sourceTree = "<group>"; };
 		A92E8F4EDC2A0C651B1447E5 /* LiveActivityWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiveActivityWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		AA69CC5FB416661AB57028E7 /* Pods-test cocoapods.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-test cocoapods.release.xcconfig"; path = "Target Support Files/Pods-test cocoapods/Pods-test cocoapods.release.xcconfig"; sourceTree = "<group>"; };
-		AA990F45FDF67883F5BB0254 /* Pods-test cocoapods.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-test cocoapods.debug.xcconfig"; path = "Target Support Files/Pods-test cocoapods/Pods-test cocoapods.debug.xcconfig"; sourceTree = "<group>"; };
 		BBA86DAE296801933AD533C6 /* AbrilFatface-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "AbrilFatface-Regular.ttf"; path = "src/Fonts/AbrilFatface-Regular.ttf"; sourceTree = "<group>"; };
-		C2FB768A1E9FACAE4697F6AC /* Pods-Rich Push Notification Service Extension.debug-fid.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Rich Push Notification Service Extension.debug-fid.xcconfig"; path = "Target Support Files/Pods-Rich Push Notification Service Extension/Pods-Rich Push Notification Service Extension.debug-fid.xcconfig"; sourceTree = "<group>"; };
 		DF4D7C950FB6DDE24501646C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		F7029EBD29F2B00500411BCC /* ColorButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorButton.swift; sourceTree = "<group>"; };
 		F7029EC229F2B12900411BCC /* ViewExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewExtensions.swift; sourceTree = "<group>"; };
@@ -132,21 +119,16 @@
 		F759C74C2A3CB9D3000DD9E8 /* LabeledTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabeledTextField.swift; sourceTree = "<group>"; };
 		F7714AAA2A5C8C1F00C5C952 /* Toast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Toast.swift; sourceTree = "<group>"; };
 		F7714AAC2A5C8F6400C5C952 /* SwiftUITimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftUITimer.swift; sourceTree = "<group>"; };
-		F78793A5291D5D7B00115DB8 /* CioMessagingPushFCM.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = CioMessagingPushFCM.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		F78793A9291D5D8100115DB8 /* CioTracking.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = CioTracking.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		F78B1ED52C2B399400D0C80A /* AnotherPushEventHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnotherPushEventHandler.swift; sourceTree = "<group>"; };
 		F78E3D762A05588E00641391 /* ColorExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorExtensions.swift; sourceTree = "<group>"; };
 		F78E3D782A058B5000641391 /* SettingsButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsButton.swift; sourceTree = "<group>"; };
 		F7A83CEE96E851A199C0D557 /* DMSans-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "DMSans-Regular.ttf"; path = "src/Fonts/DMSans-Regular.ttf"; sourceTree = "<group>"; };
-		F7BAFCB92919586400DFAC6E /* CioMessagingPushFCM.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = CioMessagingPushFCM.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		F7BAFCC029195AB700DFAC6E /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		F7BAFCC229195CB900DFAC6E /* CioMessagingPushFCM.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = CioMessagingPushFCM.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		F7BAFCC529195D2600DFAC6E /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		F7C1C58D29F2D39300067998 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		F7F4B9BE2A0AACC300557900 /* BuildEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildEnvironment.swift; sourceTree = "<group>"; };
 		F7FA3D882A44DA00008AC1A7 /* OneLineText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneLineText.swift; sourceTree = "<group>"; };
 		F7FA3D8A2A44DF42008AC1A7 /* BackButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackButton.swift; sourceTree = "<group>"; };
-		FFFE3557225F554CB17D591C /* Pods-LiveActivityWidget.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-LiveActivityWidget.debug.xcconfig"; path = "Target Support Files/Pods-LiveActivityWidget/Pods-LiveActivityWidget.debug.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -155,7 +137,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				783F365E0715DA468A240F08 /* Foundation.framework in Frameworks */,
-				41B0BE7007894429994B78A0 /* Pods_LiveActivityWidget.framework in Frameworks */,
+				B614E2DFA82A6B7ED4CCC54F /* LiveActivities_Attributes in Frameworks */,
+				67D0A3DE6CD4F2550565E3D5 /* LiveActivities_Templates in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -163,9 +146,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F7BAFCC329195CB900DFAC6E /* CioMessagingPushFCM.framework in Frameworks */,
-				F7BAFCBA2919586400DFAC6E /* CioMessagingPushFCM.framework in Frameworks */,
-				AA388902D5AB80FE19615675 /* Pods_test_cocoapods.framework in Frameworks */,
+				3DD08DA99706E4754313A5F3 /* SampleAppsCommon in Frameworks */,
+				44692CA4E5761C7C231B7F9C /* MessagingPushFCM in Frameworks */,
+				97752F1DA5727A6C34BD76D4 /* CioFirebaseWrapper in Frameworks */,
+				936C7D268C809BF07D8BC623 /* FirebaseMessaging in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -173,8 +157,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F78793A6291D5D7B00115DB8 /* CioMessagingPushFCM.framework in Frameworks */,
-				6E5FCDF6F87C41885D0664D9 /* Pods_Rich_Push_Notification_Service_Extension.framework in Frameworks */,
+				66B2881566691BBD0B1C11A7 /* MessagingPushFCM in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -193,35 +176,9 @@
 		715CE3C48BF069905F784336 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				F78793A9291D5D8100115DB8 /* CioTracking.framework */,
-				F78793A5291D5D7B00115DB8 /* CioMessagingPushFCM.framework */,
-				F7BAFCC229195CB900DFAC6E /* CioMessagingPushFCM.framework */,
-				F7BAFCB92919586400DFAC6E /* CioMessagingPushFCM.framework */,
-				0B494FDD88150CEB34735859 /* Pods_test_cocoapods.framework */,
-				1CB2D1A1084EF646C1783B01 /* Pods_Rich_Push_Notification_Service_Extension.framework */,
 				F09EEE7E5B8C3D7DBB3C9BDE /* iOS */,
-				683973B2804D053B6F2A46A0 /* Pods_LiveActivityWidget.framework */,
 			);
 			name = Frameworks;
-			sourceTree = "<group>";
-		};
-		8911619CFBBAB3980FD5A1B5 /* Pods */ = {
-			isa = PBXGroup;
-			children = (
-				AA990F45FDF67883F5BB0254 /* Pods-test cocoapods.debug.xcconfig */,
-				AA69CC5FB416661AB57028E7 /* Pods-test cocoapods.release.xcconfig */,
-				0637AF7B2C92E6ED8D14848E /* Pods-Rich Push Notification Service Extension.debug.xcconfig */,
-				3E55F28DF1346F20A524E5D0 /* Pods-Rich Push Notification Service Extension.release.xcconfig */,
-				159CD64019F5BB797C3C3081 /* Pods-LiveActivityWidget.release.xcconfig */,
-				FFFE3557225F554CB17D591C /* Pods-LiveActivityWidget.debug.xcconfig */,
-				08DEEF8AC2A9D9C34B29C435 /* Pods-LiveActivityWidget.debug-fid.xcconfig */,
-				1DADD3435250888162A47BEF /* Pods-LiveActivityWidget.release-fid.xcconfig */,
-				C2FB768A1E9FACAE4697F6AC /* Pods-Rich Push Notification Service Extension.debug-fid.xcconfig */,
-				6144268D4B0BC4F73B220A4A /* Pods-Rich Push Notification Service Extension.release-fid.xcconfig */,
-				074119995A33756E763365B8 /* Pods-test cocoapods.debug-fid.xcconfig */,
-				69959E1277AA62332DDE4A12 /* Pods-test cocoapods.release-fid.xcconfig */,
-			);
-			path = Pods;
 			sourceTree = "<group>";
 		};
 		F09EEE7E5B8C3D7DBB3C9BDE /* iOS */ = {
@@ -304,7 +261,6 @@
 				F73134622919570600CD43D9 /* src */,
 				F7382932291D5C27008ED8CB /* Rich Push Notification Service Extension */,
 				F73134612919570600CD43D9 /* Products */,
-				8911619CFBBAB3980FD5A1B5 /* Pods */,
 				715CE3C48BF069905F784336 /* Frameworks */,
 				0A1D13DA34D6A97267DAFE8B /* DMSans-SemiBold.ttf */,
 				38CC6EE54BD2CACF24A05640 /* DMSans-Medium.ttf */,
@@ -367,7 +323,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 6BE7FF21D467A2779BA885E1 /* Build configuration list for PBXNativeTarget "LiveActivityWidget" */;
 			buildPhases = (
-				379D696CFFB118276B570530 /* [CP] Check Pods Manifest.lock */,
 				D2C38F44F12F809DA8AF5D66 /* Sources */,
 				DF088A94B6247C6EC43DDFF1 /* Frameworks */,
 				E8BEA4FB79C5833432479A86 /* Resources */,
@@ -377,6 +332,10 @@
 			dependencies = (
 			);
 			name = LiveActivityWidget;
+			packageProductDependencies = (
+				92C5B89FEECDA7673B2D0118 /* LiveActivities_Attributes */,
+				3F2B4D1E72F3E031DD7F8F59 /* LiveActivities_Templates */,
+			);
 			productName = LiveActivityWidget;
 			productReference = A92E8F4EDC2A0C651B1447E5 /* LiveActivityWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -385,11 +344,9 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = F731346F2919570700CD43D9 /* Build configuration list for PBXNativeTarget "test cocoapods" */;
 			buildPhases = (
-				89E3C465041A9417E1C267D4 /* [CP] Check Pods Manifest.lock */,
 				F731345C2919570600CD43D9 /* Sources */,
 				F731345D2919570600CD43D9 /* Frameworks */,
 				F731345E2919570600CD43D9 /* Resources */,
-				BC57D12133E3623BD13C4E61 /* [CP] Embed Pods Frameworks */,
 				F7382939291D5C27008ED8CB /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -399,6 +356,12 @@
 				A661C3AF206CF3EF86BD7B00 /* PBXTargetDependency */,
 			);
 			name = "test cocoapods";
+			packageProductDependencies = (
+				2D199025C3F05C7D8E6980BB /* SampleAppsCommon */,
+				76CE8E35C695DD4FF05871BC /* MessagingPushFCM */,
+				0A5656F0EE3823E93D63F253 /* CioFirebaseWrapper */,
+				FB939E296097E81981FA9FCC /* FirebaseMessaging */,
+			);
 			productName = "test cocoapods";
 			productReference = F73134602919570600CD43D9 /* test cocoapods.app */;
 			productType = "com.apple.product-type.application";
@@ -407,7 +370,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = F738293C291D5C27008ED8CB /* Build configuration list for PBXNativeTarget "Rich Push Notification Service Extension" */;
 			buildPhases = (
-				021B1EA345EFA11EBD6B3228 /* [CP] Check Pods Manifest.lock */,
 				F738292D291D5C27008ED8CB /* Sources */,
 				F738292E291D5C27008ED8CB /* Frameworks */,
 				F738292F291D5C27008ED8CB /* Resources */,
@@ -417,6 +379,9 @@
 			dependencies = (
 			);
 			name = "Rich Push Notification Service Extension";
+			packageProductDependencies = (
+				F62A0617513567FB1AEF712F /* MessagingPushFCM */,
+			);
 			productName = "Rich Push Notification Service Extension";
 			productReference = F7382931291D5C27008ED8CB /* Rich Push Notification Service Extension.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -448,6 +413,11 @@
 				Base,
 			);
 			mainGroup = F73134572919570600CD43D9;
+			packageReferences = (
+				CD66AC006D40490AACC3AFED /* XCLocalSwiftPackageReference "../Common" */,
+				77ED538A4934E729ED2FD7F7 /* XCLocalSwiftPackageReference "../../" */,
+				63F752A904DED1DCB4FCAC8C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
 			productRefGroup = F73134612919570600CD43D9 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -490,96 +460,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		021B1EA345EFA11EBD6B3228 /* [CP] Check Pods Manifest.lock */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
-				"${PODS_ROOT}/Manifest.lock",
-			);
-			name = "[CP] Check Pods Manifest.lock";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/Pods-Rich Push Notification Service Extension-checkManifestLockResult.txt",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
-			showEnvVarsInLog = 0;
-		};
-		379D696CFFB118276B570530 /* [CP] Check Pods Manifest.lock */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
-				"${PODS_ROOT}/Manifest.lock",
-			);
-			name = "[CP] Check Pods Manifest.lock";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/Pods-LiveActivityWidget-checkManifestLockResult.txt",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
-			showEnvVarsInLog = 0;
-		};
-		89E3C465041A9417E1C267D4 /* [CP] Check Pods Manifest.lock */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
-				"${PODS_ROOT}/Manifest.lock",
-			);
-			name = "[CP] Check Pods Manifest.lock";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/Pods-test cocoapods-checkManifestLockResult.txt",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
-			showEnvVarsInLog = 0;
-		};
-		BC57D12133E3623BD13C4E61 /* [CP] Embed Pods Frameworks */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-test cocoapods/Pods-test cocoapods-frameworks-${CONFIGURATION}-input-files.xcfilelist",
-			);
-			inputPaths = (
-			);
-			name = "[CP] Embed Pods Frameworks";
-			outputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-test cocoapods/Pods-test cocoapods-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-test cocoapods/Pods-test cocoapods-frameworks.sh\"\n";
-			showEnvVarsInLog = 0;
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		D2C38F44F12F809DA8AF5D66 /* Sources */ = {
@@ -703,7 +583,6 @@
 		};
 		1D2029717E58401B3BD1F7F3 /* Debug-FID */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = C2FB768A1E9FACAE4697F6AC /* Pods-Rich Push Notification Service Extension.debug-fid.xcconfig */;
 			buildSettings = {
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
 				CODE_SIGN_STYLE = Manual;
@@ -735,7 +614,6 @@
 		};
 		236FB8F1DE031898D5A406A8 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 159CD64019F5BB797C3C3081 /* Pods-LiveActivityWidget.release.xcconfig */;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
@@ -761,7 +639,6 @@
 		};
 		4CFAF06414A2B79036AC9EA3 /* Debug-FID */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 074119995A33756E763365B8 /* Pods-test cocoapods.debug-fid.xcconfig */;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -787,6 +664,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = "io.customer.ios-sample.cocoapods-fcm";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -804,7 +685,6 @@
 		};
 		51E850AE5699B739FC4DB544 /* Release-FID */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 69959E1277AA62332DDE4A12 /* Pods-test cocoapods.release-fid.xcconfig */;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -830,6 +710,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = "io.customer.ios-sample.cocoapods-fcm";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -847,7 +731,6 @@
 		};
 		64D7685C05B972DFEC37207B /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = FFFE3557225F554CB17D591C /* Pods-LiveActivityWidget.debug.xcconfig */;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
@@ -933,7 +816,6 @@
 		};
 		84560AE4FB2053E62D29B596 /* Release-FID */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 1DADD3435250888162A47BEF /* Pods-LiveActivityWidget.release-fid.xcconfig */;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
@@ -959,7 +841,6 @@
 		};
 		CA6E54D6616ADE60C055B4DD /* Debug-FID */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 08DEEF8AC2A9D9C34B29C435 /* Pods-LiveActivityWidget.debug-fid.xcconfig */;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
@@ -984,7 +865,6 @@
 		};
 		DBB505D8DDED1807E6EF4E0E /* Release-FID */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 6144268D4B0BC4F73B220A4A /* Pods-Rich Push Notification Service Extension.release-fid.xcconfig */;
 			buildSettings = {
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
 				CODE_SIGN_STYLE = Manual;
@@ -1132,7 +1012,6 @@
 		};
 		F73134702919570700CD43D9 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = AA990F45FDF67883F5BB0254 /* Pods-test cocoapods.debug.xcconfig */;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -1158,6 +1037,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = "io.customer.ios-sample.cocoapods-fcm";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1175,7 +1058,6 @@
 		};
 		F73134712919570700CD43D9 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = AA69CC5FB416661AB57028E7 /* Pods-test cocoapods.release.xcconfig */;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -1201,6 +1083,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = "io.customer.ios-sample.cocoapods-fcm";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1218,7 +1104,6 @@
 		};
 		F738293A291D5C27008ED8CB /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 0637AF7B2C92E6ED8D14848E /* Pods-Rich Push Notification Service Extension.debug.xcconfig */;
 			buildSettings = {
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
 				CODE_SIGN_STYLE = Manual;
@@ -1250,7 +1135,6 @@
 		};
 		F738293B291D5C27008ED8CB /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 3E55F28DF1346F20A524E5D0 /* Pods-Rich Push Notification Service Extension.release.xcconfig */;
 			buildSettings = {
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
 				CODE_SIGN_STYLE = Manual;
@@ -1329,6 +1213,66 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		77ED538A4934E729ED2FD7F7 /* XCLocalSwiftPackageReference "../../" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../../";
+		};
+		CD66AC006D40490AACC3AFED /* XCLocalSwiftPackageReference "../Common" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Common;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		63F752A904DED1DCB4FCAC8C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0A5656F0EE3823E93D63F253 /* CioFirebaseWrapper */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 77ED538A4934E729ED2FD7F7 /* XCLocalSwiftPackageReference "../../" */;
+			productName = CioFirebaseWrapper;
+		};
+		2D199025C3F05C7D8E6980BB /* SampleAppsCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD66AC006D40490AACC3AFED /* XCLocalSwiftPackageReference "../Common" */;
+			productName = SampleAppsCommon;
+		};
+		3F2B4D1E72F3E031DD7F8F59 /* LiveActivities_Templates */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 77ED538A4934E729ED2FD7F7 /* XCLocalSwiftPackageReference "../../" */;
+			productName = LiveActivities_Templates;
+		};
+		76CE8E35C695DD4FF05871BC /* MessagingPushFCM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 77ED538A4934E729ED2FD7F7 /* XCLocalSwiftPackageReference "../../" */;
+			productName = MessagingPushFCM;
+		};
+		92C5B89FEECDA7673B2D0118 /* LiveActivities_Attributes */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 77ED538A4934E729ED2FD7F7 /* XCLocalSwiftPackageReference "../../" */;
+			productName = LiveActivities_Attributes;
+		};
+		F62A0617513567FB1AEF712F /* MessagingPushFCM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 77ED538A4934E729ED2FD7F7 /* XCLocalSwiftPackageReference "../../" */;
+			productName = MessagingPushFCM;
+		};
+		FB939E296097E81981FA9FCC /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 63F752A904DED1DCB4FCAC8C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = F73134582919570600CD43D9 /* Project object */;
 }

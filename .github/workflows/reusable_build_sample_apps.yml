@@ -57,10 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         # A release-version build installs the SDK from the released tag through Swift Package Manager.
-        # Releases after 5.3.2 publish no CocoaPods pods, so CocoaPods-FCM only builds from this checkout.
-        sample-app: ${{ fromJSON(inputs.use_latest_sdk_version && '["APN-UIKit"]' || '["APN-UIKit", "CocoaPods-FCM"]') }}
-    # Per-app values. They live here rather than in a matrix `include`, because an `include` entry for
-    # CocoaPods-FCM would add it back as a new combination on release-version builds.
+        sample-app: ["APN-UIKit", "CocoaPods-FCM"]
     env:
       APN_OR_FCM: ${{ matrix.sample-app == 'CocoaPods-FCM' && 'FCM' || 'APN' }}
       CIO_WORKSPACE_NAME: "${{ matrix.sample-app == 'CocoaPods-FCM' && 'Mobile: xiOS CocoaPods FCM + Kotlin Android' || 'Mobile: Native iOS & Android' }}"
@@ -109,6 +106,8 @@ jobs:
       - name: Replace local references with published SDK version
         if: ${{ inputs.use_latest_sdk_version == true }}
         shell: bash
+        env:
+          SAMPLE_APP: ${{ matrix.sample-app }}
         run: |
           brew install sd # if not already installed earlier
           TAG="${{ env.LATEST_TAG }}"
@@ -122,16 +121,17 @@ jobs:
              ".package(name: \"customerio-ios\", url: \"https://github.com/customerio/customerio-ios.git\", .exact(\"${TAG}\"))" \
              "Apps/Common/Package.swift"
 
-          # 2) SwiftPM reference to the SDK repo root inside `Apps/APN-UIKit`
-          # The LiveActivityExtension target links `LiveActivities_Attributes` / `LiveActivities_Templates`
-          # straight from the SDK, so the project holds its own local reference to `../../` on top of the
-          # one in `Apps/Common/Package.swift` above. Leaving it local while Common points at the remote
-          # makes SwiftPM see two packages with the identity `customerio-ios` and refuse to resolve:
+          # 2) SwiftPM reference to the SDK repo root inside the sample app's Xcode project
+          # The Live Activity widget extension (and, in CocoaPods-FCM, the app and its Notification Service
+          # Extension) link SDK products straight from the SDK, so the project holds its own local reference
+          # to `../../` on top of the one in `Apps/Common/Package.swift` above. Leaving it local while Common
+          # points at the remote makes SwiftPM see two packages with the identity `customerio-ios` and refuse
+          # to resolve:
           #   Conflicting identity for customerio-ios: dependency 'github.com/customerio/customerio-ios'
           #   and dependency '/path/to/checkout' both point to the same package identity 'customerio-ios'.
           # So pin this reference to the same published version. The reference keeps its UUID, which is
           # what `packageReferences` and the target's product dependencies key off of.
-          PBXPROJ="Apps/APN-UIKit/APN UIKit.xcodeproj/project.pbxproj"
+          PBXPROJ=$(echo "Apps/$SAMPLE_APP/"*.xcodeproj/project.pbxproj)
           # Keep the human-readable comments (block header + `packageReferences` entry) in sync.
           sd 'XCLocalSwiftPackageReference "\.\./\.\./"' 'XCRemoteSwiftPackageReference "customerio-ios"' "$PBXPROJ"
           # Swap the reference body itself. Matching `isa` together with the `../../` path leaves the

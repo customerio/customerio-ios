@@ -9,7 +9,6 @@ on:
       - 'Sources/**'
       - 'Package.swift'
       - 'Package.resolved'
-      - '**/*.podspec'
       # The measured app and the tools that build it
       - 'Apps/APN-UIKit/**'
       - 'Apps/Common/**'
