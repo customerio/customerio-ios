@@ -1,0 +1,271 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C10000000000000000000101 /* DataPipelines in Frameworks */ = {isa = PBXBuildFile; productRef = C10000000000000000000301 /* DataPipelines */; };
+		C10000000000000000000102 /* MessagingPushFCM in Frameworks */ = {isa = PBXBuildFile; productRef = C10000000000000000000302 /* MessagingPushFCM */; };
+		C10000000000000000000103 /* CioFirebaseWrapper in Frameworks */ = {isa = PBXBuildFile; productRef = C10000000000000000000303 /* CioFirebaseWrapper */; };
+		C10000000000000000000104 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = C10000000000000000000304 /* FirebaseMessaging */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		C10000000000000000000201 /* FCMConsumer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FCMConsumer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		C10000000000000000000401 /* FCMConsumer */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FCMConsumer;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C10000000000000000000501 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000000000000000000101 /* DataPipelines in Frameworks */,
+				C10000000000000000000102 /* MessagingPushFCM in Frameworks */,
+				C10000000000000000000103 /* CioFirebaseWrapper in Frameworks */,
+				C10000000000000000000104 /* FirebaseMessaging in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C10000000000000000000601 = {
+			isa = PBXGroup;
+			children = (
+				C10000000000000000000401 /* FCMConsumer */,
+				C10000000000000000000602 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C10000000000000000000602 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C10000000000000000000201 /* FCMConsumer.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C10000000000000000000701 /* FCMConsumer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C10000000000000000000902 /* Build configuration list for PBXNativeTarget "FCMConsumer" */;
+			buildPhases = (
+				C10000000000000000000502 /* Sources */,
+				C10000000000000000000501 /* Frameworks */,
+				C10000000000000000000503 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C10000000000000000000401 /* FCMConsumer */,
+			);
+			name = FCMConsumer;
+			packageProductDependencies = (
+				C10000000000000000000301 /* DataPipelines */,
+				C10000000000000000000302 /* MessagingPushFCM */,
+				C10000000000000000000303 /* CioFirebaseWrapper */,
+				C10000000000000000000304 /* FirebaseMessaging */,
+			);
+			productName = FCMConsumer;
+			productReference = C10000000000000000000201 /* FCMConsumer.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C10000000000000000000801 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = C10000000000000000000901 /* Build configuration list for PBXProject "FCMConsumer" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C10000000000000000000601;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C10000000000000000000A01 /* XCRemoteSwiftPackageReference "customerio-ios" */,
+				C10000000000000000000A02 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C10000000000000000000602 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C10000000000000000000701 /* FCMConsumer */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C10000000000000000000503 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C10000000000000000000502 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		C10000000000000000000911 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C10000000000000000000912 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		C10000000000000000000921 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = "-ObjC";
+				PRODUCT_BUNDLE_IDENTIFIER = io.customer.spm.FCMConsumer;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C10000000000000000000922 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = "-ObjC";
+				PRODUCT_BUNDLE_IDENTIFIER = io.customer.spm.FCMConsumer;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C10000000000000000000901 /* Build configuration list for PBXProject "FCMConsumer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C10000000000000000000911 /* Debug */,
+				C10000000000000000000912 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C10000000000000000000902 /* Build configuration list for PBXNativeTarget "FCMConsumer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C10000000000000000000921 /* Debug */,
+				C10000000000000000000922 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C10000000000000000000A01 /* XCRemoteSwiftPackageReference "customerio-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/customerio/customerio-ios.git";
+			requirement = {
+				kind = exactVersion;
+				version = 5.4.5;
+			};
+		};
+		C10000000000000000000A02 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = versionRange;
+				maximumVersion = 14.0.0;
+				minimumVersion = 13.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C10000000000000000000301 /* DataPipelines */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C10000000000000000000A01 /* XCRemoteSwiftPackageReference "customerio-ios" */;
+			productName = DataPipelines;
+		};
+		C10000000000000000000302 /* MessagingPushFCM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C10000000000000000000A01 /* XCRemoteSwiftPackageReference "customerio-ios" */;
+			productName = MessagingPushFCM;
+		};
+		C10000000000000000000303 /* CioFirebaseWrapper */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C10000000000000000000A01 /* XCRemoteSwiftPackageReference "customerio-ios" */;
+			productName = CioFirebaseWrapper;
+		};
+		C10000000000000000000304 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C10000000000000000000A02 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C10000000000000000000801 /* Project object */;
+}
