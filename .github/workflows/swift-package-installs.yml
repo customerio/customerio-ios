@@ -1,7 +1,7 @@
 name: Swift package installs
 
-# Builds two apps the way customers install a published release with Swift Package Manager:
-# - an app that uses only DataPipelines, built with Xcode 16.0, the oldest Xcode the README supports;
+# Installs a published release with Swift Package Manager the way customers do, in two setups:
+# - a package that uses only DataPipelines, built with Xcode 16.0, the oldest Xcode the README supports;
 # - an FCM app with Firebase from Swift Package Manager (the oldest supported Firebase and the newest Firebase 13),
 #   launched in a simulator so a class or framework missing at runtime fails the job.
 # It runs once the GitHub Release is published, outside deploy-sdk.yml, so it can't delay a release or hold the
@@ -59,7 +59,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   xcode-floor:
-    name: DataPipelines app with Xcode 16.0
+    name: DataPipelines package with Xcode 16.0
     needs: sdk-version
     # GitHub's newest macOS image that still has Xcode 16.0.
     runs-on: macos-15
@@ -80,17 +80,16 @@ jobs:
           sed -i '' -E "s|(customerio-ios\.git\", exact: )\"[^\"]*\"|\1\"$SDK_VERSION\"|" "$manifest"
           grep -F "customerio-ios.git\", exact: \"$SDK_VERSION\")" "$manifest"
 
+      # Xcode 16.0's own Swift toolchain, through `swift build`: xcodebuild with Xcode 16.0 won't build for iOS
+      # until its iOS 18.0 platform is downloaded, and the image only has later iOS 18 simulators.
       - name: Build
         working-directory: Apps/SPMConsumers/XcodeFloor
         run: |
-          set -o pipefail
           xcodebuild -version
-          xcodebuild build \
-            -scheme XcodeFloorConsumer \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/xcode-floor" \
-            ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO
+          swift build \
+            --triple arm64-apple-ios15.0-simulator \
+            --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            --scratch-path "$RUNNER_TEMP/xcode-floor"
 
   fcm:
     name: FCM app with Firebase ${{ matrix.firebase }}

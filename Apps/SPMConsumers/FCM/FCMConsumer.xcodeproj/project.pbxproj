@@ -241,8 +241,6 @@
 				maximumVersion = 14.0.0;
 				minimumVersion = 13.0.0;
 			};
-			traits = (
-			);
 		};
 /* End XCRemoteSwiftPackageReference section */
 
