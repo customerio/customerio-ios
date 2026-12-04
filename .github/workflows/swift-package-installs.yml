@@ -162,7 +162,7 @@ jobs:
           - firebase: '8.7.0'
             minimum: '8.7.0'
             maximum: '8.7.1'
-          # The newest Firebase 13. Firebase 13 ships only as a Swift package.
+          # The newest Firebase 13. Firebase 13 isn't published to CocoaPods.
           - firebase: '13'
             minimum: '13.0.0'
             maximum: '14.0.0'
