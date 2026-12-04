@@ -231,8 +231,7 @@ class SseConnectionManagerTest: XCTestCase {
         XCTAssertEqual(heartbeatTimerMock.startTimerCallsCount, 2)
     }
 
-    // A server that accepts the request but never answers must time out like a missed heartbeat, rather than wait
-    // for the stream's idle timeout. The retry's request gets the same timeout.
+    // An unanswered request times out on the heartbeat timer, and so does the retry's.
     func test_connectionAttempt_givenServerNeverAnswers_expectHeartbeatTimeoutSchedulesRetry() async {
         let (retryStream, retryContinuation) = AsyncStreamBackport.makeStream(of: (RetryDecision, UInt64).self)
         retryHelperMock.createNewRetryStreamReturnValue = retryStream
@@ -254,7 +253,6 @@ class SseConnectionManagerTest: XCTestCase {
         }
         XCTAssertEqual(timer.timeoutSeconds, HeartbeatTimer.initialTimeoutSeconds)
 
-        // The timer expires before the server sends anything.
         await expire(timer.generation)
         await fulfillment(of: [retryScheduled], timeout: signalTimeout)
         XCTAssertEqual(retryHelperMock.scheduleRetryReceivedArguments?.error, .timeoutError)

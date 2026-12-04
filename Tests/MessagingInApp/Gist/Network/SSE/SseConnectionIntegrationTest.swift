@@ -85,7 +85,7 @@ class SseConnectionIntegrationTest: UnitTest {
         return signal
     }
 
-    /// The manager starts the heartbeat timer for each connection attempt, then again once the stream opens.
+    /// The second timer start is the stream opening.
     private func signalOnStreamOpen() -> XCTestExpectation {
         let opened = signal("the connection to be established")
         heartbeatTimerMock.startTimerClosure = { [weak heartbeatTimerMock] _, _ in

@@ -239,8 +239,8 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             return
         }
 
-        // A server that never answers times out like a missed heartbeat.
         guard !Task.isCancelled else { return }
+        // A server that never answers times out like a missed heartbeat.
         await heartbeatTimer.startTimer(timeoutSeconds: HeartbeatTimer.initialTimeoutSeconds, generation: generation)
 
         // Fetch current state from manager
