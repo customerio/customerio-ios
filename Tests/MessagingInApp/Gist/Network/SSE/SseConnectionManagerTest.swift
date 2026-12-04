@@ -13,6 +13,8 @@ class SseConnectionManagerTest: XCTestCase {
     private var sseServiceMock: SseServiceProtocolMock!
     private var retryHelperMock: SseRetryHelperProtocolMock!
     private var heartbeatTimerMock: HeartbeatTimerProtocolMock!
+    private var queueStore: InMemorySharedKeyValueStorage!
+    private var queueManager: QueueManager!
 
     private var sut: SseConnectionManager!
 
@@ -23,6 +25,16 @@ class SseConnectionManagerTest: XCTestCase {
         sseServiceMock = SseServiceProtocolMock()
         retryHelperMock = SseRetryHelperProtocolMock()
         heartbeatTimerMock = HeartbeatTimerProtocolMock()
+        queueStore = InMemorySharedKeyValueStorage()
+        queueManager = QueueManager(
+            keyValueStore: queueStore,
+            gistQueueNetwork: GistQueueNetworkMock(),
+            inAppMessageManager: inAppMessageManagerMock,
+            anonymousMessageManager: AnonymousMessageManagerMock(),
+            inboxMessageCache: InboxMessageCacheManager(keyValueStore: queueStore, logger: loggerMock),
+            visualInboxRepository: VisualInboxRepositoryFake(),
+            logger: loggerMock
+        )
 
         // Setup default mock state
         inAppMessageManagerMock.underlyingState = InAppMessageState(
@@ -31,6 +43,9 @@ class SseConnectionManagerTest: XCTestCase {
             environment: .production,
             userId: "test-user"
         )
+        // The last queue response cached for this user, before SSE delivers anything.
+        queueStore.setData(Data(#"{"inAppMessages":[],"inboxMessages":[]}"#.utf8), forKey: .inAppUserQueueFetchCachedResponse)
+        queueStore.setString(QueueFetchKey(state: inAppMessageManagerMock.underlyingState)?.cacheOwner, forKey: .inAppUserQueueFetchCachedResponseOwner)
 
         // Setup empty retry decision stream
         let (stream, _) = AsyncStreamBackport.makeStream(of: (RetryDecision, UInt64).self)
@@ -39,6 +54,7 @@ class SseConnectionManagerTest: XCTestCase {
         sut = SseConnectionManager(
             logger: loggerMock,
             inAppMessageManager: inAppMessageManagerMock,
+            queueManager: queueManager,
             sseService: sseServiceMock,
             retryHelper: retryHelperMock,
             heartbeatTimer: heartbeatTimerMock
@@ -402,6 +418,7 @@ class SseConnectionManagerTest: XCTestCase {
         sut = SseConnectionManager(
             logger: loggerMock,
             inAppMessageManager: inAppMessageManagerMock,
+            queueManager: queueManager,
             sseService: sseServiceMock,
             retryHelper: retryHelperMock,
             heartbeatTimer: heartbeatTimer
@@ -590,6 +607,7 @@ class SseConnectionManagerTest: XCTestCase {
         let manager = SseConnectionManager(
             logger: loggerMock,
             inAppMessageManager: inAppMessageManagerMock,
+            queueManager: queueManager,
             sseService: sseServiceMock,
             retryHelper: retryHelper,
             heartbeatTimer: heartbeatTimer ?? heartbeatTimerMock
@@ -678,6 +696,67 @@ class SseConnectionManagerTest: XCTestCase {
             return false
         }
         XCTAssertEqual(processActions.count, 1)
+        XCTAssertEqual(cachedQueueIds(.inApp), ["q1"])
+    }
+
+    func test_serverEvent_givenInboxMessagesEvent_expectInboxMessagesDispatchedAndCached() async {
+        let (stream, continuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        sseServiceMock.connectReturnValue = stream
+
+        stubDispatch()
+        let streamEnded = signal("the event stream to finish")
+        heartbeatTimerMock.resetClosure = { _ in streamEnded.fulfill() }
+
+        await sut.startConnection()
+
+        let inboxJson = #"[{"queueId":"q-inbox","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}]"#
+        continuation.yield(.serverEvent(ServerEvent(id: nil, type: "inbox_messages", data: inboxJson)))
+        continuation.finish()
+        await fulfillment(of: [streamEnded], timeout: signalTimeout)
+
+        let inboxActions = inAppMessageManagerMock.dispatchReceivedInvocations.filter {
+            if case .processInboxMessages = $0.action { return true }
+            return false
+        }
+        XCTAssertEqual(inboxActions.count, 1)
+        XCTAssertEqual(cachedQueueIds(.inbox), ["q-inbox"])
+        XCTAssertEqual(cachedQueueIds(.inApp), [])
+    }
+
+    // An event from the previous user's stream, handled after another user identified, belongs to the previous user.
+    func test_serverEvent_givenUserChangedWhileStreamOpen_expectNewUsersCachedBodyUnchanged() async {
+        let (stream, continuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
+        let connected = signal("the SSE service to connect")
+        stubConnect(returning: stream) { connected.fulfill() }
+        stubDispatch()
+        let streamEnded = signal("the event stream to finish")
+        heartbeatTimerMock.resetClosure = { _ in streamEnded.fulfill() }
+
+        await sut.startConnection()
+        await fulfillment(of: [connected], timeout: signalTimeout)
+
+        let newUser = InAppMessageState(siteId: "test-site-id", dataCenter: "us", environment: .production, userId: "user-b")
+        inAppMessageManagerMock.underlyingState = newUser
+        let newUsersBody = Data(#"{"inAppMessages":[],"inboxMessages":[{"queueId":"q-b","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}]}"#.utf8)
+        queueStore.setData(newUsersBody, forKey: .inAppUserQueueFetchCachedResponse)
+        queueStore.setString(QueueFetchKey(state: newUser)?.cacheOwner, forKey: .inAppUserQueueFetchCachedResponseOwner)
+
+        let inboxJson = #"[{"queueId":"q-a","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}]"#
+        continuation.yield(.serverEvent(ServerEvent(id: nil, type: "inbox_messages", data: inboxJson)))
+        continuation.finish()
+        await fulfillment(of: [streamEnded], timeout: signalTimeout)
+
+        XCTAssertEqual(cachedQueueIds(.inbox), ["q-b"])
+        XCTAssertEqual(queueStore.string(.inAppUserQueueFetchCachedResponseOwner), "identified:user-b")
+    }
+
+    /// Queue ids in `list` of the cached queue body, the one the next 304 replays.
+    private func cachedQueueIds(_ list: QueueMessageList) -> [String]? {
+        guard let data = queueStore.data(.inAppUserQueueFetchCachedResponse),
+              let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let messages = body[list.rawValue] as? [[String: Any]]
+        else { return nil }
+        return messages.compactMap { $0["queueId"] as? String }
     }
 
     // MARK: - Retry Decision Tests
@@ -702,6 +781,7 @@ class SseConnectionManagerTest: XCTestCase {
         sut = SseConnectionManager(
             logger: loggerMock,
             inAppMessageManager: inAppMessageManagerMock,
+            queueManager: queueManager,
             sseService: sseServiceMock,
             retryHelper: retryHelperMock,
             heartbeatTimer: heartbeatTimerMock
@@ -748,6 +828,7 @@ class SseConnectionManagerTest: XCTestCase {
         sut = SseConnectionManager(
             logger: loggerMock,
             inAppMessageManager: inAppMessageManagerMock,
+            queueManager: queueManager,
             sseService: sseServiceMock,
             retryHelper: retryHelperMock,
             heartbeatTimer: heartbeatTimerMock
