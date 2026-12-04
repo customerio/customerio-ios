@@ -68,7 +68,32 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         let prunedTombstones = incomingIds.isEmpty
             ? state.deletedInboxMessageIds
             : state.deletedInboxMessageIds.intersection(incomingIds)
-        return state.copy(inboxMessages: filteredMessages, deletedInboxMessageIds: prunedTombstones)
+        // Empty list: nothing left to retry or restore (tombstones above stay)
+        let failedDeletes: [String: FailedInboxDelete] = incomingIds.isEmpty ? [:] : state.failedInboxDeletes.filter { prunedTombstones.contains($0.key) }
+        return state.copy(inboxMessages: filteredMessages, deletedInboxMessageIds: prunedTombstones, failedInboxDeletes: failedDeletes)
+
+    case .restoreInboxMessage(let message):
+        // Undo a delete the server rejected, unless a reset or a newer poll already dropped it
+        guard state.failedInboxDeletes[message.queueId] != nil else { return state }
+        let restoredMessages = (state.inboxMessages + [message]).sorted { $0.sentAt > $1.sentAt }
+        var failedDeletes = state.failedInboxDeletes
+        failedDeletes[message.queueId] = nil
+        return state.copy(
+            inboxMessages: restoredMessages,
+            deletedInboxMessageIds: state.deletedInboxMessageIds.subtracting([message.queueId]),
+            failedInboxDeletes: failedDeletes
+        )
+
+    case .recordFailedInboxDelete(let failedDelete):
+        let queueId = failedDelete.message.queueId
+        let isPending = failedDelete.retries == 0 ? state.deletedInboxMessageIds.contains(queueId) : state.failedInboxDeletes[queueId] != nil
+        guard isPending else { return state }
+        var failedDeletes = state.failedInboxDeletes
+        failedDeletes[queueId] = failedDelete
+        return state.copy(failedInboxDeletes: failedDeletes)
+
+    case .retryFailedInboxDeletes:
+        return state.copy(failedInboxDeletes: state.failedInboxDeletes.mapValues { FailedInboxDelete(message: $0.message, retries: $0.retries, inFlight: true) })
 
     case .embedMessages(let messages):
         var newEmbeddedMessages = state.embeddedMessagesState

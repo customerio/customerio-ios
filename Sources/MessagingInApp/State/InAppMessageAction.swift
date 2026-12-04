@@ -12,6 +12,9 @@ enum InAppMessageAction: Equatable {
     case setPageRoute(route: String)
     case processMessageQueue(messages: [Message])
     case processInboxMessages(messages: [InboxMessage])
+    case restoreInboxMessage(message: InboxMessage)
+    case recordFailedInboxDelete(failedDelete: FailedInboxDelete)
+    case retryFailedInboxDeletes
     case clearMessageQueue
     case loadMessage(message: Message)
     case embedMessages(messages: [Message])
@@ -78,6 +81,15 @@ enum InAppMessageAction: Equatable {
 
         case (.processInboxMessages(let lhsMessages), .processInboxMessages(let rhsMessages)):
             return lhsMessages == rhsMessages
+
+        case (.restoreInboxMessage(let lhsMessage), .restoreInboxMessage(let rhsMessage)):
+            return lhsMessage == rhsMessage
+
+        case (.recordFailedInboxDelete(let lhsFailedDelete), .recordFailedInboxDelete(let rhsFailedDelete)):
+            return lhsFailedDelete == rhsFailedDelete
+
+        case (.retryFailedInboxDeletes, .retryFailedInboxDeletes):
+            return true
 
         case (.clearMessageQueue, .clearMessageQueue):
             return true
