@@ -130,15 +130,13 @@ jobs:
             -e "s/^([[:space:]]*minimumVersion = )[^;]+;/\1$FIREBASE_MINIMUM;/" \
             -e "s/^([[:space:]]*maximumVersion = )[^;]+;/\1$FIREBASE_MAXIMUM;/" \
             "$project"
-          grep -E "^[[:space:]]*(version|minimumVersion|maximumVersion) = " "$project"
-          grep -qE "^[[:space:]]*version = $SDK_VERSION;" "$project"
-          grep -qE "^[[:space:]]*minimumVersion = $FIREBASE_MINIMUM;" "$project"
-          grep -qE "^[[:space:]]*maximumVersion = $FIREBASE_MAXIMUM;" "$project"
+          grep -E "^[[:space:]]*version = $SDK_VERSION;$" "$project"
+          grep -E "^[[:space:]]*minimumVersion = $FIREBASE_MINIMUM;$" "$project"
+          grep -E "^[[:space:]]*maximumVersion = $FIREBASE_MAXIMUM;$" "$project"
 
       # Debug, because MessagingPushFCM.initialize only stops the app for incompatible Firebase methods in Debug builds.
       - name: Build
         run: |
-          set -o pipefail
           xcodebuild build \
             -project Apps/SPMConsumers/FCM/FCMConsumer.xcodeproj \
             -scheme FCMConsumer \
