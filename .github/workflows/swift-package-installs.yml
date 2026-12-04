@@ -4,13 +4,16 @@ name: Swift package installs
 # - a package that uses only DataPipelines, built with Xcode 16.0, the oldest Xcode the README supports;
 # - an FCM app with Firebase from Swift Package Manager (the oldest supported Firebase and the newest Firebase 13),
 #   launched in a simulator so a class or framework missing at runtime fails the job.
-# It starts once the GitHub Release is published, and nothing in deploy-sdk.yml waits for it, so a slow or failed
-# run doesn't hold up a release. It does share Mac runners with the release sample app build in deploy-sdk.yml.
-# A failed release run posts to #mobile-deployments.
+# It starts after a Deploy SDK run finishes, and its Mac jobs run only when that run published a release, so it
+# can't hold up a release or take Mac runners from that run's sample app build. A failed release check posts to
+# #mobile-deployments.
 
 on:
-  release:
-    types: [published]
+  # Deploy SDK runs on every push to main; a run that released nothing costs one short Linux job here.
+  workflow_run:
+    workflows: [Deploy SDK]
+    types: [completed]
+    branches: [main]
 
   # Re-check a release, for example after a new Firebase 13 version ships.
   workflow_dispatch:
@@ -29,8 +32,10 @@ on:
 permissions:
   contents: read
 
+# One group per Deploy SDK run, so a run from a push that released nothing can't replace a release check waiting
+# for its turn.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -38,17 +43,55 @@ jobs:
     name: Pick the release to build
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read # the Deploy SDK run's jobs
+      contents: read
     outputs:
       version: ${{ steps.pick.outputs.version }}
     steps:
+      # After Deploy SDK, an empty version means that run released nothing, and the jobs below are skipped.
       - name: Pick the release to build
         id: pick
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED_VERSION: ${{ github.event.release.tag_name || inputs.sdk-version }}
+          REQUESTED_VERSION: ${{ inputs.sdk-version }}
+          DEPLOY_RUN_ID: ${{ github.event.workflow_run.id }}
+          DEPLOY_EVENT: ${{ github.event.workflow_run.event }}
+          DEPLOY_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           version="$REQUESTED_VERSION"
-          if [[ -z "$version" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            deploy_run="https://github.com/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN_ID"
+            # A manual Deploy SDK run re-checks a release that already exists. To check that release, run this
+            # workflow by hand with its version.
+            if [[ "$DEPLOY_EVENT" != "push" ]]; then
+              echo "$deploy_run is a $DEPLOY_EVENT run, which doesn't release a new version. Nothing to check."
+              exit 0
+            fi
+            # A version is out once this job passes, even if the sample app build after it failed.
+            confirm_job="Confirm the GitHub Release is published"
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN_ID/jobs?per_page=100")
+            confirm=$(jq -r --arg name "$confirm_job" '.jobs[] | select(.name == $name) | .conclusion' <<<"$jobs")
+            if [[ -z "$confirm" && $(jq '.jobs | length' <<<"$jobs") -gt 0 ]]; then
+              echo "::error::$deploy_run has no job named '$confirm_job', so this can't tell whether it released a version. If deploy-sdk.yml renamed that job, rename it here too."
+              exit 1
+            fi
+            if [[ "$confirm" != "success" ]]; then
+              echo "$deploy_run released no version ('$confirm_job': ${confirm:-not run}). Nothing to check."
+              exit 0
+            fi
+            # semantic-release tags the release commit it adds on top of the commit the Deploy SDK run started from.
+            for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '.[].tag_name'); do
+              if gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.parents[].sha' | grep -qxF "$DEPLOY_HEAD_SHA"; then
+                version="$tag"
+                break
+              fi
+            done
+            if [[ -z "$version" ]]; then
+              echo "::error::$deploy_run published a release, but none of the 20 newest GitHub Releases is tagged on a commit whose parent is $DEPLOY_HEAD_SHA, so this can't tell which version to build."
+              exit 1
+            fi
+          elif [[ -z "$version" ]]; then
             version=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
           fi
           # The version is written into the apps' package requirements, so only accept a release version.
@@ -62,6 +105,7 @@ jobs:
   xcode-floor:
     name: DataPipelines package with Xcode 16.0
     needs: sdk-version
+    if: ${{ needs.sdk-version.outputs.version != '' }}
     # GitHub's newest macOS image that still has Xcode 16.0.
     runs-on: macos-15
     timeout-minutes: 30
@@ -95,6 +139,7 @@ jobs:
   fcm:
     name: FCM app with Firebase ${{ matrix.firebase }}
     needs: sdk-version
+    if: ${{ needs.sdk-version.outputs.version != '' }}
     runs-on: xcode-27
     timeout-minutes: 45
     strategy:
@@ -155,12 +200,12 @@ jobs:
           expected-ios-major: '27'
           log-path: ${{ runner.temp }}/fcm-launch.log
 
-  # Nobody watches runs started by a release, so a failure there has to be reported.
+  # Nobody watches runs started by Deploy SDK, so a failure there has to be reported.
   notify-failure:
     name: Notify team of failure
     needs: [sdk-version, xcode-floor, fcm]
     # A job that times out ends as cancelled, which failure() doesn't count, so check both results.
-    if: ${{ always() && github.event_name == 'release' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    if: ${{ always() && github.event_name == 'workflow_run' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -171,7 +216,7 @@ jobs:
           webhook-type: incoming-webhook
           # Fail the step when Slack rejects the message.
           errors: true
-          # toJSON quotes and escapes the tag, so a quote in it cannot produce invalid JSON.
+          # toJSON quotes and escapes the message, so it is always a valid JSON string.
           payload: |
             {
               "text": "iOS SDK Swift package install check failure",
@@ -183,7 +228,7 @@ jobs:
                       "type": "section",
                       "text": {
                           "type": "mrkdwn",
-                          "text": ${{ toJSON(format('*iOS* SDK *Version {0}* is released, but an app installing it with Swift Package Manager failed to build or launch (Xcode 16.0, or FCM with Firebase from Swift Package Manager). Customers on that setup may not be able to use this version. View <https://github.com/{1}/actions/runs/{2}|CI server logs> to learn why. If the cause was the runner or a network error, re-run the failed jobs.', github.event.release.tag_name, github.repository, github.run_id)) }}
+                          "text": ${{ toJSON(format('*iOS* SDK *Version {0}* is released, but an app installing it with Swift Package Manager failed to build or launch (Xcode 16.0, or FCM with Firebase from Swift Package Manager), or the check couldn''t tell which version was released. Customers on that setup may not be able to use this version. View <https://github.com/{1}/actions/runs/{2}|CI server logs> to learn why. If the cause was the runner or a network error, re-run the failed jobs.', needs.sdk-version.outputs.version || 'unknown', github.repository, github.run_id)) }}
                       }
                   }
               ]
