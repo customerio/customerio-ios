@@ -108,49 +108,13 @@ runs:
         COMMITS_AHEAD=$(git rev-list $LAST_TAG..HEAD --count 2>/dev/null || echo "untracked")
         sd 'commitsAheadCount: String = \".*\"' "commitsAheadCount: String = \"$COMMITS_AHEAD\"" "$ENV_FILE"
 
-    - name: Does ${{ inputs.sample-app }} use CocoaPods? 
-      id: check_podfile_exists
-      uses: andstor/file-existence-action@558493d6c74bf472d87c84eab196434afc2fa029 # v3.1.0
-      with:
-        files: "Apps/${{ inputs.sample-app }}/Podfile"
-
-    - name: Cache CocoaPods downloaded dependencies for faster builds in the future 
-      if: steps.check_podfile_exists.outputs.files_exists == 'true'
-      uses: actions/cache@v6
-      with:
-        # Podfile.lock is gitignored, so the key hashes the Podfile and podspecs instead. The lockfile is cached with
-        # Pods because `pod install` crashes when Pods is restored without it and a pod moved between trunk and a
-        # local path (CioFirebaseWrapper did). "v2" stops the older, lockfile-less caches from being restored.
-        path: |
-          Apps/${{ inputs.sample-app }}/Pods
-          Apps/${{ inputs.sample-app }}/Podfile.lock
-        key: ${{ runner.os }}-${{ inputs.sample-app}}-Pods-v2-${{ hashFiles('Apps/${{ inputs.sample-app }}/Podfile', '*.podspec') }}
-        restore-keys: |
-          ${{ runner.os }}-${{ inputs.sample-app}}-Pods-v2-
-
     - name: Cache SPM downloaded dependencies for faster builds in the future 
-      if: steps.check_podfile_exists.outputs.files_exists == 'false'
       uses: actions/cache@v6
       with:
         path: Apps/${{ inputs.sample-app }}/spm_packages
         key: ${{ runner.os }}-${{ inputs.sample-app}}-SPMPackages-${{ github.ref }}
         restore-keys: |
           ${{ runner.os }}-${{ inputs.sample-app}}-SPMPackages
-
-    - name: Run pod install if using CocoaPods 
-      if: steps.check_podfile_exists.outputs.files_exists == 'true'
-      shell: bash
-      run: make install_cocoapods_dependencies app=${{ inputs.sample-app }}
-
-    - name: Audit CocoaPods deployment targets
-      if: steps.check_podfile_exists.outputs.files_exists == 'true'
-      shell: bash
-      run: |
-        bundle exec ruby scripts/test_cocoapods_deployment_target.rb
-        bundle exec ruby scripts/audit_cocoapods_deployment_targets.rb \
-          --minimum 15.0 \
-          "Apps/${{ inputs.sample-app }}/Pods" \
-          "Apps/${{ inputs.sample-app }}/"*.xcodeproj
 
     - name: Dump GitHub Action metadata because Fastlane uses it. Viewing it here helps debug JSON parsing code in Firebase. 
       shell: bash

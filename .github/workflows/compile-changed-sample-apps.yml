@@ -10,8 +10,6 @@ on:
       - 'Sources/**'
       - 'Package.swift'
       - 'Package.resolved'
-      - '*.podspec'
-      - 'scripts/cocoapods_deployment_target.rb'
       - '.github/workflows/compile-changed-sample-apps.yml'
 
 permissions:
@@ -65,9 +63,6 @@ jobs:
                 fcm=true
                 ;;
               Apps/CocoaPods-FCM/*)
-                fcm=true
-                ;;
-              *.podspec|scripts/cocoapods_deployment_target.rb)
                 fcm=true
                 ;;
               Apps/Common/*|Package.swift|Package.resolved|.github/workflows/compile-changed-sample-apps.yml)
@@ -157,18 +152,12 @@ jobs:
       - name: Prepare placeholder build environment
         run: cp 'Apps/CocoaPods-FCM/BuildEnvironment.sample.swift' 'Apps/CocoaPods-FCM/BuildEnvironment.swift'
 
-      - name: Install CocoaPods
-        run: gem install cocoapods -v 1.16.2 --no-document
-
-      - name: Resolve FCM sample dependencies
-        run: pod _1.16.2_ install --project-directory='Apps/CocoaPods-FCM'
-
       - name: Compile FCM sample without signing
         shell: bash
         run: |
           set -o pipefail
           xcodebuild \
-            -workspace 'Apps/CocoaPods-FCM/test cocoapods.xcworkspace' \
+            -project 'Apps/CocoaPods-FCM/test cocoapods.xcodeproj' \
             -scheme 'test cocoapods' \
             -configuration Debug \
             -sdk iphonesimulator \
