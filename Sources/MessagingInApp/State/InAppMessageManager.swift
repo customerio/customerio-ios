@@ -56,7 +56,7 @@ class InAppMessageStoreManager: InAppMessageManager {
 
     init(logger: Logger, threadUtil: ThreadUtil, logManager: LogManager, gistDelegate: GistDelegate, anonymousMessageManager: AnonymousMessageManager, eventBusHandler: EventBusHandler) {
         self.logger = logger
-        // Middleware's own dispatch is synchronous; network callbacks dispatch through the store's actor instead
+        // Middleware dispatch bypasses the store actor; network callbacks use this
         weak var weakStore: InAppMessageStore?
         let dispatchAsync: DispatchFunction = { action in
             guard let inAppStore = weakStore else { return }

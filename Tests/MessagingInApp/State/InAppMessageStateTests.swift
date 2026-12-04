@@ -2463,6 +2463,8 @@ class InAppMessageStateTests: IntegrationTest {
     func test_restoreInboxMessage_givenTombstoneClearedByReset_expectMessageNotRestored() async {
         let doomed = makeInboxMessage(queueId: "doomed-1")
         await seedInboxAndDelete([doomed], deleting: doomed)
+        failInboxDelete(0)
+        _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"] != nil }
 
         await inAppMessageManager.dispatchAsync(action: .resetState)
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
@@ -2502,7 +2504,6 @@ class InAppMessageStateTests: IntegrationTest {
         await inAppMessageManager.dispatchAsync(action: .retryFailedInboxDeletes)
         XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 2)
         await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: []))
-        // Dispatched by hand: the real failure callback dispatches from an unawaited Task
         await inAppMessageManager.dispatchAsync(action: .recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: doomed, retries: 1)))
         let stateAfterLateFailure = await inAppMessageManager.state
         XCTAssertTrue(stateAfterLateFailure.failedInboxDeletes.isEmpty)
@@ -2529,7 +2530,6 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 4)
 
         await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: []))
-        // Dispatched by hand: the real failure callback dispatches from an unawaited Task
         await inAppMessageManager.dispatchAsync(action: .restoreInboxMessage(message: doomed))
 
         let state = await inAppMessageManager.state

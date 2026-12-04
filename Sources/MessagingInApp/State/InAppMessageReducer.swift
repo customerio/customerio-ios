@@ -68,7 +68,7 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         let prunedTombstones = incomingIds.isEmpty
             ? state.deletedInboxMessageIds
             : state.deletedInboxMessageIds.intersection(incomingIds)
-        // An empty list means the server has none of them, so no failed delete is retried or restored
+        // Empty list: nothing left to retry or restore (tombstones above stay)
         let failedDeletes: [String: FailedInboxDelete] = incomingIds.isEmpty ? [:] : state.failedInboxDeletes.filter { prunedTombstones.contains($0.key) }
         return state.copy(inboxMessages: filteredMessages, deletedInboxMessageIds: prunedTombstones, failedInboxDeletes: failedDeletes)
 
