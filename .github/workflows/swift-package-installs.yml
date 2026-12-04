@@ -85,10 +85,12 @@ jobs:
             fi
             # Re-running a later job, such as the sample app build, copies the passed job into the new attempt.
             # That release was checked when the earlier attempt finished.
-            if (( DEPLOY_RUN_ATTEMPT > 1 )) &&
-              [[ $(gh api "$attempts/$((DEPLOY_RUN_ATTEMPT - 1))/jobs?per_page=100" --jq "$confirm_filter") == "success" ]]; then
-              echo "$deploy_run confirmed its release in attempt $((DEPLOY_RUN_ATTEMPT - 1)), which started the check for it. Nothing to check."
-              exit 0
+            if (( DEPLOY_RUN_ATTEMPT > 1 )); then
+              previous=$(gh api "$attempts/$((DEPLOY_RUN_ATTEMPT - 1))/jobs?per_page=100" --jq "$confirm_filter")
+              if [[ "$previous" == "success" ]]; then
+                echo "$deploy_run confirmed its release in attempt $((DEPLOY_RUN_ATTEMPT - 1)), which started the check for it. Nothing to check."
+                exit 0
+              fi
             fi
             # semantic-release tags the release commit it adds on top of the commit the Deploy SDK run started from.
             for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'); do
