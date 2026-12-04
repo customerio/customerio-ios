@@ -73,7 +73,8 @@ CocoaPods steps there install 5.3.2 at most, the last CocoaPods release, so use 
 
 Still building 5.3.2 or earlier with CocoaPods? If a CocoaPods build reports that a generated dependency
 target is below the deployment range supported by Xcode, follow the
-[deployment-target normalization guide](docs/cocoapods-deployment-target-normalization.md).
+[deployment-target normalization guide](https://github.com/customerio/customerio-ios/blob/5.3.2/docs/cocoapods-deployment-target-normalization.md)
+from the 5.3.2 release.
 
 # Contributing
 
