@@ -4,8 +4,9 @@ name: Swift package installs
 # - a package that uses only DataPipelines, built with Xcode 16.0, the oldest Xcode the README supports;
 # - an FCM app with Firebase from Swift Package Manager (the oldest supported Firebase and the newest Firebase 13),
 #   launched in a simulator so a class or framework missing at runtime fails the job.
-# It runs once the GitHub Release is published, outside deploy-sdk.yml, so it can't delay a release or hold the
-# deploy lock. A failed release run posts to #mobile-deployments.
+# It starts once the GitHub Release is published, and nothing in deploy-sdk.yml waits for it, so a slow or failed
+# run doesn't hold up a release. It does share Mac runners with the release sample app build in deploy-sdk.yml.
+# A failed release run posts to #mobile-deployments.
 
 on:
   release:
