@@ -77,10 +77,10 @@ class GistViewLifecycleDelegateTests: UnitTest {
 
         gistView.removeFromSuperview()
 
-        XCTAssertTrue(
+        XCTAssertFalse(
             mockGistProvider.dismissMessageCalled,
 
-            "InlineMessageManager should call dismissMessage when GistView is removed from superview"
+            "InlineMessageManager should NOT call dismissMessage when GistView is removed from superview, because that dismisses the displayed modal"
         )
     }
 
