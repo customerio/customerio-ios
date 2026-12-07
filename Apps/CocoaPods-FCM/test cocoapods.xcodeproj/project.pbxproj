@@ -42,7 +42,6 @@
 		F7714AAB2A5C8C1F00C5C952 /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7714AAA2A5C8C1F00C5C952 /* Toast.swift */; };
 		F7714AAD2A5C8F6400C5C952 /* SwiftUITimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7714AAC2A5C8F6400C5C952 /* SwiftUITimer.swift */; };
 		F78B1ED62C2B399400D0C80A /* AnotherPushEventHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78B1ED52C2B399400D0C80A /* AnotherPushEventHandler.swift */; };
-		F78E3D772A05588E00641391 /* ColorExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78E3D762A05588E00641391 /* ColorExtensions.swift */; };
 		F78E3D792A058B5000641391 /* SettingsButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78E3D782A058B5000641391 /* SettingsButton.swift */; };
 		F7BAFCC129195AB700DFAC6E /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7BAFCC029195AB700DFAC6E /* AppDelegate.swift */; };
 		F7BAFCC629195D2600DFAC6E /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = F7BAFCC529195D2600DFAC6E /* GoogleService-Info.plist */; };
@@ -120,7 +119,6 @@
 		F7714AAA2A5C8C1F00C5C952 /* Toast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Toast.swift; sourceTree = "<group>"; };
 		F7714AAC2A5C8F6400C5C952 /* SwiftUITimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftUITimer.swift; sourceTree = "<group>"; };
 		F78B1ED52C2B399400D0C80A /* AnotherPushEventHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnotherPushEventHandler.swift; sourceTree = "<group>"; };
-		F78E3D762A05588E00641391 /* ColorExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorExtensions.swift; sourceTree = "<group>"; };
 		F78E3D782A058B5000641391 /* SettingsButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsButton.swift; sourceTree = "<group>"; };
 		F7A83CEE96E851A199C0D557 /* DMSans-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "DMSans-Regular.ttf"; path = "src/Fonts/DMSans-Regular.ttf"; sourceTree = "<group>"; };
 		F7BAFCC029195AB700DFAC6E /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -231,7 +229,6 @@
 			children = (
 				F7029EC229F2B12900411BCC /* ViewExtensions.swift */,
 				F7029EC729F2B64100411BCC /* StringExtensions.swift */,
-				F78E3D762A05588E00641391 /* ColorExtensions.swift */,
 				F70F4CDE2A3CA57500037B91 /* DateExtensions.swift */,
 			);
 			path = Extensions;
@@ -478,7 +475,6 @@
 				F7BAFCC129195AB700DFAC6E /* AppDelegate.swift in Sources */,
 				F7FA3D8B2A44DF42008AC1A7 /* BackButton.swift in Sources */,
 				F70F4CDF2A3CA57500037B91 /* DateExtensions.swift in Sources */,
-				F78E3D772A05588E00641391 /* ColorExtensions.swift in Sources */,
 				F70F4CDD2A3B91DA00037B91 /* Appium.swift in Sources */,
 				F7029EC629F2B3B100411BCC /* EnvironmentUtil.swift in Sources */,
 				F7F4B9BF2A0AACC300557900 /* BuildEnvironment.swift in Sources */,
