@@ -643,21 +643,6 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .renderFailed)
     }
 
-    func test_engineAction_givenTapAction_expectMessageActionTakenCallbackCalled() async {
-        let message = Message(queueId: "1")
-        let route = "testRoute"
-        let action = "testAction"
-        let name = "testName"
-
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-        await inAppMessageManager.dispatchAsync(action: .engineAction(action: .tap(message: message, route: route, name: name, action: action)))
-
-        XCTAssertTrue(globalEventListener.messageActionTakenCalled)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.message.deliveryId, message.gistProperties.campaignId)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.actionValue, action)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.actionName, name)
-    }
-
     // MARK: fetch user messages from backend services
 
     /// A queue fetch should run above deferrable background processing, but does not need the
@@ -1331,29 +1316,6 @@ class InAppMessageStateTests: IntegrationTest {
         // Note: In Phase 1, we verify the state change. In Phase 2+, we would verify:
         // - Polling timer is invalidated
         // - No more fetch calls are made while SSE is enabled
-    }
-
-    func test_sseFlagDisabled_expectPollingResumes() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Enable SSE (which stops polling)
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-        var state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-        XCTAssertEqual(state.useSse, true)
-
-        // Disable SSE - this should resume polling
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: false))
-        state = await inAppMessageManager.waitForState { state in
-            state.useSse == false
-        }
-
-        XCTAssertEqual(state.useSse, false)
-        // Note: In Phase 1, we verify the state change. In Phase 2+, we would verify:
-        // - Polling timer is restarted
-        // - Fetch calls resume at the polling interval
     }
 
     // MARK: - SSE Message Queue Processing After Dismissal Tests

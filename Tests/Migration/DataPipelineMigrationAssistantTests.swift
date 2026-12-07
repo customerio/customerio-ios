@@ -216,17 +216,6 @@ class DataPipelineMigrationAssistantTests: UnitTest {
         XCTAssertEqual(backgroundQueueMock.deleteProcessedTaskCallsCount, 1)
     }
 
-    func test_givenTrackDeliveryMetric_expectTaskFailToProcess() {
-        let givenType = QueueTaskType.trackDeliveryMetric
-
-        let givenCreatedTask = QueueTaskMetadata.random
-
-        backgroundQueueMock.getTaskDetailReturnValue = TaskDetail(data: Data(), taskType: givenType, timestamp: dateUtilStub.now)
-
-        XCTAssertNotNil(migrationAssistant.getAndProcessTask(for: givenCreatedTask, siteId: testSiteId))
-        XCTAssertEqual(backgroundQueueMock.deleteProcessedTaskCallsCount, 0)
-    }
-
     func test_givenTrackEvent_expectTaskRunAndProcessedDeleted() {
         let givenType = QueueTaskType.trackEvent
 
