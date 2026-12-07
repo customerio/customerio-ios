@@ -46,8 +46,9 @@ class DataPipelineConfigOptionsTests: UnitTest {
         XCTAssertFalse(analyticsConfig.autoAddSegmentDestination)
         // These values should match provided values.
         XCTAssertEqual(analyticsConfig.writeKey, givenCdpApiKey)
+        // Application Foregrounded is tracked by the SDK's own plugin instead
+        XCTAssertEqual(analyticsConfig.trackedApplicationLifecycleEvents, .all.subtracting(.applicationForegrounded))
         // These values should match Segment's default values.
-        XCTAssertEqual(analyticsConfig.trackedApplicationLifecycleEvents, .all)
         XCTAssertEqual(analyticsConfig.flushAt, 20)
         XCTAssertEqual(analyticsConfig.flushInterval, 30.0)
         XCTAssertSame(analyticsConfig.flushPolicies, [CountBasedFlushPolicy(), IntervalBasedFlushPolicy()])

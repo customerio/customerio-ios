@@ -71,8 +71,7 @@ class MissedLaunchLifecycleReplayTest: UnitTest {
         XCTAssertEqual(callbacksRecorder.callbacks, [.didFinishLaunching, .didBecomeActive])
     }
 
-    // Application Foregrounded is only tracked when the app comes back from the background, not at launch.
-    func test_start_whenAppActive_thenTracksInstalledAndFirstOpened() {
+    func test_start_whenAppActive_thenTracksInstalledAndFirstOpenedAndForegrounded() {
         Self.storedVersionKeys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
         let outputReader = OutputReaderPlugin()
         analytics.add(plugin: outputReader)
@@ -86,7 +85,7 @@ class MissedLaunchLifecycleReplayTest: UnitTest {
             .filter { $0.event.hasPrefix("Application ") }
         XCTAssertEqual(
             lifecycleEvents.map(\.event),
-            ["Application Installed", "Application Opened"]
+            ["Application Installed", "Application Opened", "Application Foregrounded"]
         )
         XCTAssertEqual(lifecycleEvents[1].properties?.dictionaryValue?["from_background"] as? Bool, false)
     }
