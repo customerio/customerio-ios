@@ -27,6 +27,13 @@ open class UnitTest: SharedTests.UnitTestBase<CustomerIO> {
         cdpApiKey: String? = nil,
         modifySdkConfig: ((SDKConfigBuilder) -> Void)?
     ) {
+        // A test can set up again to restart the SDK. Analytics ends the process when an instance starts with a write
+        // key that a live instance still uses, so the first instance is stopped and its key released, as in teardown.
+        if let previousConfig = dataPipelineConfigOptions {
+            CustomerIO.resetTestEnvironment()
+            Analytics.removeActiveWriteKey(previousConfig.cdpApiKey)
+        }
+
         let sdkConfigBuilder = SDKConfigBuilder(cdpApiKey: cdpApiKey ?? testCdpApiKey)
         // set sdk log level to debug if logs are enabled
         if enableLogs {
