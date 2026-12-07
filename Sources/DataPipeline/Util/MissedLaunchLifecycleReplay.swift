@@ -73,7 +73,8 @@ final class MissedLaunchLifecycleReplay {
         runOnMainQueue {
             self.removeNotificationObservers()
             if state == .active {
-                if !self.receivedBecomeActiveNotification {
+                // Skipped if the app stopped being active meanwhile, as UIKit then posts didBecomeActive when it's back
+                if !self.receivedBecomeActiveNotification, self.applicationState() == .active {
                     self.replayDidBecomeActive()
                 }
             } else if !self.receivedLaunchNotification {
