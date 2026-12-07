@@ -1,0 +1,17 @@
+name: Dismiss stale approvals
+
+# Live check only (do not merge): the same caller as the real one, pointed at the mobile-ci-tools branch,
+# with the author set to the PR's opener so reopen and push events run the job's API calls.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  dismiss:
+    permissions:
+      pull-requests: write
+    uses: customerio/mobile-ci-tools/.github/workflows/dismiss-stale-approvals.yml@moby-dismiss-stale-approvals
+    with:
+      author-login: mahmoud-elmorabea
