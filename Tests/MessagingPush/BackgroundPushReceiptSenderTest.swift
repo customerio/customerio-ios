@@ -161,6 +161,43 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         XCTAssertTrue(store.loadAll().isEmpty)
     }
 
+    /// Starts each detached task as the live spawner does, and records its priority.
+    private final class RecordingSpawner: TaskSpawning, @unchecked Sendable {
+        let priorities = Synchronized<[TaskPriority?]>([])
+
+        func spawn<Success: Sendable>(
+            @_inheritActorContext @_implicitSelfCapture _ operation: sending @escaping @isolated(any) () async -> Success
+        ) -> Task<Success, Never> {
+            Task(operation: operation)
+        }
+
+        func spawnDetached<Success: Sendable>(
+            priority: TaskPriority?,
+            _ operation: sending @escaping @isolated(any) () async -> Success
+        ) -> Task<Success, Never> {
+            priorities.mutating { $0.append(priority) }
+            return Task.detached(priority: priority, operation: operation)
+        }
+    }
+
+    func test_drainStartsThroughTheSpawnerAtUtilityPriorityAndStillSends() async {
+        let store = makeStore()
+        let client = BackgroundDeliveryHttpClientMock()
+        client.sendTrackEventClosure = { _, done in done(.success(())) }
+        let spawner = RecordingSpawner()
+        let sender = BackgroundPushReceiptSender(
+            store: store, httpClient: client, taskRunner: NoBackgroundTaskRunner(), logger: LoggerMock(), taskSpawner: spawner
+        )
+        sender.start(autoTrackPushEvents: true)
+
+        sender.enqueue(deliveryID: "delivery", deviceToken: "target", receivedAt: Date())
+        await sender.waitUntilIdle()
+
+        XCTAssertEqual(spawner.priorities.wrappedValue, [.utility])
+        XCTAssertEqual(client.sendTrackEventCallsCount, 1)
+        XCTAssertTrue(store.loadAll().isEmpty)
+    }
+
     func test_receiptsSavedBeforeStart_waitForStartAndAreSent() async {
         let store = makeStore()
         let client = BackgroundDeliveryHttpClientMock()

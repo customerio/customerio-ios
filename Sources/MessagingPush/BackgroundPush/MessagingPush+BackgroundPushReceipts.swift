@@ -14,7 +14,8 @@ extension MessagingPush {
                 store: CioAppGroupPendingPushDeliveryStore(privateFileURL: BackgroundPushReceiptSender.defaultFileURL(), logger: graph.logger),
                 httpClient: graph.backgroundDeliveryHttpClient,
                 taskRunner: taskRunner,
-                logger: graph.logger
+                logger: graph.logger,
+                taskSpawner: graph.taskSpawning
             )
             existing = created
             return created
