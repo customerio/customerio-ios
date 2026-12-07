@@ -6,14 +6,6 @@ public class CioSettingsManager {
 
     public init() {}
 
-    var hasAppSetSettings: Bool {
-        keyValueStorage.cioSettings != nil
-    }
-
-    public func restoreSdkDefaultSettings() {
-        appSetSettings = nil
-    }
-
     public var appSetSettings: CioSettings? {
         get {
             keyValueStorage.cioSettings
