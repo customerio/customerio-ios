@@ -49,9 +49,4 @@ extension PushClickHandlerMock {
             XCTAssertEqual(handleDeepLinkReceivedArguments?.cioDeepLink, push.cioDeepLink)
         }
     }
-
-    func assertDidNotHandlePushClick() {
-        XCTAssertFalse(trackPushMetricsCalled)
-        XCTAssertFalse(handleDeepLinkCalled)
-    }
 }
