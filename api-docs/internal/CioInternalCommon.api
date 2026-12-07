@@ -292,12 +292,6 @@ public interface CioInternalCommon.EventBusHandler {
 	public fun func postEventAndWait<E: EventRepresentable>(_ event: E) async;
 	public fun func removeFromStorage<E: EventRepresentable>(_ event: E) async;
 }
-public interface CioInternalCommon.EventCache {
-	public fun func addEvent(event: AnyEventRepresentable) async;
-	public fun func storeEvents(_ events: List<AnyEventRepresentable>, forKey key: String) async;
-	public fun func getEvent(_ key: String) async -> List<AnyEventRepresentable>;
-	public fun func removeAllEventsForKey(_ key: String) async;
-}
 public interface CioInternalCommon.EventRepresentable {
 	public var key: String;
 	public var storageId: String;

@@ -9,7 +9,6 @@ on:
       - 'Apps/Common/**'
       - 'Sources/**'
       - 'Package.swift'
-      - 'Package.resolved'
       - '.github/workflows/compile-changed-sample-apps.yml'
 
 permissions:
@@ -65,7 +64,7 @@ jobs:
               Apps/CocoaPods-FCM/*)
                 fcm=true
                 ;;
-              Apps/Common/*|Package.swift|Package.resolved|.github/workflows/compile-changed-sample-apps.yml)
+              Apps/Common/*|Package.swift|.github/workflows/compile-changed-sample-apps.yml)
                 apn=true
                 fcm=true
                 ;;

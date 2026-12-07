@@ -287,11 +287,3 @@ extension GeofenceSyncCoordinatorImpl {
         logger: DIGraphShared.shared.logger
     )
 }
-
-/// `CioInternalCommon`'s own `isSuccess` is internal to that module.
-private extension Result {
-    var succeeded: Bool {
-        if case .success = self { return true }
-        return false
-    }
-}

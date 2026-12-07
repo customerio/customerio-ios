@@ -40,26 +40,6 @@ class DateExtensionTest: UnitTest {
         XCTAssertEqual(actual, expected)
     }
 
-    // MARK: hasPassed
-
-    func test_hasPassed_givenDateInThePast_expectTrue() {
-        XCTAssertTrue(Date().subtract(10, .minute).hasPassed)
-    }
-
-    func test_hasPassed_givenDateInFuture_expectFalse() {
-        XCTAssertFalse(Date().add(10, .minute).hasPassed)
-    }
-
-    // MARK: isOlderThan
-
-    func test_isOlderThan_givenDateThatIsOlder_expectTrue() {
-        XCTAssertTrue(Date().subtract(60, .minute).isOlderThan(Date().subtract(10, .minute)))
-    }
-
-    func test_isOlderThan_givenDateThatIsNewer_expectFalse() {
-        XCTAssertFalse(Date().subtract(10, .minute).isOlderThan(Date().subtract(60, .minute)))
-    }
-
     // MARK: formatToIso8601WithMilliseconds
 
     func test_givenDate_formatToIso8601WithMilliseconds_expectString() {

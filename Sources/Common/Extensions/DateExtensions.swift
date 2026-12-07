@@ -67,14 +67,6 @@ extension Date {
         return calendar.date(byAdding: dateComponents, to: self)!
     }
 
-    func isOlderThan(_ other: Date) -> Bool {
-        timeIntervalSince1970 < other.timeIntervalSince1970
-    }
-
-    var hasPassed: Bool {
-        Date() > self
-    }
-
     // When decoding code to and from JSON, we lose milliseconds from the Date() objects.
     // This can be difficult for unit testing because you might have to compare two
     // identical Date() objects but one of the instances has the milliseconds removed.

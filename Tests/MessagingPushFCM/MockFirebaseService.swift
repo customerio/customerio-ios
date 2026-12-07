@@ -52,20 +52,12 @@ class MockFirebaseService: FirebaseService {
         mockTokenCompletion?(token, nil)
     }
 
-    func simulateTokenError(_ error: Error) {
-        mockTokenCompletion?(nil, error)
-    }
-
     func simulateInstallationIdSuccess(_ fid: String) {
         mockInstallationIdCompletion?(fid, nil)
     }
 
     func simulateInstallationIdError(_ error: Error) {
         mockInstallationIdCompletion?(nil, error)
-    }
-
-    func simulateRegistrationToken(_ token: String?) {
-        mockDelegate?.didReceiveRegistrationToken(token)
     }
 
     func simulateRegistration(_ installationId: String?) {

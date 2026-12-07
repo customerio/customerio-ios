@@ -32,7 +32,6 @@ public protocol EventStorage: AutoMockable {
 /// Errors related to event bus operations.
 enum EventBusError: Error {
     case invalidEventType
-    case decodingError
 }
 
 // swiftlint:disable orphaned_doc_comment

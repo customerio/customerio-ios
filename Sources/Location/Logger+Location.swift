@@ -34,13 +34,6 @@ extension Logger {
         )
     }
 
-    func locationPermissionNotGrantedIgnoringRequest() {
-        debug(
-            "Location permission not granted, ignoring location request",
-            locationTag
-        )
-    }
-
     func invalidCoordinates() {
         error(
             "Invalid location coordinates provided to setLastKnownLocation",

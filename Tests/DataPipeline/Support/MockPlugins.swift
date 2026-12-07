@@ -9,10 +9,3 @@ class UtilityPluginMock: Plugin {
     let type: PluginType = .utility
     var analytics: Analytics?
 }
-
-class DestinationPluginMock: DestinationPlugin {
-    let key: String = "Mock"
-    let timeline: Timeline = .init()
-    let type: PluginType = .destination
-    var analytics: Analytics?
-}

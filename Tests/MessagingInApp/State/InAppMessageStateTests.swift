@@ -279,10 +279,10 @@ class InAppMessageStateTests: IntegrationTest {
             applicationStateProvider: applicationStateProviderMock
         )
         // Subscribers are notified inside the dispatch, so this always holds the store's current userId.
-        let currentUserId = CioInternalCommon.Synchronized<String?>(nil)
+        let currentUserId = Synchronized<String?>(nil)
         let userIdSubscriber = InAppMessageStoreSubscriber { currentUserId.wrappedValue = $0.userId }
         await inAppMessageManager.subscribe(keyPath: \.userId, subscriber: userIdSubscriber).value
-        let userIdsWhenStopped = CioInternalCommon.Synchronized<[String?]>([])
+        let userIdsWhenStopped = Synchronized<[String?]>([])
         sseLifecycleManager.stopConnectionClosure = {
             userIdsWhenStopped.mutating { $0.append(currentUserId.wrappedValue) }
         }
@@ -641,21 +641,6 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertTrue(globalEventListener.errorWithMessageAndErrorCalled)
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.message.deliveryId, message.gistProperties.campaignId)
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .renderFailed)
-    }
-
-    func test_engineAction_givenTapAction_expectMessageActionTakenCallbackCalled() async {
-        let message = Message(queueId: "1")
-        let route = "testRoute"
-        let action = "testAction"
-        let name = "testName"
-
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-        await inAppMessageManager.dispatchAsync(action: .engineAction(action: .tap(message: message, route: route, name: name, action: action)))
-
-        XCTAssertTrue(globalEventListener.messageActionTakenCalled)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.message.deliveryId, message.gistProperties.campaignId)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.actionValue, action)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.actionName, name)
     }
 
     // MARK: fetch user messages from backend services
@@ -1266,94 +1251,6 @@ class InAppMessageStateTests: IntegrationTest {
             state.useSse == false
         }
         XCTAssertEqual(state.useSse, false)
-    }
-
-    // MARK: - SSE Connection Manager Integration Tests
-
-    func test_sseFlagEnabled_expectConnectionManagerStartConnectionCalled() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Enable SSE flag
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-
-        // Wait for state to update
-        let state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-
-        XCTAssertEqual(state.useSse, true)
-
-        // Note: SseConnectionManager handles duplicate startConnection calls gracefully
-        // Multiple calls to enable SSE will be idempotent in the connection manager
-    }
-
-    func test_sseFlagDisabled_expectConnectionManagerStopConnectionCalled() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Enable SSE first
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-        var state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-        XCTAssertEqual(state.useSse, true)
-
-        // Then disable SSE
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: false))
-        state = await inAppMessageManager.waitForState { state in
-            state.useSse == false
-        }
-
-        XCTAssertEqual(state.useSse, false)
-
-        // Note: In a real test, we would verify that SseConnectionManager.stopConnection was called
-        // For Phase 1, we're just verifying the state change triggers the handler
-    }
-
-    // MARK: - Polling and SSE Coordination Tests
-
-    func test_sseFlagEnabled_expectPollingStops() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Start polling by fetching messages
-        gist.fetchUserMessagesFromRemoteQueue()
-
-        // Enable SSE - this should stop polling
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-
-        let state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-
-        XCTAssertEqual(state.useSse, true)
-        // Note: In Phase 1, we verify the state change. In Phase 2+, we would verify:
-        // - Polling timer is invalidated
-        // - No more fetch calls are made while SSE is enabled
-    }
-
-    func test_sseFlagDisabled_expectPollingResumes() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Enable SSE (which stops polling)
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-        var state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-        XCTAssertEqual(state.useSse, true)
-
-        // Disable SSE - this should resume polling
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: false))
-        state = await inAppMessageManager.waitForState { state in
-            state.useSse == false
-        }
-
-        XCTAssertEqual(state.useSse, false)
-        // Note: In Phase 1, we verify the state change. In Phase 2+, we would verify:
-        // - Polling timer is restarted
-        // - Fetch calls resume at the polling interval
     }
 
     // MARK: - SSE Message Queue Processing After Dismissal Tests
