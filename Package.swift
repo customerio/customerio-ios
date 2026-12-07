@@ -56,7 +56,7 @@ let package = Package(
         // Update to exact version until wrapper SDKs become part of testing pipeline.
         
 
-        .package(name: "CioAnalytics", url: "https://github.com/customerio/cdp-analytics-swift.git", .revision("737ab6b96c627c80df9d98fdcee7683a426ac6dc")),
+        .package(name: "CioAnalytics", url: "https://github.com/customerio/cdp-analytics-swift.git", .revision("59ed45fd7576aa86044ee7e754ad7f3732d72243")),
         
         // SSE (Server-Sent Events) client for real-time in-app messaging.
         // Allows 3.3.x and 3.4.x, matching the podspec. 3.4.0 reports a server-closed stream to the
