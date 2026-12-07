@@ -245,6 +245,9 @@ final class ReplayRunner {
         diGraph.override(value: deviceInfo, forType: DeviceInfo.self)
         diGraph.override(value: network as HttpClient, forType: HttpClient.self)
         diGraph.override(value: spawner as TaskSpawning, forType: TaskSpawning.self)
+        // The test process has no app to hold a UIApplication background-task assertion for the receipt drain
+        diGraph.override(value: NoBackgroundTaskRunner() as BackgroundTaskRunner, forType: BackgroundTaskRunner.self)
+        diGraph.override(value: ReplayBackgroundDeliveryClient(network: network) as BackgroundDeliveryHttpClient, forType: BackgroundDeliveryHttpClient.self)
         ReplayNotificationCenter.startProcess()
     }
 
