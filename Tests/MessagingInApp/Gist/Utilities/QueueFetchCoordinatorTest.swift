@@ -68,7 +68,7 @@ class QueueFetchCoordinatorTest: XCTestCase {
 
     func test_begin_givenConcurrentCallersForSameIdentity_expectSingleTicket() {
         let anon = key(anonymousId: "anon-1")
-        let tickets = CioInternalCommon.Synchronized<[QueueFetchCoordinator.Ticket]>([])
+        let tickets = Synchronized<[QueueFetchCoordinator.Ticket]>([])
 
         DispatchQueue.concurrentPerform(iterations: 100) { index in
             if let ticket = sut.begin(key: anon, mustBeFresh: index.isMultiple(of: 2)) {

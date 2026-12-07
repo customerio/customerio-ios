@@ -279,10 +279,10 @@ class InAppMessageStateTests: IntegrationTest {
             applicationStateProvider: applicationStateProviderMock
         )
         // Subscribers are notified inside the dispatch, so this always holds the store's current userId.
-        let currentUserId = CioInternalCommon.Synchronized<String?>(nil)
+        let currentUserId = Synchronized<String?>(nil)
         let userIdSubscriber = InAppMessageStoreSubscriber { currentUserId.wrappedValue = $0.userId }
         await inAppMessageManager.subscribe(keyPath: \.userId, subscriber: userIdSubscriber).value
-        let userIdsWhenStopped = CioInternalCommon.Synchronized<[String?]>([])
+        let userIdsWhenStopped = Synchronized<[String?]>([])
         sseLifecycleManager.stopConnectionClosure = {
             userIdsWhenStopped.mutating { $0.append(currentUserId.wrappedValue) }
         }

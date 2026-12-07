@@ -14,7 +14,10 @@
 //  - Removed subscriptionsAutomaticallySkipRepeats as it will always be true.
 //  - Simplified subscription handling by removing unused subscription options.
 //  - Removed unused functions.
+//  - Uses Synchronized from CioInternalCommon and Swift's fatalError instead of ReSwift's copies.
 //
+
+import CioInternalCommon
 
 /**
  This class is the default implementation of the `StoreType` protocol. You will use this store in most
@@ -44,7 +47,7 @@ class Store<State: Equatable> {
 
     var subscriptions: Set<SubscriptionType> = []
 
-    private var isDispatching = Synchronized<Bool>(false)
+    private let isDispatching = Synchronized(false)
 
     public var middleware: [Middleware<State>] {
         didSet {
@@ -140,8 +143,8 @@ class Store<State: Equatable> {
 
     // swiftlint:disable:next identifier_name
     func _defaultDispatch(action: InAppMessageAction) {
-        guard !isDispatching.value else {
-            raiseFatalError(
+        guard !isDispatching.wrappedValue else {
+            fatalError(
                 "ReSwift:ConcurrentMutationError- Action has been dispatched while" +
                     " a previous action is being processed. A reducer" +
                     " is dispatching an action, or ReSwift is used in a concurrent context" +
@@ -149,9 +152,9 @@ class Store<State: Equatable> {
             )
         }
 
-        isDispatching.value { $0 = true }
+        isDispatching.wrappedValue = true
         let newState = reducer(action, state)
-        isDispatching.value { $0 = false }
+        isDispatching.wrappedValue = false
 
         state = newState
     }
