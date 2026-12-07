@@ -1,7 +1,8 @@
 name: Dismiss stale approvals
 
-# On PRs opened by Moby, dismisses approvals of earlier commits when Moby pushes, the base branch changes, or
-# the PR is reopened. Other authors' PRs skip the job. The logic lives in customerio/mobile-ci-tools.
+# On PRs opened by Moby, dismisses approvals of earlier commits when Moby pushes, and approvals given before the
+# base branch changed or the PR was reopened (a later run catches up if GitHub skipped that run). Other authors'
+# PRs skip the job. The logic lives in customerio/mobile-ci-tools.
 # `opened` dismisses nothing; it makes the check report on every PR's first commit, so it can be a required
 # check on main (a skipped job reports success).
 on:
