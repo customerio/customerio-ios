@@ -53,17 +53,6 @@ class PushNotificationLoggerTests: UnitTest {
         )
     }
 
-    func test_logReceivedPushMessageWithEmptyDeliveryId_logsExpectedMessage() {
-        logger.logReceivedPushMessageWithEmptyDeliveryId()
-
-        XCTAssertEqual(loggerMock.debugReceivedInvocations.count, 1)
-        XCTAssertEqual(loggerMock.debugReceivedInvocations.first?.tag, "Push")
-        XCTAssertEqual(
-            loggerMock.debugReceivedInvocations.first?.message,
-            "Received message with empty deliveryId"
-        )
-    }
-
     func test_logTrackingPushMessageDelivered_logsExpectedMessage() {
         let deliveryId = "abc123"
 

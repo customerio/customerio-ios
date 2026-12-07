@@ -9,8 +9,4 @@ extension UNNotificationResponse { // class provided when a push is clicked or s
     var didClickOnPush: Bool {
         actionIdentifier == UNNotificationDefaultActionIdentifier
     }
-
-    var didSwipeAwayPush: Bool {
-        actionIdentifier == UNNotificationDismissActionIdentifier
-    }
 }
