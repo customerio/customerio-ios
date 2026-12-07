@@ -900,9 +900,9 @@ class CDPInteractionDefaultConfigTests: DataPipelineInteractionTests {
         XCTAssertEqual(metricEvent.event, "Report Delivery Event")
 
         let properties = metricEvent.properties
-        XCTAssertEqual(properties?.value(forKeyPath: KeyPath("deliveryId")), givenDeliveryId)
-        XCTAssertEqual(properties?.value(forKeyPath: KeyPath("metric")), givenEvent.rawValue)
-        XCTAssertEqual(properties?.value(forKeyPath: KeyPath("recipient")), givenDeviceToken)
+        XCTAssertEqual(properties?.value(forKeyPath: JSONKeyPath("deliveryId")), givenDeliveryId)
+        XCTAssertEqual(properties?.value(forKeyPath: JSONKeyPath("metric")), givenEvent.rawValue)
+        XCTAssertEqual(properties?.value(forKeyPath: JSONKeyPath("recipient")), givenDeviceToken)
     }
 
     // MARK: Logging

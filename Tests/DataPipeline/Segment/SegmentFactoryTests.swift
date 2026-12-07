@@ -41,7 +41,7 @@ class SegmentFactoryTests: UnitTest {
         XCTAssertEqual(actual?.apiHost, expected.apiHost)
         XCTAssertEqual(actual?.cdnHost, expected.cdnHost)
         XCTAssertEqual(actual?.autoAddSegmentDestination, expected.autoAddSegmentDestination)
-        XCTAssertEqual(actual?.trackApplicationLifecycleEvents, expected.trackApplicationLifecycleEvents)
+        XCTAssertEqual(actual?.trackedApplicationLifecycleEvents, expected.trackedApplicationLifecycleEvents)
         XCTAssertEqual(actual?.flushAt, expected.flushAt)
         XCTAssertEqual(actual?.flushInterval, expected.flushInterval)
         XCTAssertEqual(actual?.operatingMode, expected.operatingMode)
