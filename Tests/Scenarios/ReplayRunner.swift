@@ -179,6 +179,9 @@ final class ReplayRunner {
         // The notification service extension's call
         case .pushDelivered(let deliveryId, let token):
             MessagingPush.shared.didReceive(ReplayNotifications.request(deliveryId: deliveryId, token: token)) { _ in }
+        // What the app's `didReceiveRemoteNotification` passes to the push module for a silent push
+        case .silentPush(let deliveryId, let token):
+            _ = MessagingPush.shared.handleBackgroundPush(userInfo: ReplayNotifications.silentPushUserInfo(deliveryId: deliveryId, token: token))
         case .pushOpened(let deliveryId, let token): openPush(deliveryId: deliveryId, token: token)
         case .appBackgrounded: LifecycleLaunch.leave()
         case .appForegrounded: LifecycleLaunch.returnTo()

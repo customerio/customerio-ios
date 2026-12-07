@@ -17,6 +17,15 @@ enum ReplayNotifications {
         return UNNotificationRequest(identifier: "replay-\(deliveryId)", content: content, trigger: nil)
     }
 
+    /// What APNs hands the app for a Customer.io silent push: no alert, background keys for the delivery.
+    static func silentPushUserInfo(deliveryId: String, token: String) -> [AnyHashable: Any] {
+        [
+            "aps": ["content-available": 1],
+            "CIO-Background-Delivery-ID": deliveryId,
+            "CIO-Background-Delivery-Token": token
+        ]
+    }
+
     /// The default tap on `request`. The OS has no public way to build one, so it is decoded from the
     /// fields it archives (`ArchivedFields`), as tests build one elsewhere.
     static func tap(_ request: UNNotificationRequest) -> UNNotificationResponse? {

@@ -29,6 +29,9 @@ enum Input: Equatable {
     case pushToken(Data)
     /// A Customer.io push arrives, and the notification service extension's call runs.
     case pushDelivered(deliveryId: String, token: String)
+    /// A Customer.io silent push arrives, and the app hands it to `handleBackgroundPush`, as its delegate's
+    /// `didReceiveRemoteNotification` does.
+    case silentPush(deliveryId: String, token: String)
     /// The user taps a Customer.io push, and the OS calls the notification center's delegate.
     case pushOpened(deliveryId: String, token: String)
     /// The user leaves the app: UIKit posts that it resigns active and enters the background.

@@ -80,6 +80,7 @@ enum DataPipelinesVocabulary {
         "os.push_permission": ["granted"],
         "os.push_token": ["token"],
         "os.push_delivered": ["delivery", "token"],
+        "os.silent_push": ["delivery", "token"],
         "os.push_opened": ["delivery", "token"],
         "os.app_backgrounded": [],
         "os.app_foregrounded": [],

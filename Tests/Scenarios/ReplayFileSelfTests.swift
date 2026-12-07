@@ -84,11 +84,13 @@ struct ReplayFileSelfTests {
         let fileScenario = try scenario(
             #"{"k":"when","at":1.0,"ev":"os.push_token","token":"a1B2"}"#,
             #"{"k":"when","at":1.0,"ev":"os.push_delivered","delivery":"d1","token":"a1a1a1a1"}"#,
+            #"{"k":"when","at":1.0,"ev":"os.silent_push","delivery":"d2","token":"a1a1a1a1"}"#,
             #"{"k":"when","at":1.0,"ev":"os.push_opened","delivery":"d1","token":"a1a1a1a1"}"#
         )
         #expect(fileScenario.groups[1].inputs.map(\.feed) == [
             .pushToken(Data([0xA1, 0xB2])),
             .pushDelivered(deliveryId: "d1", token: "a1a1a1a1"),
+            .silentPush(deliveryId: "d2", token: "a1a1a1a1"),
             .pushOpened(deliveryId: "d1", token: "a1a1a1a1")
         ])
         #expect(fileScenario.unsupported.isEmpty)

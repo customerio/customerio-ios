@@ -245,6 +245,7 @@ struct FileScenario {
             }
             return .pushToken(token)
         case "os.push_delivered": return .pushDelivered(deliveryId: fields["delivery"] ?? "", token: fields["token"] ?? "")
+        case "os.silent_push": return .silentPush(deliveryId: fields["delivery"] ?? "", token: fields["token"] ?? "")
         case "os.push_opened": return .pushOpened(deliveryId: fields["delivery"] ?? "", token: fields["token"] ?? "")
         case "os.app_backgrounded": return .appBackgrounded
         case "os.app_foregrounded": return .appForegrounded
