@@ -59,32 +59,9 @@ e2e-inbox:
 e2e-remote:
 	./Apps/APN-UIKit/.maestro/e2e.sh --profile remote
 
-# Check what code has not yet had documentation written for it. 
-
 # Generate API documentation for all modules using sourcekitten and format with Ruby script
 generate_api_docs:
 	./scripts/generate-api-docs.sh
-# Jazzy is a great tool that generates docs, yes, but also tells you what public facing code is missing docs. 
-# This command will simply show you the output of the undocumented code of jazzy. It's not the most human-readable but it will do for now. 
-check-undocumented:
-	jazzy --module CioDataPipelines --swift-build-tool spm --output /tmp/CioDataPipelinesDocs > /dev/null 2>&1 && cat /tmp/CioDataPipelinesDocs/undocumented.json
-	jazzy --module CioMessagingPush --swift-build-tool spm --output /tmp/CioMessagingPushDocs > /dev/null 2>&1 && cat /tmp/CioMessagingPushDocs/undocumented.json
-
-# generates code reference docs for project 
-doc: 
-	jazzy --module CioDataPipelines --output /tmp/CioDataPipelinesDocs
-	jazzy --module CioMessagingPushAPN --output /tmp/CioMessagingPushAPNDocs
-	jazzy --module CioMessagingPushFCM --output /tmp/CioMessagingPushFCMDocs
-	jazzy --module CioMessagingInApp --output /tmp/CioMessagingInApp
-
-# generates code reference docs with all modules *combined* together. 
-doc_combined:
-	mkdir -p .build/sourcekitten/
-	sourcekitten doc --module-name CioDataPipelines -- -scheme Customer.io-Package -destination 'platform=iOS Simulator,name=iPhone 8' > .build/sourcekitten/DataPipelines.json
-	sourcekitten doc --module-name CioMessagingPushAPN -- -scheme Customer.io-Package -destination 'platform=iOS Simulator,name=iPhone 8' > .build/sourcekitten/MessagingPushAPN.json
-	sourcekitten doc --module-name CioMessagingPushFCM -- -scheme Customer.io-Package -destination 'platform=iOS Simulator,name=iPhone 8' > .build/sourcekitten/MessagingPushFCM.json
-	sourcekitten doc --module-name CioMessagingInApp -- -scheme Customer.io-Package -destination 'platform=iOS Simulator,name=iPhone 8' > .build/sourcekitten/MessagingInApp.json
-	jazzy --title "Customer.io iOS SDK" --sourcekitten-sourcefile .build/sourcekitten/MessagingInApp.json,.build/sourcekitten/MessagingPushAPN.json,.build/sourcekitten/MessagingPushFCM.json,.build/sourcekitten/DataPipelines.json, --output /tmp/foodocs
 
 # Setup a sample app for you to then compile. 
 # 
