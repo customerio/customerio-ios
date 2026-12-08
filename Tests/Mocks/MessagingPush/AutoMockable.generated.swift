@@ -491,9 +491,6 @@ class PushNotificationLoggerMock: @unchecked Sendable, PushNotificationLogger, M
         _logReceivedNonCioPushMessageCallsCount.wrappedValue = 0
 
         mockCalled = false // do last as resetting properties above can make this true
-        _logReceivedPushMessageWithEmptyDeliveryIdCallsCount.wrappedValue = 0
-
-        mockCalled = false // do last as resetting properties above can make this true
         _logTrackingPushMessageDeliveredCallsCount.wrappedValue = 0
         _logTrackingPushMessageDeliveredReceivedArguments.wrappedValue = nil
         _logTrackingPushMessageDeliveredReceivedInvocations.wrappedValue = []
@@ -620,31 +617,6 @@ class PushNotificationLoggerMock: @unchecked Sendable, PushNotificationLogger, M
         mockCalled = true
         _logReceivedNonCioPushMessageCallsCount += 1
         logReceivedNonCioPushMessageClosure?()
-    }
-
-    // MARK: - logReceivedPushMessageWithEmptyDeliveryId
-
-    /// Number of times the function was called.
-    private let _logReceivedPushMessageWithEmptyDeliveryIdCallsCount: CioInternalCommon.Synchronized<Int> = .init(0)
-    var logReceivedPushMessageWithEmptyDeliveryIdCallsCount: Int {
-        _logReceivedPushMessageWithEmptyDeliveryIdCallsCount.wrappedValue
-    }
-
-    /// `true` if the function was ever called.
-    var logReceivedPushMessageWithEmptyDeliveryIdCalled: Bool {
-        logReceivedPushMessageWithEmptyDeliveryIdCallsCount > 0
-    }
-
-    /**
-     Set closure to get called when function gets called. Great way to test logic or return a value for the function.
-     */
-    var logReceivedPushMessageWithEmptyDeliveryIdClosure: (() -> Void)?
-
-    /// Mocked function for `logReceivedPushMessageWithEmptyDeliveryId()`. Your opportunity to return a mocked value and check result of mock in test code.
-    func logReceivedPushMessageWithEmptyDeliveryId() {
-        mockCalled = true
-        _logReceivedPushMessageWithEmptyDeliveryIdCallsCount += 1
-        logReceivedPushMessageWithEmptyDeliveryIdClosure?()
     }
 
     // MARK: - logTrackingPushMessageDelivered

@@ -1,3 +1,42 @@
+> [!IMPORTANT]
+> CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
+
+## [5.4.5](https://github.com/customerio/customerio-ios/compare/5.4.4...5.4.5) (2026-12-03)
+
+### Bug Fixes
+
+* **in-app:** keep SSE deliveries in the queue body a 304 replays ([#1419](https://github.com/customerio/customerio-ios/issues/1419)) ([f599868](https://github.com/customerio/customerio-ios/commit/f5998683f8223881b0b7a3b2854cc4d08835fc36))
+
+## [5.4.4](https://github.com/customerio/customerio-ios/compare/5.4.3...5.4.4) (2026-12-03)
+
+### Bug Fixes
+
+* expose internal Swift products only to our own CI jobs ([#1426](https://github.com/customerio/customerio-ios/issues/1426)) ([8c0f5aa](https://github.com/customerio/customerio-ios/commit/8c0f5aa8e0ec9305b4677013ae6dadf87faf84eb))
+
+## [5.4.3](https://github.com/customerio/customerio-ios/compare/5.4.2...5.4.3) (2026-12-03)
+
+### Bug Fixes
+
+* keep in-app SSE retrying when a stop and start overlap ([#1424](https://github.com/customerio/customerio-ios/issues/1424)) ([1c72600](https://github.com/customerio/customerio-ios/commit/1c726008460ac2164d9c3504a0ebe3ad377dc7e2))
+
+## [5.4.2](https://github.com/customerio/customerio-ios/compare/5.4.1...5.4.2) (2026-12-03)
+
+### Bug Fixes
+
+* create Live Activity push-to-start streams one at a time ([#1425](https://github.com/customerio/customerio-ios/issues/1425)) ([f91ea92](https://github.com/customerio/customerio-ios/commit/f91ea9247f94b2dc7e7924d999486cd50aa1696d))
+
+## [5.4.1](https://github.com/customerio/customerio-ios/compare/5.4.0...5.4.1) (2026-12-01)
+
+### Bug Fixes
+
+* allow LDSwiftEventSource 3.4.x so apps using LaunchDarkly 11.7+ resolve ([#1421](https://github.com/customerio/customerio-ios/issues/1421)) ([073c3b3](https://github.com/customerio/customerio-ios/commit/073c3b3ee0575347697e3208653f050925a3a09d))
+
+## [5.4.0](https://github.com/customerio/customerio-ios/compare/5.3.2...5.4.0) (2026-11-30)
+
+### Features
+
+* add a MessagingPush Swift package product ([#1408](https://github.com/customerio/customerio-ios/issues/1408)) ([3396e18](https://github.com/customerio/customerio-ios/commit/3396e18f7f2fa24ab09a752c72545fd5b5f169b8))
+
 ## [5.3.2](https://github.com/customerio/customerio-ios/compare/5.3.1...5.3.2) (2026-11-27)
 
 ### Bug Fixes

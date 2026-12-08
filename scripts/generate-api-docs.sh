@@ -22,6 +22,7 @@ FORMATTER_SCRIPT="./scripts/format-api-docs.rb"
 # Public modules (always available)
 declare -a PUBLIC_MODULES=(
     "DataPipelines:CioDataPipelines"
+    "MessagingPush:CioMessagingPush"
     "MessagingPushAPN:CioMessagingPushAPN"
     "MessagingPushFCM:CioMessagingPushFCM"
     "CioFirebaseWrapper:CioFirebaseWrapper"
@@ -34,21 +35,12 @@ declare -a PUBLIC_MODULES=(
     "LiveActivities_Templates:CioLiveActivities_Templates"
 )
 
-# Internal modules (only available when CI environment variable is set)
-# These are conditionally added to Package.swift products array in CI
-declare -a INTERNAL_MODULES=()
-
-# Check if we're in CI environment, these modules are only added on CI as products, check Package.swift
-if [ -n "$CI" ]; then
-    echo -e "${GREEN}✅ Internal modules detected - adding to generation list${NC}"
-    INTERNAL_MODULES+=(
-        "InternalCommon:CioInternalCommon"
-        "Migration:CioTrackingMigration"
-        "Customer.io-Package:CioMessagingPush"
-    )
-else
-    echo -e "${YELLOW}⚠️  Internal modules not available (not in CI environment)${NC}"
-fi
+# Internal modules. Package.swift only makes them products (which is what gives them a scheme) when this variable is set.
+export CUSTOMERIO_EXPOSE_INTERNAL_PRODUCTS=1
+declare -a INTERNAL_MODULES=(
+    "InternalCommon:CioInternalCommon"
+    "Migration:CioTrackingMigration"
+)
 
 # Combine all modules
 declare -a MODULES=("${PUBLIC_MODULES[@]}" "${INTERNAL_MODULES[@]}")
@@ -147,7 +139,7 @@ for module_config in "${MODULES[@]}"; do
         fi
         
         echo -e "${YELLOW}   💡 Try running manually to debug:${NC}"
-        echo -e "${YELLOW}      sourcekitten doc --module-name \"$module_name\" -- -scheme \"$scheme_name\" -destination \"$DESTINATION\" 2>/tmp/sourcekitten_error_${module_name}.log${NC}"
+        echo -e "${YELLOW}      CUSTOMERIO_EXPOSE_INTERNAL_PRODUCTS=1 sourcekitten doc --module-name \"$module_name\" -- -scheme \"$scheme_name\" -destination \"$DESTINATION\" 2>/tmp/sourcekitten_error_${module_name}.log${NC}"
         
         # Track this failure
         FAILED_MODULES+=("$module_name (sourcekitten failed)")

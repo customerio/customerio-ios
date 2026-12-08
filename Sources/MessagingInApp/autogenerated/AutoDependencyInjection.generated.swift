@@ -291,7 +291,7 @@ extension DIGraphShared {
     }
 
     private func _get_sseConnectionManagerProtocol() -> SseConnectionManagerProtocol {
-        SseConnectionManager(logger: logger, inAppMessageManager: inAppMessageManager, sseService: sseServiceProtocol, retryHelper: sseRetryHelperProtocol, heartbeatTimer: heartbeatTimerProtocol)
+        SseConnectionManager(logger: logger, inAppMessageManager: inAppMessageManager, queueManager: queueManager, sseService: sseServiceProtocol, retryHelper: sseRetryHelperProtocol, heartbeatTimer: heartbeatTimerProtocol)
     }
 
     // SseRetryHelperProtocol
@@ -304,16 +304,10 @@ extension DIGraphShared {
         SseRetryHelper(logger: logger, sleeper: sleeper)
     }
 
-    // SseServiceProtocol (singleton)
+    // SseServiceProtocol (custom. property getter provided via extension)
     var sseServiceProtocol: SseServiceProtocol {
         getOverriddenInstance() ??
-            getSingletonOrCreate {
-                _get_sseServiceProtocol()
-            }
-    }
-
-    private func _get_sseServiceProtocol() -> SseServiceProtocol {
-        SseService(logger: logger)
+            customSseServiceProtocol
     }
 
     // VisualInboxRepository (singleton)

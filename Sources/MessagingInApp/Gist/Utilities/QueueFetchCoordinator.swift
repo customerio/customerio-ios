@@ -53,7 +53,7 @@ final class QueueFetchCoordinator {
         var nextId = 0
     }
 
-    private let state = CioInternalCommon.Synchronized(State())
+    private let state = Synchronized(State())
 
     /// Returns a ticket when the caller should send a request, or nil when a request for the same
     /// identity is already in flight.

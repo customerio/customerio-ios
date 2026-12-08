@@ -16,6 +16,9 @@ import Foundation
 // Therefore, it's important that we only expose modules that we want customers to use. Internal modules should not be included in this array.
 var products: [PackageDescription.Product] = [
     .library(name: "DataPipelines", targets: ["CioDataPipelines"]),
+    // Core push module, for apps that link no push provider product (APN or FCM) and still track push metrics or
+    // receive Customer.io push through a wrapper SDK. MessagingPushAPN and MessagingPushFCM already include it.
+    .library(name: "MessagingPush", targets: ["CioMessagingPush"]),
     .library(name: "MessagingPushAPN", targets: ["CioMessagingPushAPN"]),
     .library(name: "MessagingPushFCM", targets: ["CioMessagingPushFCM"]),
     // Firebase adapter for MessagingPushFCM, previously the separate customerio-ios-fcm package. It declares no Firebase
@@ -30,12 +33,12 @@ var products: [PackageDescription.Product] = [
     .library(name: "LiveActivities_Templates", targets: ["CioLiveActivities_Templates"])
 ]
 
-// When we execute the automated test suite, we use tools to determine the code coverage of our tests. 
-// Xcode generates this code coverage report for us, for all of the products in this Package.swift file. 
-// It's important that we track the test code coverage of our internal modules, but we don't want to expose internal modules to customers when they install our SDK. 
-// Therefore, we dynamically modify the products array to include the internal modules only when executing the test suite and generating code coverage reports.
-if (ProcessInfo.processInfo.environment["CI"] != nil) { // true if running on a CI machine. Important this is false for a customer trying to install our SDK on their machine. 
-    // append all internal modules to the products array.
+// We don't want to expose internal modules to customers when they install our SDK, but two of our own jobs need them as products:
+// - the test coverage report only gives a module its own entry when it's a product (fastlane/Scanfile sets the variable);
+// - the API baselines need a scheme per module, and Xcode only creates schemes for products (scripts/generate-api-docs.sh sets it).
+// Don't use `CI` here: almost every CI service sets it, so customers would see a different product list on their CI machines
+// than on their laptops.
+if (ProcessInfo.processInfo.environment["CUSTOMERIO_EXPOSE_INTERNAL_PRODUCTS"] != nil) {
     products.append(.library(name: "InternalCommon", targets: ["CioInternalCommon"]))
     products.append(.library(name: "Migration", targets: ["CioTrackingMigration"]))
 }
@@ -57,9 +60,10 @@ let package = Package(
         .package(name: "CioAnalytics", url: "https://github.com/customerio/cdp-analytics-swift.git", .exact("1.7.3+cio.1")),
         
         // SSE (Server-Sent Events) client for real-time in-app messaging.
-        // Kept below 3.4.0, matching the podspec. 3.4.0 changes how a server-closed stream is reported,
-        // so bump it deliberately.
-        .package(url: "https://github.com/LaunchDarkly/swift-eventsource.git", .upToNextMinor(from: "3.3.0")),
+        // Allows 3.3.x and 3.4.x, matching the podspec. 3.4.0 reports a server-closed stream to the
+        // connection error handler before `onClosed`, and `SseConnectionManager` handles both. Apps that also
+        // use LaunchDarkly's iOS SDK 11.7 or later need 3.4.0. Check what 3.5 changes before allowing it.
+        .package(url: "https://github.com/LaunchDarkly/swift-eventsource.git", "3.3.0"..<"3.5.0"),
 
         // Jist SwiftUI renderer used by the Visual Inbox overlay (`CioMessagingInbox`).
         // Published release from the Jist monorepo (its root Package.swift exposes the `Jist` product;
@@ -127,7 +131,10 @@ let package = Package(
         // Messaging Push 
         .target(name: "CioMessagingPush",
                 dependencies: ["CioInternalCommon"],
-                path: "Sources/MessagingPush"),
+                path: "Sources/MessagingPush",
+                resources: [
+                    .process("Resources/PrivacyInfo.xcprivacy"),
+                ]),
         .testTarget(name: "MessagingPushTests",
                     dependencies: ["CioMessagingPush", "SharedTests", "CioInternalCommonMocks", "CioMessagingPushMocks"],
                     path: "Tests/MessagingPush"),

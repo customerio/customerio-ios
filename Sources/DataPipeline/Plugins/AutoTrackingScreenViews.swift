@@ -20,9 +20,6 @@ public class AutoTrackingScreenViews: UtilityPlugin {
         diGraph.autoTrackingScreenViewStore
     }
 
-    static let notificationName = Notification.Name(rawValue: "AutoTrackingScreenViewsNotification")
-    static let screenNameKey = "name"
-
     #if canImport(UIKit)
     /**
      Filter automatic screenview events to remove events that are irrelevant to your app.
