@@ -5,6 +5,30 @@ public enum CioMessagingPush.AppDelegateSwizzler {
 	public fun func swizzleDidRegisterForRemoteNotifications(of appDelegate: UIApplicationDelegate?, handler: @escaping (UIApplication, Data) -> Unit);
 	public fun func swizzleDidFailToRegisterForRemoteNotifications(of appDelegate: UIApplicationDelegate?, handler: @escaping (UIApplication, Error) -> Unit);
 }
+public open class CioMessagingPush.CioNotificationCenterDelegate {
+	public fun init(messagingPush: MessagingPushInstance, config: ConfigInstance?, wrappedDelegate: UNUserNotificationCenterDelegate?);
+	public open fun func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Unit);
+	public open fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Unit);
+	public open fun func userNotificationCenter(_ center: UNUserNotificationCenter, openSettingsFor notification: UNNotification?);
+}
+public open class CioMessagingPush.CioProviderAgnosticAppDelegate {
+	public final val messagingPush: any MessagingPushInstance;
+	public final val logger: any Logger;
+	public var implementedOptionalMethods: Set<Selector>;
+	public var config: (() -> MessagingPushConfigOptions)?;
+	public fun override convenience init();
+	public fun init(messagingPush: MessagingPushInstance, appDelegate: CioAppDelegateType? = nil, config: ConfigInstance? = nil, logger: Logger);
+	public open fun func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: List<UIApplication.LaunchOptionsKey: Any>?) -> Boolean;
+	public open fun func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data);
+	public open fun func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error);
+	public fun override func conforms(to aProtocol: Protocol) -> Boolean;
+	public fun override func responds(to aSelector: Selector!) -> Boolean;
+	public fun override func forwardingTarget(for aSelector: Selector!) -> Any?;
+}
+public extension CioMessagingPush.CioProviderAgnosticAppDelegate {
+	public open fun func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping (List<any UIUserActivityRestoring>?) -> Unit) -> Boolean;
+	public open fun func application(_ app: UIApplication, open url: URL, options: List<UIApplication.OpenURLOptionsKey: Any> = List<:>) -> Boolean;
+}
 public final class CioMessagingPush.CustomerIOBackgroundPush {
 	public final val deliveryID: String;
 	public final val deliveryToken: String;

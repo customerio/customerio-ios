@@ -489,6 +489,15 @@ public final class CioInternalCommon.MockCollection {
 	public fun func add(mocks: List<Mock>);
 	public fun func resetAll();
 }
+public open class CioInternalCommon.ModuleTopLevelObject {
+	public var hasBeenInitialized: Boolean;
+	public var _implementation: ImplementationClass?;
+	public var implementation: ImplementationClass?;
+	public final val moduleName: String;
+	public open var logger: any Logger;
+	public fun init(moduleName: String, implementation: ImplementationClass? = nil);
+	public fun func initializeModuleIfNotAlready(_ blockToInitializeModule: () -> ImplementationClass);
+}
 public final class CioInternalCommon.NewSubscriptionEvent {
 	public final val storageId: String;
 	public final val params: List<String : String>;
