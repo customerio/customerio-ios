@@ -28,7 +28,7 @@ struct InboxBellGlyphView: View {
             // children — so the plain initializer makes VoiceOver announce "cio-inbox-bell" whenever
             // the host configures no labels and branding supplies no SVG. Decorative keeps the glyph
             // out of the accessibility tree, leaving the button unnamed as intended.
-            Image(decorative: "cio-inbox-bell", bundle: .cioInboxResources)
+            Image(decorative: "cio-inbox-bell", bundle: .module)
                 .renderingMode(.template)
                 .resizable()
                 .aspectRatio(contentMode: .fit)

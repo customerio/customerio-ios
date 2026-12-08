@@ -200,7 +200,7 @@ class GistQueueFetchTest: UnitTest {
 
 /// Records queue requests without sending them; the test completes each one explicitly.
 private class QueueManagerSpy: QueueManager {
-    private let completions = CioInternalCommon.Synchronized<[(Result<[Message]?, Error>) -> Void]>([])
+    private let completions = Synchronized<[(Result<[Message]?, Error>) -> Void]>([])
 
     var pendingCompletions: [(Result<[Message]?, Error>) -> Void] {
         completions.wrappedValue

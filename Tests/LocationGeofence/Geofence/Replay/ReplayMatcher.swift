@@ -44,10 +44,6 @@ enum ReplayMatcher {
         return "    drive\(String(repeating: " ", count: 42))replay\n" + rows.joined(separator: "\n")
     }
 
-    static func grouped(_ expected: [Scenario.Record], stimuli: [TimeInterval]) -> [Int] {
-        expected.map { record in stimuli.lastIndex { $0 <= record.at } ?? 0 }
-    }
-
     static func compare(
         expected: [Scenario.Record],
         actual: [[String: String]],

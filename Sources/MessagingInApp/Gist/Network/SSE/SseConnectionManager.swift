@@ -48,7 +48,7 @@ protocol SseConnectionManagerProtocol: AutoMockable {
 /// - CONNECTING -> CONNECTED (ConnectionOpenEvent/CONNECTED event from server)
 /// - CONNECTED -> DISCONNECTING (stopConnection)
 /// - CONNECTING/CONNECTED -> DISCONNECTED (ConnectionFailedEvent/ConnectionClosedEvent from SseService)
-/// - DISCONNECTING -> DISCONNECTED (stopConnection completes, or ConnectionClosedEvent if disconnect() was called)
+/// - DISCONNECTING -> DISCONNECTED (stopConnection completes)
 ///
 /// ## Task lifecycle:
 ///
@@ -58,17 +58,18 @@ protocol SseConnectionManagerProtocol: AutoMockable {
 /// - Cancelled: In `stopConnection()` or when starting a new connection attempt
 ///
 /// **retryTask (Retry Decision Collector)**:
-/// - Starts: When `subscribeToRetryDecisions()` is called (during `startConnection()`)
+/// - Starts: When `subscribeToRetryDecisions(_:)` is called (during `startConnection()`)
 /// - Purpose: Collects retry decisions from `SseRetryHelper` and acts on them (start connection, fallback to polling)
 /// - Cancelled: In `stopConnection()` when explicitly stopping the connection (matches Android's behavior)
 ///
 /// **HeartbeatTimer**:
 /// - Started: In `setupSuccessfulConnection()` when connection is confirmed (ConnectionOpenEvent/CONNECTED event)
-/// - Reset: In `handleConnectionFailure()`, `cleanupForReconnect()`, `handleCompleteFailure()`, and `ConnectionClosedEvent` handler
+/// - Reset: In `handleConnectionFailure()`, `cleanupForReconnect()`, and `handleCompleteFailure()`
 /// - Purpose: Monitors server heartbeats and triggers timeout if no heartbeat received within the timeout period
 actor SseConnectionManager: SseConnectionManagerProtocol {
     private let logger: Logger
     private let inAppMessageManager: InAppMessageManager
+    private let queueManager: QueueManager
     private let sseService: SseServiceProtocol
     private let retryHelper: SseRetryHelperProtocol
     private let heartbeatTimer: HeartbeatTimerProtocol
@@ -90,12 +91,14 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
     init(
         logger: Logger,
         inAppMessageManager: InAppMessageManager,
+        queueManager: QueueManager,
         sseService: SseServiceProtocol,
         retryHelper: SseRetryHelperProtocol,
         heartbeatTimer: HeartbeatTimerProtocol
     ) {
         self.logger = logger
         self.inAppMessageManager = inAppMessageManager
+        self.queueManager = queueManager
         self.sseService = sseService
         self.retryHelper = retryHelper
         self.heartbeatTimer = heartbeatTimer
@@ -122,18 +125,11 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
     /// Starts an SSE connection to the queue consumer API.
     /// This method is idempotent - calling it multiple times while connected/connecting is safe.
     ///
-    /// Fetches the current state from InAppMessageManager to establish the connection.
+    /// The connection attempt fetches the current state from InAppMessageManager.
     /// Allows connection attempts from DISCONNECTING state - the old connection's event collection
     /// will be cancelled, so we won't receive disconnected events from the old connection.
     func startConnection() async {
         logger.logWithModuleTag("SSE Manager: startConnection called", level: .info)
-
-        // Ensure heartbeat callback is set up (idempotent - safe to call multiple times)
-        await setHeartbeatCallback()
-
-        // Fetch current state from manager
-        let state = await inAppMessageManager.state
-        logger.logWithModuleTag("SSE Manager: useSse=\(state.useSse), userId=\(state.userId ?? "nil"), anonymousId=\(state.anonymousId ?? "nil")", level: .debug)
 
         // Check if already active
         if connectionState == .connecting || connectionState == .connected {
@@ -141,8 +137,8 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             return
         }
 
-        // Increment generation for new connection - this must happen BEFORE any await
-        // so that stopConnection() captures the correct generation
+        // Claim the generation and the connecting state BEFORE any await, so that a stopConnection() or a newer start
+        // running during the awaits below captures this generation and supersedes this start.
         activeConnectionGeneration += 1
         let generation = activeConnectionGeneration
 
@@ -154,11 +150,21 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         // Update state to connecting
         updateConnectionState(.connecting)
 
-        // Set the active generation in retry helper
-        await retryHelper.setActiveGeneration(generation)
+        // Ensure heartbeat callback is set up (idempotent - safe to call multiple times)
+        await setHeartbeatCallback()
 
-        // Ensure retry decision collector is running with fresh stream
-        await subscribeToRetryDecisions()
+        // The helper returns no stream if a newer generation reached it first.
+        let retryDecisions = await retryHelper.createNewRetryStream(generation: generation)
+
+        // A stop, or a stop and a newer start, can run during the awaits above. Going on then would connect after the
+        // stop, or replace the newer attempt's retry collector and stream task, so that its retries go unhandled or a
+        // later stop can't cancel them. Nothing below awaits, so this check still holds when the tasks are replaced.
+        guard let retryDecisions = retryDecisions, generation == activeConnectionGeneration, connectionState == .connecting else {
+            logger.logWithModuleTag("SSE Manager: Start of generation \(generation) superseded during setup, not connecting", level: .debug)
+            return
+        }
+
+        subscribeToRetryDecisions(retryDecisions)
 
         // Start the connection
         startStreamTask(generation: generation)
@@ -234,6 +240,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         // Fetch current state from manager
         let state = await inAppMessageManager.state
+        let streamKey = QueueFetchKey(state: state)
 
         let eventStream = await sseService.connect(state: state, connectionId: generation)
 
@@ -253,7 +260,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
                 return
             }
 
-            await handleEvent(event, generation: generation)
+            await handleEvent(event, generation: generation, streamKey: streamKey)
         }
 
         // Stream ended - pass attempt and generation to verify it's still current
@@ -262,13 +269,13 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
     // MARK: - Event Handlers
 
-    private func handleEvent(_ event: SseEvent, generation: UInt64) async {
+    private func handleEvent(_ event: SseEvent, generation: UInt64, streamKey: QueueFetchKey?) async {
         switch event {
         case .connectionOpen:
             await handleConnectionOpen(generation: generation)
 
         case .serverEvent(let serverEvent):
-            await handleServerEvent(serverEvent, generation: generation)
+            await handleServerEvent(serverEvent, generation: generation, streamKey: streamKey)
 
         case .connectionFailed(let error):
             await handleConnectionFailed(error, generation: generation)
@@ -310,32 +317,21 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         logger.logWithModuleTag("SSE Manager: Connection closed", level: .info)
 
-        // Check if this is an unexpected close (still in connected/connecting state)
-        // vs a close following an error (already in disconnected state from handleConnectionFailed)
-        // vs an intentional stop (in disconnecting state from stopConnection)
+        // A close is unexpected while still connecting or connected. It needs nothing after a failure
+        // (already disconnected by handleConnectionFailed) or an intentional stop (disconnecting).
         //
-        // On iOS, URLSession reports server-initiated closes as didCompleteWithError(error: nil),
-        // which triggers onClosed() without going through the error handler. This differs from
-        // Android/OkHttp where such closes throw StreamClosedByServerException and go through
-        // the error path. We need to treat unexpected closes as retriable errors to match
-        // Android's behavior.
-        let wasUnexpectedClose = connectionState == .connecting || connectionState == .connected
-
-        // Reset heartbeat timer when connection closes
-        await heartbeatTimer.reset(generation: generation)
-
-        updateConnectionState(.disconnected)
-
-        // If connection closed unexpectedly (not following an error or intentional stop),
-        // treat it as a retriable network error
-        if wasUnexpectedClose {
-            logger.logWithModuleTag("SSE Manager: ⚠️ Unexpected connection close - treating as retriable error", level: .info)
-            let error = SseError.networkError(message: "Connection closed unexpectedly", underlyingError: nil)
-            await retryHelper.scheduleRetry(error: error, generation: generation)
-        }
+        // iOS retries an unexpected close on purpose, through the same path as a retryable network error.
+        // A server ending the stream is routine, so it logs at info rather than error.
+        //
+        // handleConnectionFailed checks and updates the state before it awaits anything, so a close that
+        // follows a failure (a network error on an open stream) is ignored. Awaiting before that check would
+        // let the failure's retry start the next connection in between, and the close would then mark that
+        // connection disconnected.
+        let error = SseError.networkError(message: "Connection closed unexpectedly", underlyingError: nil)
+        await handleConnectionFailed(error, generation: generation, logLevel: .info)
     }
 
-    private func handleConnectionFailed(_ error: SseError, generation: UInt64) async {
+    private func handleConnectionFailed(_ error: SseError, generation: UInt64, logLevel: CioLogLevel = .error) async {
         // Verify generation is still current
         guard generation == activeConnectionGeneration else {
             logger.logWithModuleTag("SSE Manager: Ignoring failure for stale generation \(generation)", level: .debug)
@@ -348,7 +344,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             return
         }
 
-        logger.logWithModuleTag("SSE Manager: ✗ Connection failed: \(error.message), retryable: \(error.shouldRetry)", level: .error)
+        logger.logWithModuleTag("SSE Manager: ✗ Connection failed: \(error.message), retryable: \(error.shouldRetry)", level: logLevel)
         logger.logWithModuleTag("SSE Manager: Error type: \(error.errorType)", level: .debug)
 
         // Cleanup between retries
@@ -362,7 +358,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
     // MARK: - Server Event Handlers
 
-    private func handleServerEvent(_ event: ServerEvent, generation: UInt64) async {
+    private func handleServerEvent(_ event: ServerEvent, generation: UInt64, streamKey: QueueFetchKey?) async {
         guard generation == activeConnectionGeneration else { return }
 
         logger.logWithModuleTag("SSE Manager: ← Server event '\(event.eventType)'", level: .info)
@@ -382,10 +378,10 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
             await handleHeartbeatEvent(event, generation: generation)
 
         case .messages:
-            handleMessagesEvent(event)
+            await handleMessagesEvent(event, streamKey: streamKey)
 
         case .inboxMessages:
-            handleInboxMessagesEvent(event)
+            await handleInboxMessagesEvent(event, streamKey: streamKey)
 
         case .ttlExceeded:
             logger.logWithModuleTag("SSE Manager: TTL exceeded - reconnecting", level: .info)
@@ -418,7 +414,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         await heartbeatTimer.startTimer(timeoutSeconds: timeoutWithBuffer, generation: generation)
     }
 
-    private func handleMessagesEvent(_ event: ServerEvent) {
+    private func handleMessagesEvent(_ event: ServerEvent, streamKey: QueueFetchKey?) async {
         logger.logWithModuleTag("SSE Manager: Message event received", level: .info)
 
         guard let messages = event.messages, !messages.isEmpty else {
@@ -430,9 +426,10 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         // Dispatch to message queue processor (same as polling does)
         inAppMessageManager.dispatch(action: .processMessageQueue(messages: messages))
+        await queueManager.cacheSseMessages(.inApp, messagesJson: event.data, streamKey: streamKey, currentState: inAppMessageManager.state)
     }
 
-    private func handleInboxMessagesEvent(_ event: ServerEvent) {
+    private func handleInboxMessagesEvent(_ event: ServerEvent, streamKey: QueueFetchKey?) async {
         logger.logWithModuleTag("SSE Manager: Inbox messages event received", level: .info)
 
         guard let inboxMessages = event.inboxMessages else {
@@ -444,6 +441,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
         // Dispatch to inbox message processor (same as polling does)
         inAppMessageManager.dispatch(action: .processInboxMessages(messages: inboxMessages))
+        await queueManager.cacheSseMessages(.inbox, messagesJson: event.data, streamKey: streamKey, currentState: inAppMessageManager.state)
     }
 
     // MARK: - Heartbeat Timeout Handler
@@ -465,17 +463,13 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
 
     // MARK: - Retry Logic
 
-    /// Sets up subscription to retry decisions from SseRetryHelper.
-    /// Creates a fresh stream for each connection cycle to avoid AsyncStream exhaustion issues.
-    private func subscribeToRetryDecisions() async {
-        // Cancel existing retry task - it will exit when old stream is finished
+    /// Replaces the retry decision collector with one for `stream`, the fresh stream of the connection cycle being
+    /// started. A fresh stream per cycle avoids AsyncStream exhaustion issues.
+    private func subscribeToRetryDecisions(_ stream: AsyncStream<(RetryDecision, UInt64)>) {
+        // Cancel existing retry task - its stream was finished when the helper created this one
         retryTask?.cancel()
-        retryTask = nil
 
         logger.logWithModuleTag("SSE Manager: Setting up retry decision subscription", level: .debug)
-
-        // Get FRESH stream - this also finishes any old stream, causing old iterators to exit
-        let stream = await retryHelper.createNewRetryStream()
 
         retryTask = Task { [weak self] in
             guard let self = self else { return }

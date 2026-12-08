@@ -92,9 +92,6 @@ extension DIGraphShared {
         _ = deviceMetricsGrabber
         countDependenciesResolved += 1
 
-        _ = eventCache
-        countDependenciesResolved += 1
-
         _ = eventStorage
         countDependenciesResolved += 1
 
@@ -271,18 +268,6 @@ extension DIGraphShared {
 
     private var newDeviceMetricsGrabber: DeviceMetricsGrabber {
         DeviceMetricsGrabberImpl()
-    }
-
-    // EventCache (singleton)
-    var eventCache: EventCache {
-        getOverriddenInstance() ??
-            getSingletonOrCreate {
-                _get_eventCache()
-            }
-    }
-
-    private func _get_eventCache() -> EventCache {
-        EventCacheManager()
     }
 
     // EventStorage (singleton)

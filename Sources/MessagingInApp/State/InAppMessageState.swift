@@ -1,4 +1,3 @@
-// swiftlint:disable file_length
 import CioInternalCommon
 import Foundation
 
@@ -288,7 +287,7 @@ enum InlineMessageState: Equatable, CustomStringConvertible, Hashable {
 /// In Swift, comparing enum cases with associated values directly can be cumbersome.
 /// This extension simplifies access to `Message` associated with each state and
 /// provides boolean properties that make it easy to check whether a `MessageState`
-/// is currently in a specific state (e.g., loading, displayed, embedded, or dismissed).
+/// is currently in a specific state (e.g., loading, displayed or embedded).
 extension ModalMessageState {
     var message: Message? {
         switch self {
@@ -326,13 +325,6 @@ extension ModalMessageState {
         }
         return false
     }
-
-    var isDismissed: Bool {
-        if case .dismissed = self {
-            return true
-        }
-        return false
-    }
 }
 
 extension InlineMessageState {
@@ -354,13 +346,6 @@ extension InlineMessageState {
         case .dismissed(let message):
             return message.elementId
         }
-    }
-
-    var isDismissed: Bool {
-        if case .dismissed = self {
-            return true
-        }
-        return false
     }
 
     var isEmbedded: Bool {
@@ -405,5 +390,3 @@ extension EmbeddedMessagesState {
         messagesByElementId[elementId] = newState
     }
 }
-
-// swiftlint:enable file_length

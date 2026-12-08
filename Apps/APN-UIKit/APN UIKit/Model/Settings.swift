@@ -91,19 +91,6 @@ enum LogLevel: String, Codable {
     case Error
 }
 
-extension LogLevel {
-    func toCIOLogLevel() -> CioDataPipelines.CioLogLevel {
-        switch self {
-        case .Debug:
-            return .debug
-        case .Info:
-            return .info
-        case .Error:
-            return .error
-        }
-    }
-}
-
 struct MessagingPushAPNSettings: Codable {
     var autoFetchDeviceToken: Bool
     var autoTrackPushEvents: Bool

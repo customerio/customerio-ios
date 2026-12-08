@@ -8,8 +8,6 @@ on:
     paths:
       - 'Sources/**'
       - 'Package.swift'
-      - 'Package.resolved'
-      - '**/*.podspec'
       # The measured app and the tools that build it
       - 'Apps/APN-UIKit/**'
       - 'Apps/Common/**'
@@ -18,7 +16,7 @@ on:
       - 'Gemfile.lock'
       - 'Makefile'
       - 'scripts/update-version.sh'
-      # The size tooling itself; deploy-sdk.yml needs it to tag a release
+      # The size tooling itself; release-size-report.yml also uses it to report each release
       - '.github/actions/generate-sdk-size-report/**'
       - '.github/actions/build-sample-app/**'
       - '.github/actions/main-sample-app-build/**'
@@ -68,7 +66,7 @@ jobs:
         with:
           GOOGLE_CLOUD_MATCH_READONLY_SERVICE_ACCOUNT_B64: ${{ secrets.GOOGLE_CLOUD_MATCH_READONLY_SERVICE_ACCOUNT_B64 }}
           # Same Xcode as the other regular jobs. PR and main runs both pass it, so the main baseline
-          # cache (keyed by Xcode version) still matches. The release report in deploy-sdk.yml stays on 26.6.
+          # cache (keyed by Xcode version) still matches. The release report in release-size-report.yml stays on 26.6.
           xcode-version: '27.0'
           baseline-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.sha || '' }}
 

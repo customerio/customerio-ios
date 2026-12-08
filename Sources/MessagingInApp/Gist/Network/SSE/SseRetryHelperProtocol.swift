@@ -5,16 +5,14 @@ import Foundation
 /// Abstracts retry logic so `SseConnectionManager` can be tested
 /// with controlled retry behavior.
 protocol SseRetryHelperProtocol: AutoMockable {
-    /// Creates a new retry decision stream for this connection cycle.
-    /// Any previous stream is finished (causes its iterator to exit cleanly).
-    /// Call this at the start of each connection cycle to get a fresh stream.
-    /// - Returns: A new AsyncStream that will emit retry decisions
-    func createNewRetryStream() async -> AsyncStream<(RetryDecision, UInt64)>
-
-    /// Sets the active connection generation.
-    /// Called when a new connection starts to reset retry state for the new generation.
-    /// - Parameter generation: The new connection generation
-    func setActiveGeneration(_ generation: UInt64) async
+    /// Starts retry handling for a new connection generation: makes it the active generation, resets the retry state,
+    /// and returns a fresh decision stream. Any previous stream is finished (causes its iterator to exit cleanly).
+    ///
+    /// Returns nil and changes nothing when a newer generation has already started, so a start that a newer one
+    /// overtook can't take over the newer one's retries.
+    /// - Parameter generation: The generation of the connection being started
+    /// - Returns: A new AsyncStream that will emit retry decisions, or nil if `generation` is stale
+    func createNewRetryStream(generation: UInt64) async -> AsyncStream<(RetryDecision, UInt64)>?
 
     /// Schedules a retry for the given error and connection generation.
     /// Only processes if the generation matches the active one.

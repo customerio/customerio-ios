@@ -9,7 +9,7 @@ make setup_sample_app app=CocoaPods-FCM
 
 2. Open project in Xcode and compile. 
 
-`CocoaPods-FCM` has two schemes: `test cocoapods` (default) registers the FCM token, and `test cocoapods FID` registers the Firebase Installation ID. For FID use FirebaseMessaging 12.19.0 or later (12.16.0 is the minimum, but 12.16 to 12.18 have known registration issues), so with an older `Podfile.lock` run `pod update FirebaseMessaging CioFirebaseWrapper` first.
+`CocoaPods-FCM` installs the SDK and Firebase with Swift Package Manager, like `APN-UIKit` (the directory keeps its old name). It has two schemes: `test cocoapods` (default) registers the FCM token, and `test cocoapods FID` registers the Firebase Installation ID. FID needs FirebaseMessaging 12.19.0 or later, which the project's Firebase requirement (13.x) already covers.
 
 
 All of the sample apps should be able to open in Xcode to compile. 
@@ -26,11 +26,7 @@ All of the sample apps should be able to open in Xcode to compile.
 
 * Time to install the Customer.io SDK into the Xcode project. All sample apps are meant to install the *local copy on the file system* of the SDK instead of a version of the SDK in production. 
 
-Note: It's preferred to use Swift Package Manager instead of CocoaPods but some sample apps need to use CocoaPods so we can test that environment customers may have. 
-
-**If your new sample app uses CocoaPods**, then copy the `Podfile` from `../Apps/CocoaPods-FCM/Podfile`. That file is designed to always install the SDK from the local copy of the SDK which is what all of our sample apps should be doing. 
-
-**If your new sample app uses Swift Package Manager**, you need to [follow these steps](https://developer.apple.com/documentation/xcode/editing-a-package-dependency-as-a-local-package#Overview). By following those steps, you will (1) install the CIO SDK inside of Xcode as you normally would. Installing a production version of the SDK. Then, you will drag+drop the CIO SDK directory on your computer into Xcode which then *overrides* the production version of the SDK. This means that Xcode will now compile the iOS app using the *local* copy of the SDK instead of production copy. After you are done, this is what Xcode should look like: 
+Install it with Swift Package Manager. You need to [follow these steps](https://developer.apple.com/documentation/xcode/editing-a-package-dependency-as-a-local-package#Overview). By following those steps, you will (1) install the CIO SDK inside of Xcode as you normally would. Installing a production version of the SDK. Then, you will drag+drop the CIO SDK directory on your computer into Xcode which then *overrides* the production version of the SDK. This means that Xcode will now compile the iOS app using the *local* copy of the SDK instead of production copy. After you are done, this is what Xcode should look like: 
 
 ![customer.io ios sdk source code directory should be added to project explorer](../docs/img/xcode_view_spm_localsdk.png)
 
