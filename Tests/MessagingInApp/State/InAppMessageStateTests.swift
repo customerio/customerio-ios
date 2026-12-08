@@ -394,7 +394,54 @@ class InAppMessageStateTests: IntegrationTest {
         let embeddedMessage = state.embeddedMessagesState.getMessage(forElementId: elementId)
 
         XCTAssertNotNil(embeddedMessage)
-        XCTAssertEqual(embeddedMessage?.message?.queueId, "2") // Only the latest message should be embedded, since its a map
+        XCTAssertEqual(embeddedMessage?.message?.queueId, "1") // At equal priority, the first candidate takes the element
+    }
+
+    func test_processMessageQueue_whenMoreImportantInlineMessageComesFirst_thenItIsEmbedded() async {
+        let high = Message(priority: 1, elementId: "e", queueId: "high")
+        let low = Message(priority: 10, elementId: "e", queueId: "low")
+
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [high, low]))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "e"), .readyToEmbed(message: high, elementId: "e"))
+    }
+
+    func test_processMessageQueue_whenLessImportantInlineMessageComesFirst_thenMoreImportantIsEmbedded() async {
+        let high = Message(priority: 1, elementId: "e", queueId: "high")
+        let low = Message(priority: 10, elementId: "e", queueId: "low")
+
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [low, high]))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "e"), .readyToEmbed(message: high, elementId: "e"))
+    }
+
+    func test_processMessageQueue_whenMoreImportantInlineMessageArrivesBeforeElementIsEmbedded_thenItTakesTheElement() async {
+        let high = Message(priority: 1, elementId: "e", queueId: "high")
+        let low = Message(priority: 10, elementId: "e", queueId: "low")
+
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [low]))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [low, high]))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "e"), .readyToEmbed(message: high, elementId: "e"))
+    }
+
+    func test_processMessageQueue_whenElementIsAlreadyEmbedded_thenMoreImportantMessageDoesNotReplaceIt() async {
+        let high = Message(priority: 1, elementId: "e", queueId: "high")
+        let low = Message(priority: 10, elementId: "e", queueId: "low")
+
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [low]))
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: low))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [high]))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "e"), .embedded(message: low, elementId: "e"))
     }
 
     func test_dismissEmbeddedMessage_expectStateUpdatedToDismissed() async {
