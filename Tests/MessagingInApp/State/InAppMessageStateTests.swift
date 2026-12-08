@@ -2323,6 +2323,53 @@ class InAppMessageStateTests: IntegrationTest {
         state = await inAppMessageManager.state
         XCTAssertTrue(state.deletedInboxMessageIds.isEmpty, "resetState clears inbox tombstones")
     }
+
+    // MARK: - SSE inbox snapshot vs. queue responses
+
+    func test_processInboxMessages_givenResponseRequestedBeforeSseSnapshot_expectSseInboxKept() async {
+        let requestedAt = await requestThenReceiveSseInbox()
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "poll-1")], expectedSseRevision: requestedAt))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["sse-1"])
+    }
+
+    // A 204 publishes an empty inbox.
+    func test_processInboxMessages_givenNoContentRequestedBeforeSseSnapshot_expectSseInboxKept() async {
+        let requestedAt = await requestThenReceiveSseInbox()
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [], expectedSseRevision: requestedAt))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["sse-1"])
+    }
+
+    func test_processInboxMessages_givenResponseRequestedAfterSseSnapshot_expectResponseApplied() async {
+        _ = await requestThenReceiveSseInbox()
+        let requestedAt = await inAppMessageManager.state.sseInboxRevision
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "poll-1")], expectedSseRevision: requestedAt))
+        var state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["poll-1"])
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [], expectedSseRevision: requestedAt))
+        state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages, [])
+    }
+
+    /// Starts a queue request (returns the inbox revision it carries), then SSE delivers inbox message `sse-1`.
+    private func requestThenReceiveSseInbox() async -> Int {
+        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        let requestedAt = await inAppMessageManager.state.sseInboxRevision
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "sse-1")]))
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["sse-1"])
+        XCTAssertNotEqual(state.sseInboxRevision, requestedAt)
+        return requestedAt
+    }
 }
 
 extension InAppMessageManager {

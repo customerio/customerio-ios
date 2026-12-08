@@ -11,7 +11,8 @@ enum InAppMessageAction: Equatable {
     case setAnonymousIdentifier(anonymousId: String)
     case setPageRoute(route: String)
     case processMessageQueue(messages: [Message])
-    case processInboxMessages(messages: [InboxMessage])
+    /// `expectedSseRevision` is the `sseInboxRevision` a queue response was requested at; nil is an SSE snapshot, which advances it.
+    case processInboxMessages(messages: [InboxMessage], expectedSseRevision: Int? = nil)
     case clearMessageQueue
     case loadMessage(message: Message)
     case embedMessages(messages: [Message])
@@ -76,8 +77,8 @@ enum InAppMessageAction: Equatable {
         case (.processMessageQueue(let lhsMessages), .processMessageQueue(let rhsMessages)):
             return lhsMessages == rhsMessages
 
-        case (.processInboxMessages(let lhsMessages), .processInboxMessages(let rhsMessages)):
-            return lhsMessages == rhsMessages
+        case (.processInboxMessages(let lhsMessages, let lhsRevision), .processInboxMessages(let rhsMessages, let rhsRevision)):
+            return lhsMessages == rhsMessages && lhsRevision == rhsRevision
 
         case (.clearMessageQueue, .clearMessageQueue):
             return true

@@ -50,7 +50,9 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .processMessageQueue(let messages):
         return state.copy(messagesInQueue: Set(messages))
 
-    case .processInboxMessages(let messages):
+    case .processInboxMessages(let messages, let expectedSseRevision):
+        // A queue response requested before the latest SSE inbox snapshot is older than it, a 204 included.
+        if let expectedSseRevision, expectedSseRevision != state.sseInboxRevision { return state }
         // Already deduplicated/sorted by middleware.
         //
         // Dismiss-resurrection guard: a poll's `/queue` response can still contain a message the user
@@ -68,7 +70,11 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         let prunedTombstones = incomingIds.isEmpty
             ? state.deletedInboxMessageIds
             : state.deletedInboxMessageIds.intersection(incomingIds)
-        return state.copy(inboxMessages: filteredMessages, deletedInboxMessageIds: prunedTombstones)
+        return state.copy(
+            inboxMessages: filteredMessages,
+            deletedInboxMessageIds: prunedTombstones,
+            sseInboxRevision: expectedSseRevision == nil ? state.sseInboxRevision + 1 : nil
+        )
 
     case .embedMessages(let messages):
         var newEmbeddedMessages = state.embeddedMessagesState
@@ -179,7 +185,8 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
             dataCenter: state.dataCenter,
             environment: state.environment,
             colorScheme: state.colorScheme,
-            queueFetchGeneration: state.queueFetchGeneration + 1
+            queueFetchGeneration: state.queueFetchGeneration + 1,
+            sseInboxRevision: state.sseInboxRevision + 1
         )
     }
 }

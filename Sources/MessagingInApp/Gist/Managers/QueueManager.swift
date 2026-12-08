@@ -44,6 +44,7 @@ class QueueManager {
 
     func fetchUserQueue(state: InAppMessageState, completionHandler: @escaping (Result<[Message]?, Error>) -> Void) {
         let requestKey = QueueFetchKey(state: state)
+        let sseInboxRevision = state.sseInboxRevision
         cachedResponseLock.lock()
         let sseRevisions = Self.sseListRevisions
         cachedResponseLock.unlock()
@@ -68,6 +69,7 @@ class QueueManager {
                             body: data,
                             cache: QueueCacheContext(owner: requestKey?.cacheOwner, sseRevisions: sseRevisions, state: currentState),
                             inboxEnabledHeader: inboxEnabledHeader,
+                            sseInboxRevision: sseInboxRevision,
                             completionHandler: completionHandler
                         )
                     }
@@ -82,11 +84,13 @@ class QueueManager {
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     private func processQueueResponse(
         statusCode: Int,
         body: Data,
         cache: QueueCacheContext,
         inboxEnabledHeader: Bool?,
+        sseInboxRevision: Int,
         completionHandler: @escaping (Result<[Message]?, Error>) -> Void
     ) {
         switch statusCode {
@@ -96,7 +100,7 @@ class QueueManager {
             }
 
             do {
-                let userQueue = try parseResponseBody(lastCachedResponse, fromCache: true, inboxEnabledHeader: inboxEnabledHeader)
+                let userQueue = try parseResponseBody(lastCachedResponse, fromCache: true, inboxEnabledHeader: inboxEnabledHeader, sseInboxRevision: sseInboxRevision)
                 let processedQueue = processAnonymousMessages(userQueue, fromCache: true)
 
                 completionHandler(.success(processedQueue))
@@ -110,11 +114,11 @@ class QueueManager {
             // later 304 cannot re-parse it and republish the rows this response just cleared.
             clearCachedResponse(owner: cache.owner, sseRevisions: cache.sseRevisions)
             inboxMessageCache.clearAll()
-            publishInboxMessages([], inboxEnabledHeader: inboxEnabledHeader)
+            publishInboxMessages([], inboxEnabledHeader: inboxEnabledHeader, sseInboxRevision: sseInboxRevision)
             completionHandler(.success([]))
         default:
             do {
-                let userQueue = try parseResponseBody(body, fromCache: false, inboxEnabledHeader: inboxEnabledHeader)
+                let userQueue = try parseResponseBody(body, fromCache: false, inboxEnabledHeader: inboxEnabledHeader, sseInboxRevision: sseInboxRevision)
 
                 // Clear cache only on successful 200 response after successful parsing
                 if statusCode == 200 {
@@ -172,7 +176,7 @@ class QueueManager {
         return combinedMessages
     }
 
-    private func parseResponseBody(_ responseBody: Data, fromCache: Bool, inboxEnabledHeader: Bool?) throws -> [InAppMessageResponse] {
+    private func parseResponseBody(_ responseBody: Data, fromCache: Bool, inboxEnabledHeader: Bool?, sseInboxRevision: Int) throws -> [InAppMessageResponse] {
         guard let responseObject = try JSONSerialization.jsonObject(
             with: responseBody,
             options: .allowFragments
@@ -202,16 +206,17 @@ class QueueManager {
             // Fresh response: Use server data
             inboxMessagesMapped = inboxMessages.map { InboxMessageFactory.fromResponse($0) }
         }
-        publishInboxMessages(inboxMessagesMapped, inboxEnabledHeader: inboxEnabledHeader)
+        publishInboxMessages(inboxMessagesMapped, inboxEnabledHeader: inboxEnabledHeader, sseInboxRevision: sseInboxRevision)
         return inAppMessages
     }
 
     /// Publishes the poll's inbox messages to the store, then runs the visual-inbox pipeline.
     ///
     /// Ordered within one task: the pipeline reads messages live from the store, so it has to
-    /// observe the just-applied set rather than a stale one.
-    private func publishInboxMessages(_ messages: [InboxMessage], inboxEnabledHeader: Bool?) {
-        let processTask = inAppMessageManager.dispatch(action: .processInboxMessages(messages: messages))
+    /// observe the just-applied set rather than a stale one. `sseInboxRevision` is the request's, so the store
+    /// skips these messages when an SSE inbox snapshot arrived after the request.
+    private func publishInboxMessages(_ messages: [InboxMessage], inboxEnabledHeader: Bool?, sseInboxRevision: Int) {
+        let processTask = inAppMessageManager.dispatch(action: .processInboxMessages(messages: messages, expectedSseRevision: sseInboxRevision))
         let repository = visualInboxRepository
         Task { [weak self] in
             await processTask.value

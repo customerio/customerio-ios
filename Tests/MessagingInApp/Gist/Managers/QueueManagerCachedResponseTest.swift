@@ -262,6 +262,21 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(cachedInAppQueueIds, [])
     }
 
+    // The store skips an inbox requested before the latest SSE inbox snapshot, so each response carries
+    // the revision its request started at, not the one SSE moved the state to while it was in flight.
+    func test_fetchUserQueue_givenSseInboxWhileInFlight_expectInboxPublishedWithRequestsRevision() async {
+        let user = InAppMessageState(userId: "user-a", sseInboxRevision: 4)
+        let afterSse = InAppMessageState(userId: "user-a", sseInboxRevision: 5)
+
+        for statusCode in [200, 304, 204] {
+            stubResponse(statusCode: statusCode, body: body, switchingTo: afterSse)
+            _ = await fetchUserQueue(state: user)
+        }
+
+        XCTAssertEqual(dispatchedInboxMessageCounts, [1, 1, 0])
+        XCTAssertEqual(dispatchedInboxRevisions, [4, 4, 4])
+    }
+
     // The server answers 304 from what it last sent the user, not from what this device cached.
     func test_fetchUserQueue_givenSseBeforeAnyCachedResponseThenNotModified_expectSseMessagesReplayed() async {
         let user = InAppMessageState(userId: "user-a")
@@ -511,7 +526,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Message counts of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxMessageCounts: [Int] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages) = invocation.action { return messages.count }
+            if case .processInboxMessages(let messages, _) = invocation.action { return messages.count }
             return nil
         }
     }
@@ -519,7 +534,15 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Queue ids of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxQueueIds: [[String]] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages) = invocation.action { return messages.map(\.queueId) }
+            if case .processInboxMessages(let messages, _) = invocation.action { return messages.map(\.queueId) }
+            return nil
+        }
+    }
+
+    /// The `expectedSseRevision` of every `processInboxMessages` dispatched so far, in order.
+    private var dispatchedInboxRevisions: [Int] {
+        inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
+            if case .processInboxMessages(_, let expectedSseRevision) = invocation.action { return expectedSseRevision }
             return nil
         }
     }
