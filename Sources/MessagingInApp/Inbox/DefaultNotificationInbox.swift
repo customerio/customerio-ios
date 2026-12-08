@@ -157,6 +157,17 @@ class DefaultNotificationInbox: NotificationInbox, VisualInboxEventDispatching, 
         inAppMessageManager.dispatch(action: .inboxAction(action: .updateOpened(message: message, opened: true)))
     }
 
+    func markAllMessagesOpened(topic: String?) async {
+        let state = await inAppMessageManager.state
+        guard let fetchKey = QueueFetchKey(state: state) else { return }
+        let unopened = filterMessagesByTopic(messages: state.inboxMessages, topic: topic).filter { !$0.opened }
+        guard !unopened.isEmpty else { return }
+
+        await inAppMessageManager.dispatch(
+            action: .markInboxMessagesOpened(messages: unopened, fetchKey: fetchKey)
+        ).value
+    }
+
     func markMessageUnopened(message: InboxMessage) {
         inAppMessageManager.dispatch(action: .inboxAction(action: .updateOpened(message: message, opened: false)))
     }

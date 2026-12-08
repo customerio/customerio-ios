@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import CioInternalCommon
 import Foundation
 
@@ -321,8 +322,17 @@ private func handleTrackClicked(message: InboxMessage, actionName: String?, acti
 }
 
 func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler) -> InAppMessageMiddleware {
-    middleware { _, getState, next, action in
+    middleware { dispatch, getState, next, action in
         let state = getState()
+
+        if case .markInboxMessagesOpened(let messages, let fetchKey) = action {
+            if QueueFetchKey(state: state) == fetchKey {
+                messages.forEach { dispatch(.inboxAction(action: .updateOpened(message: $0, opened: true))) }
+            } else {
+                logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
+            }
+            return next(action)
+        }
 
         if case .processInboxMessages(let messages) = action {
             guard !messages.isEmpty else { return next(action) }

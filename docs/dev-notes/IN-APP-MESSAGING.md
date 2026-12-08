@@ -458,9 +458,17 @@ func markMessageOpened(message: InboxMessage)
 func markMessageUnopened(message: InboxMessage)
 func markMessageDeleted(message: InboxMessage)
 func trackMessageClicked(message: InboxMessage, actionName: String?)
+
+// Badge counts (nil-topic overloads exist for each)
+func getTotalCount(topic: String?) async -> Int
+func getUnopenedCount(topic: String?) async -> Int
+func unopenedCount(topic: String?) -> AsyncStream<Int>
+func markAllMessagesOpened(topic: String?) async
 ```
 
 Messages are sorted newest-first by `sentAt`. Topic filtering is case-insensitive.
+
+The counts read local state only and always match `getMessages(topic:)`: total is that list's size, unopened is the part of it with `opened == false`. Expired messages count as long as `getMessages` returns them. `unopenedCount(topic:)` emits the current value on subscribe, then only when it changes, and drops to 0 on reset or logout. `markAllMessagesOpened(topic:)` snapshots the messages unopened at the moment of the call and dispatches one `markInboxMessagesOpened` action carrying them and the snapshot's `QueueFetchKey`. The inbox middleware checks that key against the store and then dispatches `updateOpened` for each message (so each keeps its server PATCH and opened metric), all in one store turn, so no reset or queue refresh can land in between. A changed key (another user, or any reset, which bumps `queueFetchGeneration`) marks nothing. The call returns once the store has applied the marks. All four have protocol-extension defaults built on `getMessages`/`messages`/`markMessageOpened`, so external conformers keep compiling.
 
 ### `InboxMessage` Fields
 

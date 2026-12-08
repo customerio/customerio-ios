@@ -14,7 +14,8 @@ import XCTest
 /// The conformers below implement ONLY the members that existed BEFORE the inbox feature. They carry
 /// no assertions and are not meant to: this file is a COMPILE-TIME test. If a future change removes
 /// a default or adds a bare requirement to either protocol, this file stops compiling, which is the
-/// signal. Verified to fail that way by deleting the defaults.
+/// signal. Verified to fail that way by deleting the defaults. The inbox badge API (counts, count
+/// stream, mark all as opened) follows the same rule.
 class InboxProtocolSourceCompatibilityTests: XCTestCase {
     /// Stands in for a host's own `NotificationInbox` conformer written against the pre-inbox SDK.
     private final class LegacyInboxConformer: NotificationInbox {
@@ -90,5 +91,23 @@ class InboxProtocolSourceCompatibilityTests: XCTestCase {
         inbox.setInboxEventListener(nil)
         inbox.notifyMessageShown(message: message)
         LegacyInAppConformer().setInboxEventListener(nil)
+    }
+
+    /// The badge API (counts, count stream, mark all as opened) was added later with defaults built on
+    /// the pre-existing members, so a legacy conformer gets working counts without implementing them.
+    func test_legacyConformer_whenCountMembersNotImplemented_expectDefaultsBuiltOnGetMessages() async {
+        let inbox = LegacyInboxConformer()
+
+        let total = await inbox.getTotalCount()
+        let unopened = await inbox.getUnopenedCount(topic: "promo")
+        await inbox.markAllMessagesOpened()
+        var emitted: [Int] = []
+        for await count in inbox.unopenedCount() {
+            emitted.append(count)
+        }
+
+        XCTAssertEqual(total, 0)
+        XCTAssertEqual(unopened, 0)
+        XCTAssertEqual(emitted, [], "the legacy stream finishes without emitting, so the count stream does too")
     }
 }
