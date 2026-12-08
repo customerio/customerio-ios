@@ -111,7 +111,7 @@ class ApplicationForegroundedPluginTest: UnitTest {
         XCTAssertEqual(takeLifecycleEventNames(), ["Application Foregrounded"])
     }
 
-    // UIKit passes the launch URL as an NSURL, which Application Opened leaves out, as it did before analytics 1.10
+    // UIKit passes the launch URL as an NSURL, which Application Opened leaves out, as it did before analytics 1.8
     func test_launch_whenOpenedFromURL_thenOpenedLeavesURLEmpty() {
         let launchOptions: [UIApplication.LaunchOptionsKey: Any] = [
             .url: NSURL(string: "myapp://reset-password?token=secret")!,
