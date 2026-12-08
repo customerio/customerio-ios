@@ -215,15 +215,6 @@ extension InAppMessageState {
     }
 }
 
-/// An inbox delete the server rejected, kept with its message so it can be restored.
-struct FailedInboxDelete: Equatable {
-    static let maxRetries = 3
-
-    let message: InboxMessage
-    let retries: Int
-    var inFlight = false
-}
-
 /// Modal message lifecycle from loading through display and dismissal.
 enum ModalMessageState: Equatable, CustomStringConvertible {
     case initial
