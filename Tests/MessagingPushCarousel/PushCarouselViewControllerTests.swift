@@ -1,0 +1,291 @@
+@_spi(Internal) @testable import CioMessagingPush
+@testable import CioMessagingPushCarousel
+import SharedTests
+import UIKit
+import UserNotifications
+import XCTest
+
+class PushCarouselViewControllerTests: XCTestCase {
+    private var viewController: PushCarouselViewController!
+    private var appGroup: PushCarouselAppGroup!
+    private let carouselPayload: [AnyHashable: Any] = [
+        "CIO-Delivery-ID": "delivery-1",
+        "CIO-Delivery-Token": "token-1",
+        "CIO": ["push": [
+            "link": "app://picks",
+            "carousel": ["v": 1, "cards": [
+                ["id": "p-1", "image": "https://cdn.example.com/1.png", "title": "Summer sneakers", "subtitle": "New this week"],
+                ["id": "p-2", "image": "https://cdn.example.com/2.png", "title": "Rain jackets", "link": "app://picks/jackets"],
+                ["id": "p-3", "image": "https://cdn.example.com/3.png", "title": "Weekend bags"]
+            ]]
+        ]]
+    ]
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        appGroup = PushCarouselAppGroup(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        try appGroup.markSharedWithApp()
+        // The image host answers cards with a blue image, so they can't be mistaken for the red attachments. Files
+        // named `broken-…` get it with a 404, like a CDN's placeholder, and files named `slow-…` never get an answer.
+        let blueImage = try XCTUnwrap(pngImage(size: CGSize(width: 2, height: 1), color: .blue))
+        StubURLProtocol.respond = { request in
+            let file = request.url?.lastPathComponent ?? ""
+            return file.hasPrefix("slow") ? nil : (file.hasPrefix("broken") ? 404 : 200, blueImage)
+        }
+
+        viewController = PushCarouselViewController()
+        viewController.appGroup = appGroup
+        viewController.downloadConfiguration = StubURLProtocol.configuration
+        viewController.loadViewIfNeeded()
+    }
+
+    func test_show_givenCarousel_expectFirstCard() {
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+
+        XCTAssertEqual(viewController.titleLabel.text, "Summer sneakers")
+        XCTAssertEqual(viewController.subtitleLabel.text, "New this week")
+        XCTAssertEqual(viewController.cardView.accessibilityValue, "Card 1 of 3")
+    }
+
+    func test_arrows_expectCardsWrapAroundAtBothEnds() {
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+
+        tap(viewController.previousButton)
+        XCTAssertEqual(viewController.titleLabel.text, "Weekend bags")
+
+        tap(viewController.nextButton)
+        tap(viewController.nextButton)
+        XCTAssertEqual(viewController.titleLabel.text, "Rain jackets")
+    }
+
+    func test_tapCard_expectAppSeesThatCardForThisNotification() {
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        tap(viewController.nextButton)
+
+        viewController.openCurrentCard()
+
+        XCTAssertEqual(
+            appGroup.selection(forRequestIdentifier: "request-1", userInfo: carouselPayload),
+            PushCarouselSelection(cardId: "p-2", deepLink: URL(string: "app://picks/jackets"))
+        )
+    }
+
+    func test_show_givenRefusedCarousel_expectFallbackTitleAndBodyWithoutArrows() {
+        var payload = carouselPayload
+        payload["CIO"] = ["push": ["link": "app://picks", "carousel": ["v": 2, "cards": []]]]
+
+        viewController.show(content(userInfo: payload), requestIdentifier: "request-1")
+
+        XCTAssertEqual(viewController.titleLabel.text, "This week's picks")
+        XCTAssertEqual(viewController.subtitleLabel.text, "Three picks for you")
+        XCTAssertTrue(viewController.previousButton.isHidden)
+        XCTAssertTrue(viewController.nextButton.isHidden)
+    }
+
+    func test_show_givenACardImageFails_expectThatCardSkipped() {
+        viewController.show(content(userInfo: carouselPayload(brokenCards: [1])), requestIdentifier: "request-1")
+
+        waitUntil { self.viewController.cardView.accessibilityValue == "Card 1 of 2" }
+        tap(viewController.nextButton)
+        XCTAssertEqual(viewController.titleLabel.text, "Weekend bags")
+    }
+
+    func test_arrows_givenCurrentCardStillLoading_expectSpinnerStopsOnALoadedCard() throws {
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_1", url: pngImageFile(color: .red))
+        viewController.show(content(userInfo: carouselPayload(slowCards: [0]), attachments: [attachment]), requestIdentifier: "request-1")
+        XCTAssertTrue(viewController.spinner.isAnimating)
+
+        tap(viewController.nextButton)
+
+        waitUntil { self.viewController.imageView.image != nil }
+        XCTAssertFalse(viewController.spinner.isAnimating)
+    }
+
+    func test_show_givenNewerNotificationWhileImagesLoad_expectNewerCarouselShown() throws {
+        viewController.show(content(userInfo: carouselPayload(slowCards: [0, 1, 2])), requestIdentifier: "request-1")
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_0", url: pngImageFile(color: .red))
+
+        viewController.show(content(userInfo: carouselPayload, attachments: [attachment]), requestIdentifier: "request-2")
+        // Showing the newer carousel cancels the first one's downloads, which then report back as failures.
+        letCancelledDownloadsReportBack()
+
+        XCTAssertTrue(try isRed(XCTUnwrap(waitForImage())))
+        XCTAssertFalse(viewController.nextButton.isHidden)
+        XCTAssertEqual(viewController.cardView.accessibilityValue, "Card 1 of 3")
+    }
+
+    func test_show_givenFewerThanTwoCardsWithImages_expectFallback() {
+        viewController.show(content(userInfo: carouselPayload(brokenCards: [1, 2])), requestIdentifier: "request-1")
+
+        waitUntil { self.viewController.titleLabel.text == "This week's picks" }
+        XCTAssertTrue(viewController.nextButton.isHidden)
+    }
+
+    func test_show_givenAppGroupTheAppDoesNotUse_expectFallback() {
+        useAppGroupTheAppDoesNotUse()
+
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+
+        XCTAssertEqual(viewController.titleLabel.text, "This week's picks")
+    }
+
+    func test_show_givenFallbackWithOnlyACardImageAttached_expectNoImage() throws {
+        useAppGroupTheAppDoesNotUse()
+        let cardImage = try UNNotificationAttachment(identifier: "cio_sdk_carousel_0", url: pngImageFile(color: .red))
+
+        viewController.show(content(userInfo: carouselPayload, attachments: [cardImage]), requestIdentifier: "request-1")
+        letQueuedImageWorkFinish()
+
+        XCTAssertEqual(viewController.titleLabel.text, "This week's picks")
+        XCTAssertTrue(viewController.imageView.isHidden)
+        XCTAssertNil(viewController.imageView.image)
+    }
+
+    func test_show_givenCardImageAttached_expectAttachedImageShown() throws {
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_0", url: pngImageFile(color: .red))
+
+        viewController.show(content(userInfo: carouselPayload, attachments: [attachment]), requestIdentifier: "request-1")
+
+        XCTAssertTrue(try isRed(XCTUnwrap(waitForImage())))
+    }
+
+    func test_show_givenCardImageNotAttached_expectDownloadedImageShown() throws {
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+
+        XCTAssertFalse(try isRed(XCTUnwrap(waitForImage())))
+    }
+
+    func test_show_givenSquareCardImage_expectItsMiddleCroppedToThe2To1Card() throws {
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_0", url: squareImageWithGreenBandsFile())
+
+        viewController.show(content(userInfo: carouselPayload, attachments: [attachment]), requestIdentifier: "request-1")
+
+        let image = try XCTUnwrap(waitForImage())
+        XCTAssertEqual(image.size.width / image.size.height, 2)
+        // A stretched image would keep the green bands at its top and bottom edges.
+        let cgImage = try XCTUnwrap(image.cgImage)
+        for row in [0, cgImage.height - 1] {
+            let edge = try XCTUnwrap(cgImage.cropping(to: CGRect(x: 0, y: row, width: cgImage.width, height: 1)))
+            XCTAssertTrue(isRed(UIImage(cgImage: edge)), "row \(row)")
+        }
+    }
+
+    func test_show_givenAttachedCardImageThatDoesNotDecode_expectDownloadedImageShown() throws {
+        let file = try pngImageFile(color: .red)
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_0", url: file)
+        try Data("not an image".utf8).write(to: file)
+
+        viewController.show(content(userInfo: carouselPayload, attachments: [attachment]), requestIdentifier: "request-1")
+
+        XCTAssertFalse(try isRed(XCTUnwrap(waitForImage())))
+    }
+
+    func test_show_givenFallbackAttachmentThatIsNotAnImage_expectNoEmptyImageBox() throws {
+        let file = try pngImageFile(color: .red)
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_fallback", url: file)
+        try Data("not an image".utf8).write(to: file)
+
+        viewController.show(content(userInfo: [:], attachments: [attachment]), requestIdentifier: "request-1")
+        letQueuedImageWorkFinish()
+
+        XCTAssertTrue(viewController.imageView.isHidden)
+        XCTAssertNil(viewController.imageView.image)
+    }
+
+    func test_show_givenFallbackWithImageAfterOneWithout_expectImageShown() throws {
+        viewController.show(content(userInfo: [:]), requestIdentifier: "request-1")
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_fallback", url: pngImageFile(color: .red))
+
+        viewController.show(content(userInfo: [:], attachments: [attachment]), requestIdentifier: "request-2")
+
+        waitUntil { !self.viewController.imageView.isHidden && self.viewController.imageView.image != nil }
+    }
+
+    /// `sendActions(for:)` needs a running `UIApplication`, which this test bundle doesn't have.
+    private func tap(_ button: UIButton) {
+        for target in button.allTargets {
+            button.actions(forTarget: target, forControlEvent: .touchUpInside)?.forEach {
+                _ = (target as NSObject).perform(Selector($0))
+            }
+        }
+    }
+
+    private func isRed(_ image: UIImage) -> Bool {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        image.cgImage.map { context?.draw($0, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }
+        return pixel[0] > 200 && pixel[2] < 50
+    }
+
+    private func waitForImage() -> UIImage? {
+        waitUntil { self.viewController.imageView.image != nil }
+        return viewController.imageView.image
+    }
+
+    private func waitUntil(_ condition: @escaping () -> Bool) {
+        wait(for: [expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)], timeout: 2)
+    }
+
+    /// Lets the decodes already queued finish, then what they hand to the main queue.
+    private func letQueuedImageWorkFinish() {
+        PushCarouselViewController.imageQueue.sync {}
+        let mainQueueRan = expectation(description: "main queue ran")
+        DispatchQueue.main.async { mainQueueRan.fulfill() }
+        wait(for: [mainQueueRan], timeout: 2)
+    }
+
+    /// Runs the main queue for a moment, so cancelled downloads' failures arrive before the test checks what they'd
+    /// change. URLSession gives no signal once a cancelled task's handler has run, so this one waits on time.
+    private func letCancelledDownloadsReportBack() {
+        let nothingExpected = expectation(description: "nothing expected")
+        nothingExpected.isInverted = true
+        wait(for: [nothingExpected], timeout: 0.5)
+    }
+
+    /// A 40 × 40 image, green in its top and bottom 8 rows and red between, so a centre crop to 2:1 shows only red.
+    private func squareImageWithGreenBandsFile() throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+            UIColor.green.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 8, width: 40, height: 24))
+        }.pngData()
+        try XCTUnwrap(png).write(to: file)
+        return file
+    }
+
+    private func useAppGroupTheAppDoesNotUse() {
+        viewController.appGroup = PushCarouselAppGroup(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    /// The carousel with the images of `brokenCards` (0-based) answered with an HTTP error, and those of `slowCards` never
+    /// answered.
+    private func carouselPayload(brokenCards: Set<Int> = [], slowCards: Set<Int> = []) -> [AnyHashable: Any] {
+        var payload = carouselPayload
+        var push = (payload["CIO"] as? [String: Any])?["push"] as? [String: Any] ?? [:]
+        var carousel = push["carousel"] as? [String: Any] ?? [:]
+        let cards = (carousel["cards"] as? [[String: Any]] ?? []).enumerated().map { index, card -> [String: Any] in
+            var card = card
+            if brokenCards.contains(index) { card["image"] = "https://cdn.example.com/broken-\(index).png" }
+            if slowCards.contains(index) { card["image"] = "https://cdn.example.com/slow-\(index).png" }
+            return card
+        }
+        carousel["cards"] = cards
+        push["carousel"] = carousel
+        payload["CIO"] = ["push": push]
+        return payload
+    }
+
+    private func content(userInfo: [AnyHashable: Any], attachments: [UNNotificationAttachment] = []) -> UNNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = "This week's picks"
+        content.body = "Three picks for you"
+        content.userInfo = userInfo
+        content.attachments = attachments
+        return content
+    }
+}

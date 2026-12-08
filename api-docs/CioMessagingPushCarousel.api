@@ -1,0 +1,7 @@
+public open class CioMessagingPushCarousel.PushCarouselViewController {
+	public open var appGroupId: String?;
+	public open fun deinit;
+	public open fun override func viewDidLoad();
+	public open fun override func viewDidLayoutSubviews();
+	public open fun func didReceive(_ notification: UNNotification);
+}
