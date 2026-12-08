@@ -67,6 +67,7 @@ class SseConnectionIntegrationTest: UnitTest {
             anonymousMessageManager: AnonymousMessageManagerMock(),
             inboxMessageCache: InboxMessageCacheManager(keyValueStore: queueStore, logger: logger),
             visualInboxRepository: VisualInboxRepositoryFake(),
+            priorityWaitStore: PriorityWaitStoreMock(),
             logger: logger
         )
         sut = SseConnectionManager(
