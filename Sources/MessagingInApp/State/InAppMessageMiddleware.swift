@@ -296,10 +296,13 @@ private func handleUpdateOpened(
 
 // swiftlint:enable function_parameter_count
 
-private func sendInboxDelete(_ message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, onFailure: @escaping () -> Void) {
+private func sendInboxDelete(_ message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, onSuccess: (() -> Void)? = nil, onFailure: @escaping () -> Void) {
     logger.logWithModuleTag("Deleting inbox message: \(message.describeForLogs)", level: .debug)
     logManager.markInboxMessageDeleted(state: state, queueId: message.queueId) { response in
-        if case .failure(let error) = response {
+        switch response {
+        case .success:
+            onSuccess?()
+        case .failure(let error):
             logger.logWithModuleTag("Failed to delete inbox message \(message.describeForLogs): \(error)", level: .error)
             onFailure()
         }
@@ -313,7 +316,9 @@ private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState
 }
 
 private func retryInboxDelete(_ failedDelete: FailedInboxDelete, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
-    sendInboxDelete(failedDelete.message, state: state, logger: logger, logManager: logManager) {
+    sendInboxDelete(failedDelete.message, state: state, logger: logger, logManager: logManager, onSuccess: {
+        dispatchAsync(.inboxDeleteRetrySucceeded(queueId: failedDelete.message.queueId))
+    }) {
         let retries = failedDelete.retries + 1
         if retries < FailedInboxDelete.maxRetries {
             dispatchAsync(.recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: failedDelete.message, retries: retries)))

@@ -97,6 +97,13 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .retryFailedInboxDeletes:
         return state.copy(failedInboxDeletes: state.failedInboxDeletes.mapValues { FailedInboxDelete(message: $0.message, retries: $0.retries, inFlight: true) })
 
+    case .inboxDeleteRetrySucceeded(let queueId):
+        // Ends as a first-try delete does: a tombstone, unless a reset or a newer poll already dropped it
+        guard state.failedInboxDeletes[queueId] != nil else { return state }
+        var failedDeletes = state.failedInboxDeletes
+        failedDeletes[queueId] = nil
+        return state.copy(deletedInboxMessageIds: state.deletedInboxMessageIds.union([queueId]), failedInboxDeletes: failedDeletes)
+
     case .embedMessages(let messages):
         var newEmbeddedMessages = state.embeddedMessagesState
         for message in messages {
