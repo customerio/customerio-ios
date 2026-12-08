@@ -2640,6 +2640,45 @@ class InAppMessageStateTests: IntegrationTest {
         let state = await fetchNotModified()
         XCTAssertEqual(Set(state.inboxMessages.map(\.queueId)), ["keep-1", "doomed-1", "fresh-1"])
     }
+
+    func test_retryFailedInboxDeletes_givenRetrySucceedsThenRelaunch_expectMessageStaysDeleted() async {
+        await failDeleteThenCacheNewMessage()
+        await inAppMessageManager.dispatchAsync(action: .retryFailedInboxDeletes)
+        acceptInboxDelete(1)
+        _ = await inAppMessageManager.waitForState { $0.deletedInboxMessageIds.contains("doomed-1") }
+
+        await fetchQueue(statusCode: 200, queueIds: ["keep-1", "doomed-1", "fresh-1", "later-1"])
+        let state = await inAppMessageManager.waitForState { Set($0.inboxMessages.map(\.queueId)) == ["keep-1", "fresh-1", "later-1"] }
+        XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
+        XCTAssertNil(state.failedInboxDeletes["doomed-1"])
+        let cachedBody = QueueFetchKey(state: state).flatMap { cachingQueueManager.cachedResponse(for: $0.cacheOwner) }
+        let cachedInbox = cachedBody.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }?["inboxMessages"] as? [[String: Any]]
+        XCTAssertEqual(cachedInbox?.compactMap { $0["queueId"] as? String }, ["keep-1", "fresh-1", "later-1"])
+
+        // Relaunch: a new store for the same user, with only the persisted queue body
+        inAppMessageManager = InAppMessageStoreManager(
+            logger: diGraphShared.logger,
+            threadUtil: diGraphShared.threadUtil,
+            logManager: diGraphShared.logManager,
+            gistDelegate: diGraphShared.gistDelegate,
+            anonymousMessageManager: diGraphShared.anonymousMessageManager,
+            eventBusHandler: diGraphShared.eventBusHandler
+        )
+        cachingQueueManager = QueueManager(
+            keyValueStore: diGraphShared.sharedKeyValueStorage,
+            gistQueueNetwork: cachedQueueNetwork,
+            inAppMessageManager: inAppMessageManager,
+            anonymousMessageManager: diGraphShared.anonymousMessageManager,
+            inboxMessageCache: diGraphShared.inboxMessageCacheManager,
+            visualInboxRepository: diGraphShared.visualInboxRepository,
+            logger: diGraphShared.logger
+        )
+        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: state.userId!))
+
+        let stateAfterRelaunch = await fetchNotModified()
+        XCTAssertEqual(Set(stateAfterRelaunch.inboxMessages.map(\.queueId)), ["keep-1", "fresh-1", "later-1"])
+    }
 }
 
 extension InAppMessageManager {
