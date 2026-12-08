@@ -60,13 +60,15 @@ final class ParityInterceptor: URLProtocol {
 
     // MARK: URLProtocol
 
-    /// In parity mode every request of an ephemeral session is answered here, whatever its host:
-    /// nothing a run sends may reach the network. (Segment uploads to its own default host when it
-    /// has no settings, not to the configured one.)
+    // In parity mode every request of an ephemeral session is answered here, whatever its host:
+    // nothing a run sends may reach the network. (Segment uploads to its own default host when it
+    // has no settings, not to the configured one.)
+    // swiftlint:disable:next static_over_final_class
     override class func canInit(with request: URLRequest) -> Bool {
         isOn
     }
 
+    // swiftlint:disable:next static_over_final_class
     override class func canonicalRequest(for request: URLRequest) -> URLRequest {
         request
     }
@@ -158,7 +160,7 @@ enum ParityRecords {
                 }
             } else {
                 var line = base
-                line["body"] = request.body.map { String(decoding: $0, as: UTF8.self) } ?? ""
+                line["body"] = request.body.flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
                 lines.append(json(line))
             }
         }
@@ -170,7 +172,7 @@ enum ParityRecords {
 
     private static func json(_ object: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return "{}" }
-        return String(decoding: data, as: UTF8.self)
+        return String(bytes: data, encoding: .utf8) ?? "{}"
     }
 }
 
