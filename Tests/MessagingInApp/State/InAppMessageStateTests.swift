@@ -2552,6 +2552,94 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
         XCTAssertTrue(state.failedInboxDeletes.isEmpty)
     }
+
+    // MARK: - Failed inbox delete through the cached queue body
+
+    // Its own network mock, so a fetch the store-subscribed Gist starts is never answered
+    private let cachedQueueNetwork = GistQueueNetworkMock()
+    private lazy var cachingQueueManager = QueueManager(
+        keyValueStore: diGraphShared.sharedKeyValueStorage,
+        gistQueueNetwork: cachedQueueNetwork,
+        inAppMessageManager: inAppMessageManager,
+        anonymousMessageManager: diGraphShared.anonymousMessageManager,
+        inboxMessageCache: diGraphShared.inboxMessageCacheManager,
+        visualInboxRepository: diGraphShared.visualInboxRepository,
+        logger: diGraphShared.logger
+    )
+
+    private func inboxQueueBody(_ queueIds: [String]) -> Data {
+        let messages = queueIds.enumerated().map { index, queueId in
+            #"{"queueId":"\#(queueId)","deliveryId":"d-\#(queueId)","sentAt":"2026-01-0\#(index + 1)T00:00:00.000Z","topics":["cio_inbox"],"type":"card","opened":false}"#
+        }
+        return #"{"inAppMessages":[],"inboxMessages":[\#(messages.joined(separator: ","))]}"#.data(using: .utf8)!
+    }
+
+    private func fetchQueue(statusCode: Int, queueIds: [String] = []) async {
+        let body = statusCode == 304 ? Data() : inboxQueueBody(queueIds)
+        cachedQueueNetwork.requestClosure = { _, _, completionHandler in
+            let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+            completionHandler(.success((body, response)))
+        }
+        let state = await inAppMessageManager.state
+        let fetcher = cachingQueueManager
+        await withCheckedContinuation { continuation in
+            fetcher.fetchUserQueue(state: state) { _ in continuation.resume() }
+        }
+    }
+
+    // The delete of doomed-1 fails, then a new message makes the server send a 200 that later 304s replay
+    private func failDeleteThenCacheNewMessage() async {
+        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await fetchQueue(statusCode: 200, queueIds: ["keep-1", "doomed-1"])
+        _ = await inAppMessageManager.waitForState { Set($0.inboxMessages.map(\.queueId)) == ["keep-1", "doomed-1"] }
+        await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: makeInboxMessage(queueId: "doomed-1"))))
+        failInboxDelete(0)
+        _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"] != nil }
+
+        await fetchQueue(statusCode: 200, queueIds: ["keep-1", "doomed-1", "fresh-1"])
+        _ = await inAppMessageManager.waitForState { Set($0.inboxMessages.map(\.queueId)) == ["keep-1", "fresh-1"] }
+    }
+
+    // A 304 replay applies the cached opened status, which marks when it has reached the store
+    private func fetchNotModified() async -> InAppMessageState {
+        diGraphShared.inboxMessageCacheManager.saveOpenedStatus(queueId: "keep-1", opened: true)
+        await fetchQueue(statusCode: 304)
+        return await inAppMessageManager.waitForState { $0.inboxMessages.contains { $0.queueId == "keep-1" && $0.opened } }
+    }
+
+    func test_retryFailedInboxDeletes_givenNewMessageThenNotModified_expectRetryKeptAndMessageHidden() async {
+        await failDeleteThenCacheNewMessage()
+        await inAppMessageManager.dispatchAsync(action: .retryFailedInboxDeletes)
+        failInboxDelete(1)
+        _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"]?.retries == 1 }
+
+        let stateAfterReplay = await fetchNotModified()
+        XCTAssertEqual(stateAfterReplay.failedInboxDeletes["doomed-1"]?.retries, 1)
+        XCTAssertEqual(Set(stateAfterReplay.inboxMessages.map(\.queueId)), ["keep-1", "fresh-1"])
+
+        await inAppMessageManager.dispatchAsync(action: .retryFailedInboxDeletes)
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 3)
+
+        await fetchQueue(statusCode: 200, queueIds: ["keep-1", "doomed-1", "fresh-1"])
+        let state = await inAppMessageManager.waitForState { $0.inboxMessages.contains { $0.queueId == "keep-1" && !$0.opened } }
+        XCTAssertEqual(Set(state.inboxMessages.map(\.queueId)), ["keep-1", "fresh-1"])
+    }
+
+    func test_restoreInboxMessage_givenNewMessageThenNotModified_expectRestoredMessageStaysListed() async {
+        await failDeleteThenCacheNewMessage()
+        for retry in 1 ... 2 {
+            await inAppMessageManager.dispatchAsync(action: .retryFailedInboxDeletes)
+            failInboxDelete(retry)
+            _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"]?.retries == retry }
+        }
+        await inAppMessageManager.dispatchAsync(action: .retryFailedInboxDeletes)
+        failInboxDelete(3)
+        _ = await inAppMessageManager.waitForState { $0.inboxMessages.contains { $0.queueId == "doomed-1" } }
+
+        let state = await fetchNotModified()
+        XCTAssertEqual(Set(state.inboxMessages.map(\.queueId)), ["keep-1", "doomed-1", "fresh-1"])
+    }
 }
 
 extension InAppMessageManager {
