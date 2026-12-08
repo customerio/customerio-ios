@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.4.7](https://github.com/customerio/customerio-ios/compare/5.4.6...5.4.7) (2026-12-08)
+
+### Bug Fixes
+
+* **INAPP-15186:** stop inline messages from closing the open modal ([#1409](https://github.com/customerio/customerio-ios/issues/1409)) ([584d4b7](https://github.com/customerio/customerio-ios/commit/584d4b72b7f7b3a1b84aae185417ea357c7476a3))
+
 ## [5.4.6](https://github.com/customerio/customerio-ios/compare/5.4.5...5.4.6) (2026-12-08)
 
 ### Bug Fixes
