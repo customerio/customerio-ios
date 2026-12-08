@@ -2381,7 +2381,7 @@ class InAppMessageStateTests: IntegrationTest {
 
         let state = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"] != nil }
         XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
-        XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
+        XCTAssertFalse(state.deletedInboxMessageIds.contains("doomed-1"))
         XCTAssertEqual(state.failedInboxDeletes["doomed-1"], FailedInboxDelete(message: doomed, retries: 0))
     }
 

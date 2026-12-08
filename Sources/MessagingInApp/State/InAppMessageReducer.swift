@@ -56,7 +56,7 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         // Dismiss-resurrection guard: a poll's `/queue` response can still contain a message the user
         // just deleted (eventual consistency / cached queue). Replacing the whole list with the server
         // response would resurrect that row and keep the overlay chrome visible. So:
-        //  1. Filter incoming to exclude any tombstoned id (don't resurrect a deleted message).
+        //  1. Filter incoming to exclude any tombstoned or failed-delete id (don't resurrect a deleted message).
         //  2. Prune any tombstone whose id is NOT in the incoming list — the server has caught up, so
         //     the tombstone is no longer needed (and a later, genuinely-new message reusing the id
         //     wouldn't be wrongly suppressed).
@@ -64,12 +64,13 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         //  response carries no "server forgot this id" signal, so keep all tombstones then —
         //  otherwise a later poll re-echoing a dismissed id would resurrect it.
         let incomingIds = Set(messages.map(\.queueId))
-        let filteredMessages = messages.filter { !state.deletedInboxMessageIds.contains($0.queueId) }
+        let hiddenIds = state.deletedInboxMessageIds.union(state.failedInboxDeletes.keys)
+        let filteredMessages = messages.filter { !hiddenIds.contains($0.queueId) }
         let prunedTombstones = incomingIds.isEmpty
-            ? state.deletedInboxMessageIds
+            ? hiddenIds
             : state.deletedInboxMessageIds.intersection(incomingIds)
-        // Empty list: nothing left to retry or restore (tombstones above stay)
-        let failedDeletes: [String: FailedInboxDelete] = incomingIds.isEmpty ? [:] : state.failedInboxDeletes.filter { prunedTombstones.contains($0.key) }
+        // Empty list: nothing left to retry or restore; failed ids become tombstones above
+        let failedDeletes: [String: FailedInboxDelete] = incomingIds.isEmpty ? [:] : state.failedInboxDeletes.filter { incomingIds.contains($0.key) }
         return state.copy(inboxMessages: filteredMessages, deletedInboxMessageIds: prunedTombstones, failedInboxDeletes: failedDeletes)
 
     case .restoreInboxMessage(let message):
@@ -90,7 +91,8 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         guard isPending else { return state }
         var failedDeletes = state.failedInboxDeletes
         failedDeletes[queueId] = failedDelete
-        return state.copy(failedInboxDeletes: failedDeletes)
+        // Out of the tombstones so the cached queue body keeps it for a 304; still hidden above
+        return state.copy(deletedInboxMessageIds: state.deletedInboxMessageIds.subtracting([queueId]), failedInboxDeletes: failedDeletes)
 
     case .retryFailedInboxDeletes:
         return state.copy(failedInboxDeletes: state.failedInboxDeletes.mapValues { FailedInboxDelete(message: $0.message, retries: $0.retries, inFlight: true) })
