@@ -222,6 +222,40 @@ class QueueManager {
         }
     }
 
+    private func updatePollingInterval(headers: [AnyHashable: Any]) {
+        guard let newPollingIntervalString = headers["x-gist-queue-polling-interval"] as? String,
+              let newPollingInterval = Double(newPollingIntervalString) else { return }
+
+        inAppMessageManager.fetchState { [weak self] state in
+            guard let self = self, newPollingInterval != state.pollInterval else { return }
+
+            logger.logWithModuleTag("Updating polling interval to: \(newPollingInterval) seconds", level: .debug)
+            inAppMessageManager.dispatch(action: .setPollingInterval(interval: newPollingInterval))
+        }
+    }
+
+    private func updateSseFlag(headers: [AnyHashable: Any]) {
+        // Check for SSE flag in headers
+        if let sseHeaderValue = headers["x-cio-use-sse"] as? String {
+            logger.logWithModuleTag("X-CIO-Use-SSE header found with value: '\(sseHeaderValue)'", level: .info)
+            let useSse = sseHeaderValue.lowercased() == "true"
+
+            inAppMessageManager.fetchState { [weak self] state in
+                guard let self = self else { return }
+
+                // Only update if the value has changed
+                if state.useSse != useSse {
+                    logger.logWithModuleTag("SSE flag changing from \(state.useSse) to \(useSse)", level: .info)
+                    inAppMessageManager.dispatch(action: .setSseEnabled(enabled: useSse))
+                } else {
+                    logger.logWithModuleTag("SSE flag unchanged, remains: \(useSse)", level: .debug)
+                }
+            }
+        } else {
+            logger.logWithModuleTag("X-CIO-Use-SSE header not present in response", level: .debug)
+        }
+    }
+
     /// Reads the `x-cio-inbox-enabled` flag, or `nil` when absent (leaving the cached value).
     ///
     /// Uses `value(forHTTPHeaderField:)` because it matches case-insensitively, unlike an
@@ -294,44 +328,9 @@ extension QueueManager {
     }
 }
 
-// MARK: - Settings headers
+// MARK: - Priority waits
 
-/// The headers through which each queue response sets the workspace's in-app settings.
 private extension QueueManager {
-    func updatePollingInterval(headers: [AnyHashable: Any]) {
-        guard let newPollingIntervalString = headers["x-gist-queue-polling-interval"] as? String,
-              let newPollingInterval = Double(newPollingIntervalString) else { return }
-
-        inAppMessageManager.fetchState { [weak self] state in
-            guard let self = self, newPollingInterval != state.pollInterval else { return }
-
-            logger.logWithModuleTag("Updating polling interval to: \(newPollingInterval) seconds", level: .debug)
-            inAppMessageManager.dispatch(action: .setPollingInterval(interval: newPollingInterval))
-        }
-    }
-
-    func updateSseFlag(headers: [AnyHashable: Any]) {
-        // Check for SSE flag in headers
-        if let sseHeaderValue = headers["x-cio-use-sse"] as? String {
-            logger.logWithModuleTag("X-CIO-Use-SSE header found with value: '\(sseHeaderValue)'", level: .info)
-            let useSse = sseHeaderValue.lowercased() == "true"
-
-            inAppMessageManager.fetchState { [weak self] state in
-                guard let self = self else { return }
-
-                // Only update if the value has changed
-                if state.useSse != useSse {
-                    logger.logWithModuleTag("SSE flag changing from \(state.useSse) to \(useSse)", level: .info)
-                    inAppMessageManager.dispatch(action: .setSseEnabled(enabled: useSse))
-                } else {
-                    logger.logWithModuleTag("SSE flag unchanged, remains: \(useSse)", level: .debug)
-                }
-            }
-        } else {
-            logger.logWithModuleTag("X-CIO-Use-SSE header not present in response", level: .debug)
-        }
-    }
-
     /// Wraps `completion` so that a 200 or 304 the SDK accepts stores its waits just before its
     /// messages are handed on, and they apply to those messages. An error, including a 200 whose
     /// body isn't JSON, leaves the stored waits alone, and so does a 204, which v4 doesn't send.
