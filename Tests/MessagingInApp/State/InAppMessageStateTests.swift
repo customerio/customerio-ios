@@ -2430,6 +2430,20 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(state.inboxMessages, [])
     }
 
+    // user-a's late snapshot must not advance the revision, or user-b's own queue response would be dropped as older.
+    func test_processInboxMessages_givenSnapshotFromStreamOfPreviousUser_expectNextResponseApplied() async {
+        let userAStream = await identify("user-a")
+        _ = await identify("user-b")
+        let requestedAt = await inAppMessageManager.state.sseInboxRevision
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "a-1")], streamKey: userAStream))
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "b-1")], expectedSseRevision: requestedAt))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.sseInboxRevision, requestedAt)
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["b-1"])
+    }
+
     // The person opened `sse-1` after SSE delivered it, while a 304 was in flight. The 304 replays the SSE list SSE
     // wrote to the cache, with that opened status on top, so it must replace the raw SSE list in memory.
     func test_fetchUserQueue_givenSseInboxWhileNotModifiedInFlight_expectReplayWithOpenedStatusApplied() async {
