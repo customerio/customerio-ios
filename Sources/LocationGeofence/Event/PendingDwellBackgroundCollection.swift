@@ -60,11 +60,6 @@ final class PendingDwellBackgroundCollection<Key: Hashable> {
         reconcile()
     }
 
-    /// Releases every lease and stops the session (opt-out, permission loss, identity reset).
-    func endAll() {
-        update(leases: [:], enabled: false, eligible: false)
-    }
-
     private func reconcile() {
         expiryTask?.cancel()
         expiryTask = nil

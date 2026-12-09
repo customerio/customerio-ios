@@ -425,7 +425,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         logger.logWithModuleTag("SSE Manager: ✓ Received \(messages.count) in-app message(s) from SSE", level: .info)
 
         // Dispatch to message queue processor (same as polling does)
-        inAppMessageManager.dispatch(action: .processMessageQueue(messages: messages))
+        inAppMessageManager.dispatch(action: .processMessageQueue(messages: messages, streamKey: streamKey))
         await queueManager.cacheSseMessages(.inApp, messagesJson: event.data, streamKey: streamKey, currentState: inAppMessageManager.state)
     }
 
@@ -440,7 +440,7 @@ actor SseConnectionManager: SseConnectionManagerProtocol {
         logger.logWithModuleTag("SSE Manager: ✓ Received \(inboxMessages.count) inbox message(s) from SSE", level: .info)
 
         // Dispatch to inbox message processor (same as polling does)
-        inAppMessageManager.dispatch(action: .processInboxMessages(messages: inboxMessages))
+        inAppMessageManager.dispatch(action: .processInboxMessages(messages: inboxMessages, streamKey: streamKey))
         await queueManager.cacheSseMessages(.inbox, messagesJson: event.data, streamKey: streamKey, currentState: inAppMessageManager.state)
     }
 

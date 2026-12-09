@@ -7,7 +7,6 @@ protocol PushNotificationLogger: AutoMockable {
     func logReceivedPushMessage(notification: PushNotification)
     func logReceivedCioPushMessage()
     func logReceivedNonCioPushMessage()
-    func logReceivedPushMessageWithEmptyDeliveryId()
     func logTrackingPushMessageDelivered(deliveryId: String)
     func logPushMetricsAutoTrackingDisabled()
     func logPushMetricTracked(deliveryId: String, event: String)
@@ -42,10 +41,6 @@ class PushNotificationLoggerImpl: PushNotificationLogger {
 
     public func logReceivedNonCioPushMessage() {
         logger.debug("Received non CIO push message, ignoring message", Self.PUSH_TAG)
-    }
-
-    public func logReceivedPushMessageWithEmptyDeliveryId() {
-        logger.debug("Received message with empty deliveryId", Self.PUSH_TAG)
     }
 
     public func logTrackingPushMessageDelivered(deliveryId: String) {

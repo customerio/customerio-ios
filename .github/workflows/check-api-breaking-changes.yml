@@ -5,7 +5,6 @@ on:
     paths:
       - 'Sources/**'
       - 'Package.swift'
-      - 'Package.resolved'
       - 'api-docs/**'
       - 'scripts/check-api-changes.rb'
       - 'scripts/generate-api-docs.sh'

@@ -280,10 +280,10 @@ class InAppMessageStateTests: IntegrationTest {
             applicationStateProvider: applicationStateProviderMock
         )
         // Subscribers are notified inside the dispatch, so this always holds the store's current userId.
-        let currentUserId = CioInternalCommon.Synchronized<String?>(nil)
+        let currentUserId = Synchronized<String?>(nil)
         let userIdSubscriber = InAppMessageStoreSubscriber { currentUserId.wrappedValue = $0.userId }
         await inAppMessageManager.subscribe(keyPath: \.userId, subscriber: userIdSubscriber).value
-        let userIdsWhenStopped = CioInternalCommon.Synchronized<[String?]>([])
+        let userIdsWhenStopped = Synchronized<[String?]>([])
         sseLifecycleManager.stopConnectionClosure = {
             userIdsWhenStopped.mutating { $0.append(currentUserId.wrappedValue) }
         }
@@ -395,7 +395,54 @@ class InAppMessageStateTests: IntegrationTest {
         let embeddedMessage = state.embeddedMessagesState.getMessage(forElementId: elementId)
 
         XCTAssertNotNil(embeddedMessage)
-        XCTAssertEqual(embeddedMessage?.message?.queueId, "2") // Only the latest message should be embedded, since its a map
+        XCTAssertEqual(embeddedMessage?.message?.queueId, "1") // At equal priority, the first candidate takes the element
+    }
+
+    func test_processMessageQueue_whenMoreImportantInlineMessageComesFirst_thenItIsEmbedded() async {
+        let high = Message(priority: 1, elementId: "e", queueId: "high")
+        let low = Message(priority: 10, elementId: "e", queueId: "low")
+
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [high, low]))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "e"), .readyToEmbed(message: high, elementId: "e"))
+    }
+
+    func test_processMessageQueue_whenLessImportantInlineMessageComesFirst_thenMoreImportantIsEmbedded() async {
+        let high = Message(priority: 1, elementId: "e", queueId: "high")
+        let low = Message(priority: 10, elementId: "e", queueId: "low")
+
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [low, high]))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "e"), .readyToEmbed(message: high, elementId: "e"))
+    }
+
+    func test_processMessageQueue_whenMoreImportantInlineMessageArrivesBeforeElementIsEmbedded_thenItTakesTheElement() async {
+        let high = Message(priority: 1, elementId: "e", queueId: "high")
+        let low = Message(priority: 10, elementId: "e", queueId: "low")
+
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [low]))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [low, high]))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "e"), .readyToEmbed(message: high, elementId: "e"))
+    }
+
+    func test_processMessageQueue_whenElementIsAlreadyEmbedded_thenMoreImportantMessageDoesNotReplaceIt() async {
+        let high = Message(priority: 1, elementId: "e", queueId: "high")
+        let low = Message(priority: 10, elementId: "e", queueId: "low")
+
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [low]))
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: low))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [high]))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "e"), .embedded(message: low, elementId: "e"))
     }
 
     func test_dismissEmbeddedMessage_expectStateUpdatedToDismissed() async {
@@ -477,6 +524,48 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(embeddedMessage2?.message?.queueId, "2")
     }
 
+    // MARK: - Inline messages leave the modal alone
+
+    /// Polls the store until `condition` holds, and returns whether it did before the timeout.
+    /// Unlike `waitForState`, a timeout is not a failure, so a test can assert that an
+    /// asynchronous state change never arrives.
+    private func stateBecomes(
+        within timeout: TimeInterval,
+        _ condition: @escaping (InAppMessageState) -> Bool
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if await condition(inAppMessageManager.state) { return true }
+            try? await Task.sleep(nanoseconds: 10000000)
+        } while Date() < deadline
+        return false
+    }
+
+    func test_dismissInlineMessage_whenModalDisplayed_thenModalStaysDisplayed() async {
+        // Point the shared Gist provider at this test's store, so a dismissal asked of it would show here.
+        diGraphShared.override(value: gist, forType: GistProvider.self)
+        let modalMessage = Message(queueId: "modal")
+        let inlineMessage = Message(elementId: "banner", queueId: "inline")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [inlineMessage]))
+        let inlineView = await MainActor.run { GistInlineMessageUIView(elementId: "banner") }
+        await waitUntil { await MainActor.run { inlineView.inAppMessageView != nil } }
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: inlineMessage))
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: modalMessage))
+
+        // What tearing down an inline view dispatches for its message.
+        await inAppMessageManager.dispatchAsync(action: .dismissMessage(message: inlineMessage, shouldLog: false, viaCloseAction: false))
+
+        // The inline view takes its message's view off screen...
+        await waitUntil { await MainActor.run { inlineView.inAppMessageView == nil } }
+        // ...which must not go on to dismiss the modal.
+        let modalLeftDisplayed = await stateBecomes(within: 0.5) { !$0.modalMessageState.isDisplayed }
+        XCTAssertFalse(modalLeftDisplayed, "Removing an inline message's view must not dismiss the displayed modal")
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "banner"), .dismissed(message: inlineMessage))
+        XCTAssertEqual(globalEventListener.messageDismissedCallsCount, 1, "Only the inline message is dismissed")
+    }
+
     // MARK: - Engine Action Tests
 
     func test_engineAction_givenTapAction_expectCallbackCalled() async {
@@ -507,6 +596,34 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.message.deliveryId, message.gistProperties.campaignId)
         // The reason now travels with the failure instead of being lost between the engine and the host.
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .renderFailed)
+    }
+
+    func test_messageLoadingFailed_whenInlineMessageFailsWithModalDisplayed_thenModalStaysDisplayed() async {
+        let modalMessage = Message(queueId: "modal")
+        let inlineMessage = Message(elementId: "banner", queueId: "inline")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [inlineMessage]))
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: modalMessage))
+
+        await inAppMessageManager.dispatchAsync(action: .engineAction(action: .messageLoadingFailed(message: inlineMessage, error: InAppMessageError(reason: .timeout))))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.modalMessageState, .displayed(message: modalMessage))
+        XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .timeout)
+    }
+
+    func test_messageLoadingFailed_whenInlineMessageFailsWithModalLoading_thenModalStaysLoading() async {
+        let modalMessage = Message(queueId: "modal")
+        let inlineMessage = Message(elementId: "banner", queueId: "inline")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [inlineMessage, modalMessage]))
+        var state = await inAppMessageManager.waitForState { $0.modalMessageState.isLoading }
+        XCTAssertEqual(state.modalMessageState, .loading(message: modalMessage))
+
+        await inAppMessageManager.dispatchAsync(action: .engineAction(action: .messageLoadingFailed(message: inlineMessage, error: InAppMessageError(reason: .timeout))))
+
+        state = await inAppMessageManager.state
+        XCTAssertEqual(state.modalMessageState, .loading(message: modalMessage))
     }
 
     func test_processMessageQueue_givenDismissedMessage_expectMessageNotDisplayedAgain() async {
@@ -642,21 +759,6 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertTrue(globalEventListener.errorWithMessageAndErrorCalled)
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.message.deliveryId, message.gistProperties.campaignId)
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .renderFailed)
-    }
-
-    func test_engineAction_givenTapAction_expectMessageActionTakenCallbackCalled() async {
-        let message = Message(queueId: "1")
-        let route = "testRoute"
-        let action = "testAction"
-        let name = "testName"
-
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-        await inAppMessageManager.dispatchAsync(action: .engineAction(action: .tap(message: message, route: route, name: name, action: action)))
-
-        XCTAssertTrue(globalEventListener.messageActionTakenCalled)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.message.deliveryId, message.gistProperties.campaignId)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.actionValue, action)
-        XCTAssertEqual(globalEventListener.messageActionTakenReceivedArguments?.actionName, name)
     }
 
     // MARK: fetch user messages from backend services
@@ -1288,94 +1390,6 @@ class InAppMessageStateTests: IntegrationTest {
             state.useSse == false
         }
         XCTAssertEqual(state.useSse, false)
-    }
-
-    // MARK: - SSE Connection Manager Integration Tests
-
-    func test_sseFlagEnabled_expectConnectionManagerStartConnectionCalled() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Enable SSE flag
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-
-        // Wait for state to update
-        let state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-
-        XCTAssertEqual(state.useSse, true)
-
-        // Note: SseConnectionManager handles duplicate startConnection calls gracefully
-        // Multiple calls to enable SSE will be idempotent in the connection manager
-    }
-
-    func test_sseFlagDisabled_expectConnectionManagerStopConnectionCalled() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Enable SSE first
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-        var state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-        XCTAssertEqual(state.useSse, true)
-
-        // Then disable SSE
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: false))
-        state = await inAppMessageManager.waitForState { state in
-            state.useSse == false
-        }
-
-        XCTAssertEqual(state.useSse, false)
-
-        // Note: In a real test, we would verify that SseConnectionManager.stopConnection was called
-        // For Phase 1, we're just verifying the state change triggers the handler
-    }
-
-    // MARK: - Polling and SSE Coordination Tests
-
-    func test_sseFlagEnabled_expectPollingStops() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Start polling by fetching messages
-        gist.fetchUserMessagesFromRemoteQueue()
-
-        // Enable SSE - this should stop polling
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-
-        let state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-
-        XCTAssertEqual(state.useSse, true)
-        // Note: In Phase 1, we verify the state change. In Phase 2+, we would verify:
-        // - Polling timer is invalidated
-        // - No more fetch calls are made while SSE is enabled
-    }
-
-    func test_sseFlagDisabled_expectPollingResumes() async {
-        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
-        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
-
-        // Enable SSE (which stops polling)
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: true))
-        var state = await inAppMessageManager.waitForState { state in
-            state.useSse == true
-        }
-        XCTAssertEqual(state.useSse, true)
-
-        // Disable SSE - this should resume polling
-        await inAppMessageManager.dispatchAsync(action: .setSseEnabled(enabled: false))
-        state = await inAppMessageManager.waitForState { state in
-            state.useSse == false
-        }
-
-        XCTAssertEqual(state.useSse, false)
-        // Note: In Phase 1, we verify the state change. In Phase 2+, we would verify:
-        // - Polling timer is restarted
-        // - Fetch calls resume at the polling interval
     }
 
     // MARK: - SSE Message Queue Processing After Dismissal Tests
@@ -2248,6 +2262,78 @@ class InAppMessageStateTests: IntegrationTest {
             priority: nil,
             properties: [:]
         )
+    }
+
+    // MARK: - SSE deliveries from a previous identity's stream
+
+    // `dispatch` runs each action in its own task, so user-a's inbox event can land after user-b identified.
+    func test_processInboxMessages_givenStreamOfPreviousUser_expectDropped() async {
+        let userAStream = await identify("user-a")
+        let userBStream = await identify("user-b")
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "a-1")], streamKey: userAStream))
+        var state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages, [])
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "b-1")], streamKey: userBStream))
+        state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["b-1"])
+    }
+
+    // An empty list would otherwise clear the current user's inbox.
+    func test_processInboxMessages_givenEmptyListFromStreamOfPreviousUser_expectInboxKept() async {
+        let userAStream = await identify("user-a")
+        _ = await identify("user-b")
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "b-1")]))
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [], streamKey: userAStream))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["b-1"])
+    }
+
+    // The same user signing back in starts a new identity generation, so the old stream's events are stale too.
+    func test_processInboxMessages_givenStreamOpenedBeforeSameUserLoggedBackIn_expectDropped() async {
+        let firstSession = await identify("user-a")
+        _ = await identify("user-a")
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "a-1")], streamKey: firstSession))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages, [])
+    }
+
+    // Dropped before the queue processor, which would otherwise load user-a's message for user-b.
+    func test_processMessageQueue_givenStreamOfPreviousUser_expectDroppedBeforeLoading() async {
+        let userAStream = await identify("user-a")
+        _ = await identify("user-b")
+
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [Message(queueId: "a-1")], streamKey: userAStream))
+
+        let state = await inAppMessageManager.state
+        XCTAssertTrue(state.messagesInQueue.isEmpty)
+        XCTAssertEqual(state.modalMessageState, .initial)
+    }
+
+    func test_processMessageQueue_givenStreamOfCurrentUser_expectQueued() async {
+        let userAStream = await identify("user-a")
+
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [Message(queueId: "a-1")], streamKey: userAStream))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.messagesInQueue.map(\.queueId), ["a-1"])
+    }
+
+    /// Resets the store and identifies `userId`, as a user switch does; returns the key an SSE stream opened now carries.
+    /// Initializes only once: `initialize` starts a fresh state, which would undo the reset's new identity generation.
+    private func identify(_ userId: String) async -> QueueFetchKey? {
+        if await inAppMessageManager.state.siteId.isEmpty {
+            await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        }
+        await inAppMessageManager.dispatchAsync(action: .resetState)
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: userId))
+        let state = await inAppMessageManager.state
+        return QueueFetchKey(state: state)
     }
 
     func test_deleteThenReprocess_givenServerStillReturnsDeletedMessage_expectMessageStaysGone() async throws {

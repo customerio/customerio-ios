@@ -1,11 +1,6 @@
 import Foundation
 import UIKit
 
-enum AlertType: String {
-    case info = "Info"
-    case error = "Error"
-}
-
 extension UIViewController {
     func dismissKeyboardOnTap() {
         let tapGesture = UITapGestureRecognizer(

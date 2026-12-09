@@ -25,6 +25,9 @@ func inAppMessageReducer(logger: Logger) -> InAppMessageReducer {
 // swiftlint:disable cyclomatic_complexity function_body_length
 /// Reducer function implementation for managing InAppMessageState based on the action received.
 private func reducer(action: InAppMessageAction, state: InAppMessageState) -> InAppMessageState {
+    // An SSE delivery can land after a reset, since `dispatch` runs each action in its own task; it is the previous identity's.
+    if action.isFromPreviousIdentity(state) { return state }
+
     switch action {
     case .initialize(let siteId, let dataCenter, let environment, let colorScheme, let publicKey):
         return InAppMessageState(siteId: siteId, publicKey: publicKey, dataCenter: dataCenter, environment: environment, colorScheme: colorScheme)
@@ -47,10 +50,10 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .setPageRoute(let route):
         return state.copy(currentRoute: route)
 
-    case .processMessageQueue(let messages):
+    case .processMessageQueue(let messages, _):
         return state.copy(messagesInQueue: Set(messages))
 
-    case .processInboxMessages(let messages):
+    case .processInboxMessages(let messages, _):
         // Already deduplicated/sorted by middleware.
         //
         // Dismiss-resurrection guard: a poll's `/queue` response can still contain a message the user
@@ -172,6 +175,8 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         case .tap:
             return state
         case .messageLoadingFailed(let message, _):
+            // An inline message isn't the modal, so its failure leaves the modal state alone.
+            guard !message.isEmbedded else { return state }
             return state.copy(modalMessageState: .dismissed(message: message))
         }
 

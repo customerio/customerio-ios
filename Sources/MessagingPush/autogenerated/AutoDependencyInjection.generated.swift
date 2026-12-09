@@ -60,9 +60,6 @@ extension DIGraphShared {
         _ = pushNotificationLogger
         countDependenciesResolved += 1
 
-        _ = richPushDeliveryTracker
-        countDependenciesResolved += 1
-
         _ = httpClient
         countDependenciesResolved += 1
 
@@ -90,16 +87,6 @@ extension DIGraphShared {
 
     private var newPushNotificationLogger: PushNotificationLogger {
         PushNotificationLoggerImpl(logger: logger)
-    }
-
-    // RichPushDeliveryTracker
-    var richPushDeliveryTracker: RichPushDeliveryTracker {
-        getOverriddenInstance() ??
-            newRichPushDeliveryTracker
-    }
-
-    private var newRichPushDeliveryTracker: RichPushDeliveryTracker {
-        RichPushDeliveryTrackerImpl(httpClient: httpClient, logger: logger)
     }
 
     // HttpClient

@@ -31,7 +31,7 @@ class Gist: GistProvider {
     private var pollIntervalSubscriber: InAppMessageStoreSubscriber?
     private var sseEnabledSubscriber: InAppMessageStoreSubscriber?
     private var userIdSubscriber: InAppMessageStoreSubscriber?
-    private let queueTimer = CioInternalCommon.Synchronized<Timer?>(nil)
+    private let queueTimer = Synchronized<Timer?>(nil)
     private let queueFetches = QueueFetchCoordinator()
 
     init(

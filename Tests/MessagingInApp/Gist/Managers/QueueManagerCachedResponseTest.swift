@@ -511,7 +511,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Message counts of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxMessageCounts: [Int] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages) = invocation.action { return messages.count }
+            if case .processInboxMessages(let messages, _) = invocation.action { return messages.count }
             return nil
         }
     }
@@ -519,7 +519,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Queue ids of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxQueueIds: [[String]] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages) = invocation.action { return messages.map(\.queueId) }
+            if case .processInboxMessages(let messages, _) = invocation.action { return messages.map(\.queueId) }
             return nil
         }
     }

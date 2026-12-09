@@ -1,8 +1,8 @@
 //
 // Vendored from nicklockwood/SVGPath v1.3.0 (https://github.com/nicklockwood/SVGPath) — MIT License.
-// Copied into the SDK (not a package dependency) so it ships via both SwiftPM and CocoaPods with no
-// external dependency. Access levels were lowered from `public` to internal to keep these types off
-// the SDK's public API surface; otherwise unmodified. See LICENSE.md in this directory.
+// Copied into the SDK (not a package dependency) so it ships with no external dependency. Access
+// levels were lowered from `public` to internal to keep these types off the SDK's public API surface;
+// otherwise unmodified. See LICENSE.md in this directory.
 //
 
 //
