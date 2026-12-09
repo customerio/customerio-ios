@@ -99,12 +99,18 @@ class QueueManager {
     ) {
         switch statusCode {
         case 304:
+            // When SSE rewrote the cached inbox after the request, the replay is that newer list with the local opened
+            // statuses on top, so it replaces the raw SSE list in the store unless another snapshot lands first.
+            // Checked before the body is read: the other order could publish a body read before the rewrite as new.
+            let replayInbox = sseRewroteInbox(since: cache.sseRevisions)
+                ? QueueInboxContext(sseRevision: cache.state.sseInboxRevision, enabledHeader: inbox.enabledHeader)
+                : inbox
             guard let lastCachedResponse = cachedResponse(for: cache.owner) else {
                 return completionHandler(.success(nil))
             }
 
             do {
-                let userQueue = try parseResponseBody(lastCachedResponse, fromCache: true, inbox: inbox)
+                let userQueue = try parseResponseBody(lastCachedResponse, fromCache: true, inbox: replayInbox)
                 let processedQueue = processAnonymousMessages(userQueue, fromCache: true)
 
                 completionHandler(.success(processedQueue))
@@ -137,6 +143,13 @@ class QueueManager {
                 completionHandler(.failure(error))
             }
         }
+    }
+
+    /// Whether SSE rewrote the cached inbox after a request that read `sseRevisions` went out.
+    private func sseRewroteInbox(since sseRevisions: [QueueMessageList: Int]) -> Bool {
+        cachedResponseLock.lock()
+        defer { cachedResponseLock.unlock() }
+        return Self.sseListRevisions[.inbox] != sseRevisions[.inbox]
     }
 
     /// Processes anonymous messages from the server response.

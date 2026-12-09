@@ -13,6 +13,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     private var anonymousMessageManagerMock: AnonymousMessageManagerMock!
     private var queueManager: QueueManager!
     private var logManager: LogManager!
+    private var inboxMessageCache: InboxMessageCacheManager!
 
     private var keyValueStore: SharedKeyValueStorage!
 
@@ -43,7 +44,7 @@ class QueueManagerCachedResponseTest: UnitTest {
         anonymousMessageManagerMock.getEligibleMessagesReturnValue = []
 
         // One instance, as the graph's singleton is for both.
-        let inboxMessageCache = InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log)
+        inboxMessageCache = InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log)
         queueManager = QueueManager(
             keyValueStore: keyValueStore,
             gistQueueNetwork: gistQueueNetworkMock,
@@ -290,6 +291,40 @@ class QueueManagerCachedResponseTest: UnitTest {
 
         XCTAssertEqual(dispatchedInboxMessageCounts, [1, 0])
         XCTAssertEqual(dispatchedInboxRevisions, [5, 5])
+    }
+
+    // The 304 replays the inbox SSE wrote to the cache after the request, with the local opened status on top,
+    // so it carries the store's current revision and replaces the raw SSE list in memory.
+    func test_fetchUserQueue_givenSseInboxWhileNotModifiedInFlight_expectReplayPublishedAtCurrentRevision() async {
+        let user = InAppMessageState(userId: "user-a", sseInboxRevision: 4)
+        let afterSse = InAppMessageState(userId: "user-a", sseInboxRevision: 5)
+        stubResponse(statusCode: 200, body: emptyBody)
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 304, body: Data(), switchingTo: afterSse, beforeReleasing: { [weak self, sseInboxJson] in
+            self?.cacheSse(.inbox, sseInboxJson, user: user)
+            self?.inboxMessageCache.saveOpenedStatus(queueId: "q-sse", opened: true)
+        })
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-sse"])
+        XCTAssertEqual(dispatchedInboxOpened.last, [true])
+        XCTAssertEqual(dispatchedInboxRevisions, [4, 5])
+    }
+
+    // An SSE in-app snapshot doesn't touch the cached inbox, so the 304 keeps the request's revision.
+    func test_fetchUserQueue_givenSseInAppWhileNotModifiedInFlight_expectReplayPublishedAtRequestRevision() async {
+        let user = InAppMessageState(userId: "user-a", sseInboxRevision: 4)
+        let afterSse = InAppMessageState(userId: "user-a", sseInboxRevision: 5)
+        stubResponse(statusCode: 200, body: body)
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 304, body: Data(), switchingTo: afterSse, beforeReleasing: { [weak self, sseInAppJson] in
+            self?.cacheSse(.inApp, sseInAppJson, user: user)
+        })
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxRevisions, [4, 4])
     }
 
     // The server answers 304 from what it last sent the user, not from what this device cached.
@@ -550,6 +585,14 @@ class QueueManagerCachedResponseTest: UnitTest {
     private var dispatchedInboxQueueIds: [[String]] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
             if case .processInboxMessages(let messages, _) = invocation.action { return messages.map(\.queueId) }
+            return nil
+        }
+    }
+
+    /// The `opened` flags of every `processInboxMessages` dispatched so far, in order.
+    private var dispatchedInboxOpened: [[Bool]] {
+        inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
+            if case .processInboxMessages(let messages, _) = invocation.action { return messages.map(\.opened) }
             return nil
         }
     }

@@ -11,7 +11,7 @@ enum InAppMessageAction: Equatable {
     case setAnonymousIdentifier(anonymousId: String)
     case setPageRoute(route: String)
     case processMessageQueue(messages: [Message])
-    /// `expectedSseRevision` is the `sseInboxRevision` when a queue response was sent; nil is an SSE snapshot, which advances it.
+    /// `expectedSseRevision` is the `sseInboxRevision` a queue response applies at, the one when it was sent; nil is an SSE snapshot, which advances it.
     case processInboxMessages(messages: [InboxMessage], expectedSseRevision: Int? = nil)
     case clearMessageQueue
     case loadMessage(message: Message)
