@@ -123,7 +123,7 @@ class QueueManager {
             // The cached 200 body goes too (bar lists SSE rewrote after the request), so a
             // later 304 cannot re-parse it and republish the rows this response just cleared.
             clearCachedResponse(owner: cache.owner, sseRevisions: cache.sseRevisions)
-            inboxMessageCache.clearAll()
+            clearOpenedStatuses(unlessSseRewroteInboxSince: cache.sseRevisions)
             publishInboxMessages([], inbox: inbox)
             completionHandler(.success([]))
         default:
@@ -132,7 +132,7 @@ class QueueManager {
 
                 // Clear cache only on successful 200 response after successful parsing
                 if statusCode == 200 {
-                    inboxMessageCache.clearAll()
+                    clearOpenedStatuses(unlessSseRewroteInboxSince: cache.sseRevisions)
                 }
 
                 cacheResponse(body, owner: cache.owner, sseRevisions: cache.sseRevisions, state: cache.state)
@@ -150,6 +150,16 @@ class QueueManager {
         cachedResponseLock.lock()
         defer { cachedResponseLock.unlock() }
         return Self.sseListRevisions[.inbox] != sseRevisions[.inbox]
+    }
+
+    /// A fresh 200 or 204 makes the server's opened flags current, so the local ones go. When SSE rewrote the
+    /// inbox after the request, the cache keeps that SSE list (see `cacheResponse`), so it keeps its opened statuses too.
+    private func clearOpenedStatuses(unlessSseRewroteInboxSince sseRevisions: [QueueMessageList: Int]) {
+        guard !sseRewroteInbox(since: sseRevisions) else {
+            logger.logWithModuleTag("Gist: Keeping local inbox opened statuses, SSE updated the inbox after this response was requested", level: .debug)
+            return
+        }
+        inboxMessageCache.clearAll()
     }
 
     /// Processes anonymous messages from the server response.

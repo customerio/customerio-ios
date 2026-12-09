@@ -327,6 +327,38 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(dispatchedInboxRevisions, [4, 4])
     }
 
+    // A 200 requested before SSE rewrote the inbox leaves the SSE list in the cache, so it leaves the
+    // opened status the person set on it too, and the next 304 replays it as opened.
+    func test_fetchUserQueue_givenSseInboxWhileOlderResponseInFlight_expectOpenedStatusKept() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: emptyBody)
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 200, body: body, beforeReleasing: { [weak self, sseInboxJson] in
+            self?.cacheSse(.inbox, sseInboxJson, user: user)
+            self?.inboxMessageCache.saveOpenedStatus(queueId: "q-sse", opened: true)
+        })
+        _ = await fetchUserQueue(state: user)
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "q-sse"), true)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-sse"])
+        XCTAssertEqual(dispatchedInboxOpened.last, [true])
+    }
+
+    // With no SSE write in flight the 200 is the newest data, so the server's opened flags replace the local ones.
+    func test_fetchUserQueue_givenResponseWithoutSseInFlight_expectOpenedStatusCleared() async {
+        let user = InAppMessageState(userId: "user-a")
+        inboxMessageCache.saveOpenedStatus(queueId: "q1", opened: true)
+
+        stubResponse(statusCode: 200, body: body)
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "q1"))
+    }
+
     // The server answers 304 from what it last sent the user, not from what this device cached.
     func test_fetchUserQueue_givenSseBeforeAnyCachedResponseThenNotModified_expectSseMessagesReplayed() async {
         let user = InAppMessageState(userId: "user-a")

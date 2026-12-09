@@ -13,6 +13,7 @@ class QueueManagerNoContentTest: UnitTest {
     private var inAppMessageManagerMock: InAppMessageManagerMock!
     private var repositoryFake: VisualInboxRepositoryFake!
     private var queueManager: QueueManager!
+    private var inboxMessageCache: InboxMessageCacheManager!
 
     private var keyValueStore: SharedKeyValueStorage!
 
@@ -32,6 +33,7 @@ class QueueManagerNoContentTest: UnitTest {
             return Task { state }
         }
         repositoryFake = VisualInboxRepositoryFake()
+        inboxMessageCache = InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log)
 
         // The 200 path runs the anonymous-message merge; the mock's return value is implicitly
         // unwrapped, so it has to be stubbed or that path traps.
@@ -43,7 +45,7 @@ class QueueManagerNoContentTest: UnitTest {
             gistQueueNetwork: gistQueueNetworkMock,
             inAppMessageManager: inAppMessageManagerMock,
             anonymousMessageManager: anonymousMessageManagerMock,
-            inboxMessageCache: InboxMessageCacheManager(keyValueStore: keyValueStore, logger: log),
+            inboxMessageCache: inboxMessageCache,
             visualInboxRepository: repositoryFake,
             logger: log
         )
@@ -109,6 +111,41 @@ class QueueManagerNoContentTest: UnitTest {
         XCTAssertEqual(dispatchedInboxMessageCounts, [1, 0])
     }
 
+    // A 204 requested before SSE rewrote the inbox leaves the SSE list in the cache, so it leaves the opened
+    // status the person set on it too: the next 304 replays that message as opened, not unread again.
+    func test_fetchUserQueue_whenNoContentRequestedBeforeSseInbox_expectOpenedStatusKept() async {
+        let user = InAppMessageState(userId: "user-a")
+        let sseInboxJson = #"[{"queueId":"q-sse","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"]}]"#
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":[]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 204, body: Data(), beforeReleasing: { [weak self] in
+            self?.queueManager.cacheSseMessages(.inbox, messagesJson: sseInboxJson, streamKey: QueueFetchKey(state: user), currentState: user)
+            self?.inboxMessageCache.saveOpenedStatus(queueId: "q-sse", opened: true)
+        })
+        _ = await fetchUserQueue(state: user)
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "q-sse"), true)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        let replayed = inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation -> [InboxMessage]? in
+            if case .processInboxMessages(let messages, _) = invocation.action { return messages }
+            return nil
+        }.last
+        XCTAssertEqual(replayed?.map(\.queueId), ["q-sse"])
+        XCTAssertEqual(replayed?.map(\.opened), [true])
+    }
+
+    func test_fetchUserQueue_whenNoContentWithoutSseInFlight_expectOpenedStatusCleared() async {
+        inboxMessageCache.saveOpenedStatus(queueId: "q1", opened: true)
+        stubResponse(statusCode: 204, body: Data())
+
+        _ = await fetchUserQueue()
+
+        XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "q1"))
+    }
+
     // MARK: - Helpers
 
     /// Message counts of every `processInboxMessages` dispatched so far, in order.
@@ -119,8 +156,10 @@ class QueueManagerNoContentTest: UnitTest {
         }
     }
 
-    private func stubResponse(statusCode: Int, body: Data, headers: [String: String] = [:]) {
+    /// - Parameter beforeReleasing: Runs while the request is in flight, before its response is handled.
+    private func stubResponse(statusCode: Int, body: Data, headers: [String: String] = [:], beforeReleasing: (() -> Void)? = nil) {
         gistQueueNetworkMock.requestClosure = { _, _, completion in
+            beforeReleasing?()
             let response = HTTPURLResponse(
                 url: URL(string: "https://example.com/api/v1/users")!,
                 statusCode: statusCode,
@@ -131,9 +170,11 @@ class QueueManagerNoContentTest: UnitTest {
         }
     }
 
-    private func fetchUserQueue() async -> Result<[Message]?, Error> {
-        await withCheckedContinuation { continuation in
-            queueManager.fetchUserQueue(state: InAppMessageState()) { result in
+    /// Requests the queue for `state`, which is the current identity when the request starts.
+    private func fetchUserQueue(state: InAppMessageState = InAppMessageState()) async -> Result<[Message]?, Error> {
+        inAppMessageManagerMock.underlyingState = state
+        return await withCheckedContinuation { continuation in
+            queueManager.fetchUserQueue(state: state) { result in
                 continuation.resume(returning: result)
             }
         }
