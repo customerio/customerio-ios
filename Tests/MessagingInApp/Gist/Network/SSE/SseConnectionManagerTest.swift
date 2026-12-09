@@ -650,6 +650,8 @@ class SseConnectionManagerTest: XCTestCase {
             return false
         }
         XCTAssertEqual(processActions.count, 1)
+        // The store drops the messages if another identity is current by the time they land.
+        XCTAssertEqual(processActions.first?.action.streamKey, QueueFetchKey(state: inAppMessageManagerMock.underlyingState))
         XCTAssertEqual(cachedQueueIds(.inApp), ["q1"])
     }
 
@@ -673,12 +675,14 @@ class SseConnectionManagerTest: XCTestCase {
             return false
         }
         XCTAssertEqual(inboxActions.count, 1)
+        XCTAssertEqual(inboxActions.first?.action.streamKey, QueueFetchKey(state: inAppMessageManagerMock.underlyingState))
         XCTAssertEqual(cachedQueueIds(.inbox), ["q-inbox"])
         XCTAssertEqual(cachedQueueIds(.inApp), [])
     }
 
     // An event from the previous user's stream, handled after another user identified, belongs to the previous user.
     func test_serverEvent_givenUserChangedWhileStreamOpen_expectNewUsersCachedBodyUnchanged() async {
+        let streamKey = QueueFetchKey(state: inAppMessageManagerMock.underlyingState)
         let (stream, continuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
         let connected = signal("the SSE service to connect")
         stubConnect(returning: stream) { connected.fulfill() }
@@ -702,6 +706,13 @@ class SseConnectionManagerTest: XCTestCase {
 
         XCTAssertEqual(cachedQueueIds(.inbox), ["q-b"])
         XCTAssertEqual(queueStore.string(.inAppUserQueueFetchCachedResponseOwner), "identified:user-b")
+        // The dispatched inbox carries the stream's identity, not user-b's, so the store drops it too.
+        let inboxStreamKeys = inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation -> QueueFetchKey? in
+            if case .processInboxMessages = invocation.action { return invocation.action.streamKey }
+            return nil
+        }
+        XCTAssertEqual(inboxStreamKeys, [streamKey].compactMap { $0 })
+        XCTAssertNotEqual(streamKey, QueueFetchKey(state: newUser))
     }
 
     /// Queue ids in `list` of the cached queue body, the one the next 304 replays.
