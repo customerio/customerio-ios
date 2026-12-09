@@ -277,6 +277,21 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(dispatchedInboxRevisions, [4, 4, 4])
     }
 
+    // Gist captures `state` before hopping to a utility thread. An SSE inbox snapshot in that gap is older than
+    // the request, so the response carries the revision at send time and the store applies it.
+    func test_fetchUserQueue_givenSseInboxBeforeRequestSent_expectInboxPublishedWithRevisionAtSend() async {
+        let scheduled = InAppMessageState(userId: "user-a", sseInboxRevision: 4)
+        let atSend = InAppMessageState(userId: "user-a", sseInboxRevision: 5)
+
+        for statusCode in [200, 204] {
+            stubResponse(statusCode: statusCode, body: body)
+            _ = await fetchUserQueue(state: atSend, scheduledWith: scheduled)
+        }
+
+        XCTAssertEqual(dispatchedInboxMessageCounts, [1, 0])
+        XCTAssertEqual(dispatchedInboxRevisions, [5, 5])
+    }
+
     // The server answers 304 from what it last sent the user, not from what this device cached.
     func test_fetchUserQueue_givenSseBeforeAnyCachedResponseThenNotModified_expectSseMessagesReplayed() async {
         let user = InAppMessageState(userId: "user-a")
@@ -568,10 +583,11 @@ class QueueManagerCachedResponseTest: UnitTest {
     }
 
     /// Requests the queue for `state`, which is the current identity when the request starts.
-    private func fetchUserQueue(state: InAppMessageState) async -> Result<[Message]?, Error> {
+    /// - Parameter scheduledWith: The state the fetch was scheduled with, when it is older than `state`.
+    private func fetchUserQueue(state: InAppMessageState, scheduledWith: InAppMessageState? = nil) async -> Result<[Message]?, Error> {
         inAppMessageManagerMock.underlyingState = state
         return await withCheckedContinuation { continuation in
-            queueManager.fetchUserQueue(state: state) { result in
+            queueManager.fetchUserQueue(state: scheduledWith ?? state) { result in
                 continuation.resume(returning: result)
             }
         }
