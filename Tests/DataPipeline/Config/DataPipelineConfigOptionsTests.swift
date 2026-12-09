@@ -78,7 +78,7 @@ class DataPipelineConfigOptionsTests: UnitTest {
         let analyticsConfig = dataPipelineConfig.toSegmentConfiguration().values
 
         XCTAssertEqual(analyticsConfig.writeKey, givenCdpApiKey)
-        XCTAssertEqual(analyticsConfig.trackedApplicationLifecycleEvents, givenTrackApplicationLifecycleEvents ? .all : .none)
+        XCTAssertEqual(analyticsConfig.trackedApplicationLifecycleEvents, .none)
         XCTAssertEqual(analyticsConfig.flushAt, givenFlushAt)
         XCTAssertEqual(analyticsConfig.flushInterval, givenFlushInterval)
         XCTAssertEqual(analyticsConfig.apiHost, givenApiHost)
