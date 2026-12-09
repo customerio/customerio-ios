@@ -2242,6 +2242,78 @@ class InAppMessageStateTests: IntegrationTest {
         )
     }
 
+    // MARK: - SSE deliveries from a previous identity's stream
+
+    // `dispatch` runs each action in its own task, so user-a's inbox event can land after user-b identified.
+    func test_processInboxMessages_givenStreamOfPreviousUser_expectDropped() async {
+        let userAStream = await identify("user-a")
+        let userBStream = await identify("user-b")
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "a-1")], streamKey: userAStream))
+        var state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages, [])
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "b-1")], streamKey: userBStream))
+        state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["b-1"])
+    }
+
+    // An empty list would otherwise clear the current user's inbox.
+    func test_processInboxMessages_givenEmptyListFromStreamOfPreviousUser_expectInboxKept() async {
+        let userAStream = await identify("user-a")
+        _ = await identify("user-b")
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "b-1")]))
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [], streamKey: userAStream))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["b-1"])
+    }
+
+    // The same user signing back in starts a new identity generation, so the old stream's events are stale too.
+    func test_processInboxMessages_givenStreamOpenedBeforeSameUserLoggedBackIn_expectDropped() async {
+        let firstSession = await identify("user-a")
+        _ = await identify("user-a")
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "a-1")], streamKey: firstSession))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages, [])
+    }
+
+    // Dropped before the queue processor, which would otherwise load user-a's message for user-b.
+    func test_processMessageQueue_givenStreamOfPreviousUser_expectDroppedBeforeLoading() async {
+        let userAStream = await identify("user-a")
+        _ = await identify("user-b")
+
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [Message(queueId: "a-1")], streamKey: userAStream))
+
+        let state = await inAppMessageManager.state
+        XCTAssertTrue(state.messagesInQueue.isEmpty)
+        XCTAssertEqual(state.modalMessageState, .initial)
+    }
+
+    func test_processMessageQueue_givenStreamOfCurrentUser_expectQueued() async {
+        let userAStream = await identify("user-a")
+
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [Message(queueId: "a-1")], streamKey: userAStream))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.messagesInQueue.map(\.queueId), ["a-1"])
+    }
+
+    /// Resets the store and identifies `userId`, as a user switch does; returns the key an SSE stream opened now carries.
+    /// Initializes only once: `initialize` starts a fresh state, which would undo the reset's new identity generation.
+    private func identify(_ userId: String) async -> QueueFetchKey? {
+        if await inAppMessageManager.state.siteId.isEmpty {
+            await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        }
+        await inAppMessageManager.dispatchAsync(action: .resetState)
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: userId))
+        let state = await inAppMessageManager.state
+        return QueueFetchKey(state: state)
+    }
+
     func test_deleteThenReprocess_givenServerStillReturnsDeletedMessage_expectMessageStaysGone() async throws {
         await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))

@@ -10,9 +10,11 @@ enum InAppMessageAction: Equatable {
     case setUserIdentifier(user: String)
     case setAnonymousIdentifier(anonymousId: String)
     case setPageRoute(route: String)
-    case processMessageQueue(messages: [Message])
+    /// `streamKey` is the identity of the SSE stream that delivered the messages; nil for any other source.
+    case processMessageQueue(messages: [Message], streamKey: QueueFetchKey? = nil)
+    /// `streamKey` is the identity of the SSE stream that delivered the messages; nil for any other source.
     /// `expectedSseRevision` is the `sseInboxRevision` a queue response applies at, the one when it was sent; nil is an SSE snapshot, which advances it.
-    case processInboxMessages(messages: [InboxMessage], expectedSseRevision: Int? = nil)
+    case processInboxMessages(messages: [InboxMessage], streamKey: QueueFetchKey? = nil, expectedSseRevision: Int? = nil)
     case clearMessageQueue
     case loadMessage(message: Message)
     case embedMessages(messages: [Message])
@@ -74,11 +76,11 @@ enum InAppMessageAction: Equatable {
         case (.setPageRoute(let lhsRoute), .setPageRoute(let rhsRoute)):
             return lhsRoute == rhsRoute
 
-        case (.processMessageQueue(let lhsMessages), .processMessageQueue(let rhsMessages)):
-            return lhsMessages == rhsMessages
+        case (.processMessageQueue(let lhsMessages, let lhsStreamKey), .processMessageQueue(let rhsMessages, let rhsStreamKey)):
+            return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey
 
-        case (.processInboxMessages(let lhsMessages, let lhsRevision), .processInboxMessages(let rhsMessages, let rhsRevision)):
-            return lhsMessages == rhsMessages && lhsRevision == rhsRevision
+        case (.processInboxMessages(let lhsMessages, let lhsStreamKey, let lhsRevision), .processInboxMessages(let rhsMessages, let rhsStreamKey, let rhsRevision)):
+            return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey && lhsRevision == rhsRevision
 
         case (.clearMessageQueue, .clearMessageQueue):
             return true
@@ -115,6 +117,23 @@ enum InAppMessageAction: Equatable {
 }
 
 extension InAppMessageAction {
+    /// The identity of the SSE stream that delivered this action, or nil when it didn't come from one.
+    var streamKey: QueueFetchKey? {
+        switch self {
+        case .processMessageQueue(_, let streamKey), .processInboxMessages(_, let streamKey, _):
+            return streamKey
+        default:
+            return nil
+        }
+    }
+
+    /// Whether an SSE stream opened for another identity than `state`'s delivered this action: another user, or the
+    /// same one before a logout. Checked the way `QueueManager.cacheSseMessages` checks the cache write.
+    func isFromPreviousIdentity(_ state: InAppMessageState) -> Bool {
+        guard let streamKey else { return false }
+        return QueueFetchKey(state: state) != streamKey
+    }
+
     /// Determines whether the message should be tracked viewed and added to `shownMessageQueueIds` or not.
     ///
     /// - Returns: `true` if the message is non-persistent in `displayMessage` case or if it's persistent and

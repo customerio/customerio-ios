@@ -608,7 +608,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Message counts of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxMessageCounts: [Int] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages, _) = invocation.action { return messages.count }
+            if case .processInboxMessages(let messages, _, _) = invocation.action { return messages.count }
             return nil
         }
     }
@@ -616,7 +616,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Queue ids of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxQueueIds: [[String]] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages, _) = invocation.action { return messages.map(\.queueId) }
+            if case .processInboxMessages(let messages, _, _) = invocation.action { return messages.map(\.queueId) }
             return nil
         }
     }
@@ -624,7 +624,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// The `opened` flags of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxOpened: [[Bool]] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages, _) = invocation.action { return messages.map(\.opened) }
+            if case .processInboxMessages(let messages, _, _) = invocation.action { return messages.map(\.opened) }
             return nil
         }
     }
@@ -632,7 +632,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// The `expectedSseRevision` of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxRevisions: [Int] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(_, let expectedSseRevision) = invocation.action { return expectedSseRevision }
+            if case .processInboxMessages(_, _, let expectedSseRevision) = invocation.action { return expectedSseRevision }
             return nil
         }
     }

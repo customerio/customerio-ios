@@ -67,7 +67,7 @@ class QueueManagerNoContentTest: UnitTest {
         // The inbox was cleared rather than left showing the previous poll's rows ...
         let dispatched = inAppMessageManagerMock.dispatchReceivedInvocations.map(\.action)
         XCTAssertTrue(dispatched.contains { action in
-            if case .processInboxMessages(let messages, _) = action { return messages.isEmpty }
+            if case .processInboxMessages(let messages, _, _) = action { return messages.isEmpty }
             return false
         }, "expected processInboxMessages([]) to be dispatched, got \(dispatched)")
 
@@ -130,7 +130,7 @@ class QueueManagerNoContentTest: UnitTest {
         _ = await fetchUserQueue(state: user)
 
         let replayed = inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation -> [InboxMessage]? in
-            if case .processInboxMessages(let messages, _) = invocation.action { return messages }
+            if case .processInboxMessages(let messages, _, _) = invocation.action { return messages }
             return nil
         }.last
         XCTAssertEqual(replayed?.map(\.queueId), ["q-sse"])
@@ -151,7 +151,7 @@ class QueueManagerNoContentTest: UnitTest {
     /// Message counts of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxMessageCounts: [Int] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages, _) = invocation.action { return messages.count }
+            if case .processInboxMessages(let messages, _, _) = invocation.action { return messages.count }
             return nil
         }
     }
