@@ -587,6 +587,10 @@ public final class CioInternalCommon.RegisterDeviceTokenEvent {
 	public final val timestamp: Date;
 	public fun init(storageId: String = UUID().uuidString, token: String, tokenType: DeviceTokenType? = nil, timestamp: Date = Date(), params: List<String: String> = List<:>);
 }
+public extension CioInternalCommon.RegisterDeviceTokenEvent {
+	public final val storedByDataPipeline: List<String : String>;
+	public var isStoredByDataPipeline: Boolean;
+}
 public final class CioInternalCommon.RegisterPushNotificationQueueTaskData {
 	public final val profileIdentifier: String;
 	public final val attributesJsonString: String?;
