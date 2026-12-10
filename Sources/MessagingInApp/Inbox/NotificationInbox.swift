@@ -258,10 +258,7 @@ public extension NotificationInbox {
     /// checking expiry again right before each one. Unlike the SDK's own inbox, it cannot wait for local
     /// state to apply the marks, and it does not stop when the user changes.
     func markAllMessagesOpened(topic: String?) async {
-        for message in await getMessages(topic: topic)
-            where !message.opened && !VisualInboxSelector.isExpired(message, now: Date()) {
-            markMessageOpened(message: message)
-        }
+        await markAllMessagesOpened(topic: topic, now: { Date() })
     }
 
     /// Returns how many inbox messages the current user has, across all topics.
@@ -318,4 +315,14 @@ protocol VisualInboxEventDispatching: Sendable {
     /// Marks the message deleted, waits for the store to apply it, then notifies the registered
     /// `InboxEventListener`. Ordered for the same reason as ``markOpenedAndNotify(message:)``.
     func markDismissedAndNotify(message: InboxMessage) async
+}
+
+extension NotificationInbox {
+    /// The default mark all, with the clock passed in so tests can expire a message without waiting.
+    func markAllMessagesOpened(topic: String?, now: () -> Date) async {
+        for message in await getMessages(topic: topic)
+            where !message.opened && !VisualInboxSelector.isExpired(message, now: now()) {
+            markMessageOpened(message: message)
+        }
+    }
 }

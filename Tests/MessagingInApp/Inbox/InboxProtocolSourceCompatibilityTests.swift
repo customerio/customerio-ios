@@ -52,14 +52,17 @@ class InboxProtocolSourceCompatibilityTests: XCTestCase {
         }
     }
 
-    /// A legacy conformer whose mark is slow, so a message can expire while mark all runs.
-    private final class SlowMarkingConformer: NotificationInbox, @unchecked Sendable {
+    /// A legacy conformer whose every mark moves its clock forward, so a message can expire while
+    /// mark all runs.
+    private final class ClockAdvancingConformer: NotificationInbox, @unchecked Sendable {
         let stored: [InboxMessage]
         let markDuration: TimeInterval
+        private(set) var now: Date
         private(set) var marked: [String] = []
 
-        init(stored: [InboxMessage], markDuration: TimeInterval) {
+        init(stored: [InboxMessage], now: Date, markDuration: TimeInterval) {
             self.stored = stored
+            self.now = now
             self.markDuration = markDuration
         }
 
@@ -72,7 +75,7 @@ class InboxProtocolSourceCompatibilityTests: XCTestCase {
 
         func markMessageOpened(message: InboxMessage) {
             marked.append(message.queueId)
-            Thread.sleep(forTimeInterval: markDuration)
+            now = now.addingTimeInterval(markDuration)
         }
 
         func markMessageUnopened(message: InboxMessage) {}
@@ -158,12 +161,14 @@ class InboxProtocolSourceCompatibilityTests: XCTestCase {
                 properties: [:]
             )
         }
-        let inbox = SlowMarkingConformer(
-            stored: [message("live", expiry: nil), message("expiring", expiry: Date().addingTimeInterval(0.2))],
+        let start = Date(timeIntervalSince1970: 1000)
+        let inbox = ClockAdvancingConformer(
+            stored: [message("live", expiry: nil), message("expiring", expiry: start.addingTimeInterval(0.2))],
+            now: start,
             markDuration: 0.5
         )
 
-        await inbox.markAllMessagesOpened()
+        await inbox.markAllMessagesOpened(topic: nil, now: { inbox.now })
 
         XCTAssertEqual(inbox.marked, ["live"])
     }
