@@ -4,8 +4,8 @@
 # applied to each run's captured outputs by `StreamMutation`), and lists, per mutation, the scenarios
 # whose grade (violations and delivery-metric duplicates) differs from the unmutated run's. A
 # mutation that changes no scenario's grade was not caught. A mutation run that couldn't be launched,
-# whose replay cases failed, or that wrote no rows for a scenario the unmutated run graded is not
-# graded, and never counts as caught. The unmutated run is the reference, so
+# whose replay cases failed, whose rows the gate can't grade, or that wrote no rows for a scenario
+# the unmutated run graded is not graded, never counts as caught, and the next mutation still runs. The unmutated run is the reference, so
 # the check still means something while scenarios fail without a known-failure entry.
 # A mutation is a test variable, so one build serves every run; it is built first so the run never
 # uses a binary older than the source, and the self-tests run once, with it. Each replay goes through
@@ -16,7 +16,7 @@
 #   and the per-mutation table to <out>/summary.txt
 # Env: CIO_DATAPIPELINES_REPS (default 1), CIO_DATAPIPELINES_SIMULATORS, CIO_DATAPIPELINES_DERIVED_DATA.
 # Exit: 0 when every mutation was caught, 1 when one wasn't or the self-tests failed, 2 when the
-# unmutated run wrote no rows or a mutation's run was not graded, 3 when the build failed or the
+# unmutated run wrote no rows it could grade or a mutation's run was not graded, 3 when the build failed or the
 # tests could not be launched.
 set -u
 
@@ -64,22 +64,25 @@ sys.path.insert(0, str(harness / "tools"))
 import datapipelines_gate as gate
 
 def grades(results):
-    """Each scenario's grades over its reps, from the dumps as the gate grades them."""
+    """Each scenario's grades over its reps, from the dumps as the gate grades them, and why the
+    rows can't be graded (None when they can)."""
     rows = []
     for path in sorted(pathlib.Path(results).glob("results-*.ndjson")):
         rows += [dict(json.loads(line), _dir=str(path.parent)) for line in path.read_text().splitlines() if line.strip()]
     ungraded = gate.grade_runs(rows, "ios", harness / "scenarios/datapipelines")
     if ungraded:
-        print("%s: %d run(s) can't be graded, e.g. %s" % (results, len(ungraded), ungraded[0]))
-        sys.exit(1)
+        return {}, "%d run(s) can't be graded, e.g. %s" % (len(ungraded), ungraded[0])
     found = {}
     for row in rows:
         grade = sorted("%s: %s" % (v["invariant"], v["detail"]) for v in row["violations"])
         grade += sorted("duplicate: " + d for d in row["duplicates"])
         found.setdefault(row["scenario"], set()).add(json.dumps(grade))
-    return found
+    return found, None
 
-baseline = grades(out / "baseline" / "results")
+baseline, unreadable = grades(out / "baseline" / "results")
+if unreadable:
+    print("the unmutated run: %s (log: %s)" % (unreadable, out / "baseline.log"))
+    sys.exit(2)
 if not baseline:
     print("the unmutated run wrote no rows (log: %s)" % (out / "baseline.log"))
     sys.exit(2)
@@ -88,11 +91,12 @@ for mutation in sys.argv[3:]:
     log = out / (mutation + ".log")
     code = int((out / (mutation + ".exit")).read_text().strip() or 3)
     failed = sorted((out / mutation / "logs").glob("failed-*.txt"))
-    mutated = grades(out / mutation / "results") if code not in (2, 3) else {}
+    mutated, unreadable = grades(out / mutation / "results") if code not in (2, 3) else ({}, None)
     ungraded = sorted(set(baseline) - set(mutated))
-    if code in (2, 3) or failed or ungraded:
+    if code in (2, 3) or failed or unreadable or ungraded:
         why = ("run.sh exited %d" % code if code in (2, 3) else
                "replay cases failed (%s)" % " ".join(str(f) for f in failed) if failed else
+               unreadable if unreadable else
                "no rows for %d scenario(s), e.g. %s" % (len(ungraded), " ".join(ungraded[:3])))
         print("%-15s not graded: %s (log: %s)" % (mutation, why, log))
         missed = 2
