@@ -52,6 +52,37 @@ class InboxProtocolSourceCompatibilityTests: XCTestCase {
         }
     }
 
+    /// A legacy conformer whose mark is slow, so a message can expire while mark all runs.
+    private final class SlowMarkingConformer: NotificationInbox, @unchecked Sendable {
+        let stored: [InboxMessage]
+        let markDuration: TimeInterval
+        private(set) var marked: [String] = []
+
+        init(stored: [InboxMessage], markDuration: TimeInterval) {
+            self.stored = stored
+            self.markDuration = markDuration
+        }
+
+        func getMessages(topic: String?) async -> [InboxMessage] {
+            stored
+        }
+
+        func addChangeListener(_ listener: NotificationInboxChangeListener, topic: String?) {}
+        func removeChangeListener(_ listener: NotificationInboxChangeListener) {}
+
+        func markMessageOpened(message: InboxMessage) {
+            marked.append(message.queueId)
+            Thread.sleep(forTimeInterval: markDuration)
+        }
+
+        func markMessageUnopened(message: InboxMessage) {}
+        func markMessageDeleted(message: InboxMessage) {}
+        func trackMessageClicked(message: InboxMessage, actionName: String?) {}
+        func messages(topic: String?) -> AsyncStream<[InboxMessage]> {
+            AsyncStream { $0.finish() }
+        }
+    }
+
     /// Stands in for a host's own `MessagingInAppInstance` conformer written against the pre-inbox SDK.
     /// `inbox` predates the inbox UI work, so it is a real requirement rather than a defaulted one.
     private final class LegacyInAppConformer: MessagingInAppInstance {
@@ -109,5 +140,31 @@ class InboxProtocolSourceCompatibilityTests: XCTestCase {
         XCTAssertEqual(total, 0)
         XCTAssertEqual(unopened, 0)
         XCTAssertEqual(emitted, [], "the legacy stream finishes without emitting, so the count stream does too")
+    }
+
+    /// The default mark all checks expiry right before each message, so one that expires while an
+    /// earlier mark runs is left unopened.
+    func test_legacyConformer_whenMessageExpiresDuringMarkAll_expectItLeftUnmarked() async {
+        func message(_ queueId: String, expiry: Date?) -> InboxMessage {
+            InboxMessage(
+                queueId: queueId,
+                deliveryId: "d-\(queueId)",
+                expiry: expiry,
+                sentAt: Date(),
+                topics: [],
+                type: "",
+                opened: false,
+                priority: nil,
+                properties: [:]
+            )
+        }
+        let inbox = SlowMarkingConformer(
+            stored: [message("live", expiry: nil), message("expiring", expiry: Date().addingTimeInterval(0.2))],
+            markDuration: 0.5
+        )
+
+        await inbox.markAllMessagesOpened()
+
+        XCTAssertEqual(inbox.marked, ["live"])
     }
 }

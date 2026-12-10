@@ -147,8 +147,8 @@ public protocol NotificationInbox: Sendable {
     /// ``getUnopenedCount(topic:)`` counts, so expired messages are left as they are; messages that arrive
     /// while it runs are left unopened. Each message goes through ``markMessageOpened(message:)``'s
     /// path, so each one syncs with the server and reports its opened metric as usual. Returns once
-    /// local state shows them opened, so a count read right after reflects the change. Marks nothing
-    /// if the user changes or logs out before the marks are applied.
+    /// local state shows them opened, so a count read right after reflects the change. The SDK's
+    /// inbox marks nothing if the user changes or logs out before the marks are applied.
     ///
     /// - Parameter topic: Optional topic filter, matched the same way as ``getMessages(topic:)``
     ///                    (case-insensitive). If nil, all messages are marked.
@@ -254,10 +254,12 @@ public extension NotificationInbox {
         }
     }
 
-    /// Default implementation: marks each currently unopened message with ``markMessageOpened(message:)``.
-    /// Unlike the SDK's own inbox, it cannot wait for local state to apply the marks.
+    /// Default implementation: marks each currently unopened message with ``markMessageOpened(message:)``,
+    /// checking expiry again right before each one. Unlike the SDK's own inbox, it cannot wait for local
+    /// state to apply the marks, and it does not stop when the user changes.
     func markAllMessagesOpened(topic: String?) async {
-        for message in await getMessages(topic: topic).notExpired() where !message.opened {
+        for message in await getMessages(topic: topic)
+            where !message.opened && !VisualInboxSelector.isExpired(message, now: Date()) {
             markMessageOpened(message: message)
         }
     }
