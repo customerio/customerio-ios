@@ -162,14 +162,16 @@ class InboxProtocolSourceCompatibilityTests: XCTestCase {
             )
         }
         let start = Date(timeIntervalSince1970: 1000)
-        let inbox = ClockAdvancingConformer(
-            stored: [message("live", expiry: nil), message("expiring", expiry: start.addingTimeInterval(0.2))],
-            now: start,
-            markDuration: 0.5
-        )
+        let stored = [message("live", expiry: nil), message("expiring", expiry: start.addingTimeInterval(0.2))]
+        let inbox = ClockAdvancingConformer(stored: stored, now: start, markDuration: 0.5)
+        // Same messages with a clock that never moves: both stay live, so mark all reads the clock
+        // it is given rather than the real time.
+        let stationary = ClockAdvancingConformer(stored: stored, now: start, markDuration: 0)
 
         await inbox.markAllMessagesOpened(topic: nil, now: { inbox.now })
+        await stationary.markAllMessagesOpened(topic: nil, now: { stationary.now })
 
         XCTAssertEqual(inbox.marked, ["live"])
+        XCTAssertEqual(stationary.marked, ["live", "expiring"])
     }
 }
