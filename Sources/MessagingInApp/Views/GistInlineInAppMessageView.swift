@@ -130,6 +130,9 @@ class GistInlineMessageUIView: UIView {
         logger.logWithModuleTag("Unsubscribing GistInlineMessageUIView from InAppMessageState", level: .debug)
         if let message = inlineMessageManager?.currentMessage {
             inAppMessageManager.dispatch(action: .dismissMessage(message: message, shouldLog: false, viaCloseAction: false))
+            // Clean up now instead of waiting for the store's `.dismissed` callback: the view can be
+            // released before that callback runs, and `deinit` would then dismiss the message again.
+            stopShowingMessageAndCleanup(messageState: .dismissed(message: message))
         }
         inAppMessageManager.unsubscribe(subscriber: subscriber)
         inAppMessageStoreSubscriber = nil

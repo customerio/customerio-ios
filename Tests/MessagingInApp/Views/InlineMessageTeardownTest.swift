@@ -1,0 +1,271 @@
+@testable import CioInternalCommon
+@testable import CioMessagingInApp
+@testable import CioMessagingInAppMocks
+import SharedTests
+import UIKit
+import XCTest
+
+/// Forwards everything to the real store manager, records dispatched actions, and owns each
+/// subscription's comparator. `GistInlineMessageUIView` hands the store a comparator that holds the
+/// view strongly, so whoever owns the comparator decides when the view is released. Owning it here
+/// lets a test pick which side of the teardown race happens first.
+private final class ComparatorOwningInAppMessageManager: InAppMessageManager {
+    enum UnsubscribeTiming {
+        /// The store drops the subscription before the dismissed state reaches the view.
+        case releaseImmediately
+        /// The store delivers the dismissed state first; the test releases the subscription later.
+        case holdUntilReleased
+    }
+
+    private final class ComparatorBox {
+        let compare: (InAppMessageState, InAppMessageState) -> Bool
+        init(_ compare: @escaping (InAppMessageState, InAppMessageState) -> Bool) {
+            self.compare = compare
+        }
+    }
+
+    private let real: InAppMessageManager
+    private let lock = NSLock()
+    private var comparators: [ObjectIdentifier: ComparatorBox] = [:]
+    private var heldUnsubscribes: [InAppMessageStoreSubscriber] = []
+    private var actions: [InAppMessageAction] = []
+
+    var unsubscribeTiming: UnsubscribeTiming = .releaseImmediately
+
+    init(real: InAppMessageManager) {
+        self.real = real
+    }
+
+    var dispatchedActions: [InAppMessageAction] {
+        lock.lock()
+        defer { lock.unlock() }
+        return actions
+    }
+
+    var state: InAppMessageState {
+        get async { await real.state }
+    }
+
+    func fetchState(_ completion: @escaping (InAppMessageState) -> Void) -> Task<InAppMessageState, Never> {
+        real.fetchState(completion)
+    }
+
+    func dispatch(action: InAppMessageAction, completion: (() -> Void)?) -> Task<Void, Never> {
+        lock.lock()
+        actions.append(action)
+        lock.unlock()
+        return real.dispatch(action: action, completion: completion)
+    }
+
+    func subscribe(
+        comparator: @escaping (InAppMessageState, InAppMessageState) -> Bool,
+        subscriber: InAppMessageStoreSubscriber
+    ) -> Task<Void, Never> {
+        let box = ComparatorBox(comparator)
+        lock.lock()
+        comparators[ObjectIdentifier(subscriber)] = box
+        lock.unlock()
+        return real.subscribe(comparator: { [weak box] oldState, newState in
+            box?.compare(oldState, newState) ?? true
+        }, subscriber: subscriber)
+    }
+
+    func unsubscribe(subscriber: InAppMessageStoreSubscriber) -> Task<Void, Never> {
+        switch unsubscribeTiming {
+        case .releaseImmediately:
+            lock.lock()
+            let released = comparators.removeValue(forKey: ObjectIdentifier(subscriber))
+            lock.unlock()
+            // Dropped outside the lock: releasing a comparator can deinit a view that calls back in here.
+            _ = released
+            return real.unsubscribe(subscriber: subscriber)
+        case .holdUntilReleased:
+            lock.lock()
+            heldUnsubscribes.append(subscriber)
+            lock.unlock()
+            return Task {}
+        }
+    }
+
+    /// Finishes held unsubscribes and drops every comparator, which releases the views they hold.
+    func releaseHeldSubscriptions() {
+        lock.lock()
+        let subscribers = heldUnsubscribes
+        var released = comparators
+        heldUnsubscribes = []
+        comparators = [:]
+        lock.unlock()
+        subscribers.forEach { real.unsubscribe(subscriber: $0) }
+        released.removeAll()
+    }
+}
+
+/// MBL-2993: a released inline view must dismiss its message once, and run the cleanup that
+/// follows a dismissal, whichever order its teardown and the store's callback run in.
+class InlineMessageTeardownTest: IntegrationTest {
+    private let engineWebMock = EngineWebInstanceMock()
+    private let gistProviderMock = GistProviderMock()
+    private let globalEventListener = InAppEventListenerMock()
+    private var inAppMessageManager: ComparatorOwningInAppMessageManager!
+
+    private let message = Message(elementId: "banner", queueId: "inline-1")
+
+    override func setUp() {
+        super.setUp()
+        // The engine mock keeps its delegate strongly, so it is left out of `mockCollection`: resetting it
+        // there would release an `InlineMessageManager` from inside the mock's setter.
+        engineWebMock.underlyingView = UIView()
+        MessagingInApp.shared.setEventListener(globalEventListener)
+        mockCollection.add(mocks: [globalEventListener, gistProviderMock])
+
+        diGraphShared.override(value: CioThreadUtil(), forType: ThreadUtil.self)
+        diGraphShared.override(value: EngineWebProviderStub(engineWebMock: engineWebMock), forType: EngineWebProvider.self)
+        diGraphShared.override(value: gistProviderMock, forType: GistProvider.self)
+
+        let realManager = InAppMessageStoreManager(
+            logger: diGraphShared.logger,
+            threadUtil: diGraphShared.threadUtil,
+            logManager: diGraphShared.logManager,
+            gistDelegate: diGraphShared.gistDelegate,
+            anonymousMessageManager: diGraphShared.anonymousMessageManager,
+            eventBusHandler: diGraphShared.eventBusHandler
+        )
+        inAppMessageManager = ComparatorOwningInAppMessageManager(real: realManager)
+        diGraphShared.override(value: inAppMessageManager, forType: InAppMessageManager.self)
+    }
+
+    override func tearDown() {
+        inAppMessageManager = nil
+        super.tearDown()
+    }
+
+    // MARK: - Race order 1: the store drops the subscription before the dismissed state arrives
+
+    @MainActor
+    func test_releaseInlineView_whenSubscriptionDroppedBeforeDismissedStateArrives_thenDismissesOnceAndCleansUp() async {
+        inAppMessageManager.unsubscribeTiming = .releaseImmediately
+        await showMessage()
+        var wrapper: InlineMessageUIView? = InlineMessageUIView(elementId: "banner")
+        await waitUntil { wrapper?.inAppMessageView?.inlineMessageManager != nil }
+        weak var innerView = wrapper?.inAppMessageView
+        let baseline = await settledBaseline()
+
+        wrapper = nil // InlineMessageUIView.deinit -> teardownView(); the inner view goes with it.
+        XCTAssertNil(innerView, "The inner view is released with its wrapper in this order")
+
+        await assertDismissedOnceAndCleanedUp(since: baseline)
+    }
+
+    // MARK: - Race order 2: the dismissed state reaches the view before the store drops it
+
+    @MainActor
+    func test_releaseInlineView_whenDismissedStateArrivesBeforeSubscriptionDropped_thenDismissesOnceAndCleansUp() async {
+        inAppMessageManager.unsubscribeTiming = .holdUntilReleased
+        await showMessage()
+        var wrapper: InlineMessageUIView? = InlineMessageUIView(elementId: "banner")
+        await waitUntil { wrapper?.inAppMessageView?.inlineMessageManager != nil }
+        weak var innerView = wrapper?.inAppMessageView
+        let baseline = await settledBaseline()
+
+        wrapper = nil
+        XCTAssertNotNil(innerView, "The store's subscription keeps the inner view alive in this order")
+        // The store's callback has run once the inner view has let go of its message.
+        await waitUntil { innerView?.inlineMessageManager == nil }
+        inAppMessageManager.releaseHeldSubscriptions()
+        XCTAssertNil(innerView)
+
+        await assertDismissedOnceAndCleanedUp(since: baseline)
+    }
+
+    // MARK: - SwiftUI and wrapper bridge surfaces (release immediately)
+
+    @MainActor
+    func test_detachBridgeView_whenSubscriptionDroppedBeforeDismissedStateArrives_thenDismissesOnceAndCleansUp() async {
+        inAppMessageManager.unsubscribeTiming = .releaseImmediately
+        await showMessage()
+        let bridgeView = InlineMessageBridgeView()
+        bridgeView.elementId = "banner"
+        await waitUntil { bridgeView.inAppMessageView?.inlineMessageManager != nil }
+        let baseline = await settledBaseline()
+
+        bridgeView.onViewDetached() // what React Native's recycle and Flutter's dispose call
+
+        await assertDismissedOnceAndCleanedUp(since: baseline)
+    }
+
+    @MainActor
+    func test_dismantleSwiftUIView_whenSubscriptionDroppedBeforeDismissedStateArrives_thenDismissesOnceAndCleansUp() async {
+        inAppMessageManager.unsubscribeTiming = .releaseImmediately
+        await showMessage()
+        var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
+        await waitUntil { uiView?.inlineMessageManager != nil }
+        let baseline = await settledBaseline()
+
+        // What `InlineMessageUIViewRepresentable.dismantleUIView` calls, then SwiftUI lets go of the view.
+        uiView?.teardownView()
+        uiView = nil
+
+        await assertDismissedOnceAndCleanedUp(since: baseline)
+    }
+
+    // MARK: - Helpers
+
+    private func showMessage() async {
+        await inAppMessageManager.dispatch(action: .setUserIdentifier(user: .random)).value
+        await inAppMessageManager.dispatch(action: .processMessageQueue(messages: [message])).value
+    }
+
+    private var dismissCount: Int {
+        inAppMessageManager.dispatchedActions.filter {
+            if case .dismissMessage(let dismissed, _, _) = $0 { return dismissed.queueId == message.queueId }
+            return false
+        }.count
+    }
+
+    private struct Counts {
+        let cleanEngineWeb: Int
+        let refetch: Int
+    }
+
+    /// A new inline view can render its message twice while it starts (its first store callback and its
+    /// own state fetch), replacing the first manager and cleaning its engine. Let that settle, then
+    /// count only what the teardown does. The engine mock is shared by every manager in a test.
+    @MainActor
+    private func settledBaseline() async -> Counts {
+        try? await Task.sleep(nanoseconds: 500000000)
+        XCTAssertEqual(dismissCount, 0)
+        return Counts(
+            cleanEngineWeb: engineWebMock.cleanEngineWebCallsCount,
+            refetch: gistProviderMock.fetchUserMessagesFromRemoteQueueCallsCount
+        )
+    }
+
+    @MainActor
+    private func assertDismissedOnceAndCleanedUp(since baseline: Counts, file: StaticString = #file, line: UInt = #line) async {
+        await waitUntil(file: file, line: line) { [message] in
+            await self.inAppMessageManager.state.embeddedMessagesState.getMessage(forElementId: "banner") == .dismissed(message: message)
+        }
+        // A second dismissal, if any, is dispatched as the view is released; give it time to land.
+        try? await Task.sleep(nanoseconds: 300000000)
+
+        XCTAssertEqual(dismissCount, 1, "dismissMessage dispatched for the inline message", file: file, line: line)
+        XCTAssertEqual(globalEventListener.messageDismissedCallsCount, 1, "messageDismissed listener calls", file: file, line: line)
+        XCTAssertEqual(engineWebMock.cleanEngineWebCallsCount - baseline.cleanEngineWeb, 1, "engine cleanup after the dismissal", file: file, line: line)
+        XCTAssertEqual(gistProviderMock.fetchUserMessagesFromRemoteQueueCallsCount - baseline.refetch, 1, "queue refetch after the dismissal", file: file, line: line)
+    }
+
+    @MainActor
+    private func waitUntil(
+        timeout: TimeInterval = 3.0,
+        file: StaticString = #file,
+        line: UInt = #line,
+        _ condition: @MainActor () async -> Bool
+    ) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if await condition() { return }
+            try? await Task.sleep(nanoseconds: 20000000)
+        } while Date() < deadline
+        XCTFail("Condition not met within \(timeout) seconds.", file: file, line: line)
+    }
+}
