@@ -117,6 +117,36 @@ private final class ComparatorOwningInAppMessageManager: InAppMessageManager {
     }
 }
 
+/// Records what a view tells its host.
+private final class ViewDelegateSpy: GistInlineMessageUIViewDelegate {
+    private let lock = NSLock()
+    private var _noMessageToDisplayCount = 0
+    var noMessageToDisplayCount: Int { lock.withLock { _noMessageToDisplayCount } }
+
+    func onMessageRendered(width: CGFloat, height: CGFloat) {}
+    func onNoMessageToDisplay() {
+        lock.withLock { _noMessageToDisplayCount += 1 }
+    }
+
+    func onInlineButtonAction(message: Message, currentRoute: String, action: String, name: String) -> Bool {
+        false
+    }
+
+    func willChangeMessage(newTemplateId: String, onComplete: @escaping () -> Void) {
+        onComplete()
+    }
+}
+
+/// Records which thread each call ran on.
+private final class ThreadRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _onMain: [Bool] = []
+    var onMain: [Bool] { lock.withLock { _onMain } }
+    func record() {
+        lock.withLock { _onMain.append(Thread.isMainThread) }
+    }
+}
+
 /// MBL-2993: a released inline view must dismiss its message once, and run the cleanup that
 /// follows a dismissal, whichever order its teardown and the store's callback run in.
 class InlineMessageTeardownTest: IntegrationTest {
@@ -247,6 +277,54 @@ class InlineMessageTeardownTest: IntegrationTest {
         uiView = nil
         try? await Task.sleep(nanoseconds: 300000000)
         XCTAssertEqual(dismissCount, before, "releasing the view dispatched another dismissal")
+    }
+
+    // MARK: - The host is still told there is no message, and cleanup runs on the main thread
+
+    @MainActor
+    func test_teardown_whenDismissedStateArrivesAfterTeardown_thenHostIsToldNoMessageToDisplay() async {
+        inAppMessageManager.unsubscribeTiming = .holdUntilReleased
+        await showMessage()
+        let delegate = ViewDelegateSpy()
+        var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
+        uiView?.delegate = delegate
+        await waitUntil { uiView?.inlineMessageManager != nil }
+        _ = await settledBaseline()
+
+        uiView?.teardownView()
+        // The store's `.dismissed` callback still reaches the view: bridge hosts collapse their slot on it.
+        await waitUntil { delegate.noMessageToDisplayCount > 0 }
+        inAppMessageManager.releaseHeldSubscriptions()
+        uiView = nil
+
+        XCTAssertEqual(delegate.noMessageToDisplayCount, 1)
+    }
+
+    @MainActor
+    func test_teardown_whenCalledOffMain_thenCleansUpOnMainAndDismissesOnce() async {
+        inAppMessageManager.unsubscribeTiming = .releaseImmediately
+        await showMessage()
+        var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
+        await waitUntil { uiView?.inlineMessageManager != nil }
+        _ = await settledBaseline()
+        let cleanupThreads = ThreadRecorder()
+        engineWebMock.cleanEngineWebClosure = { cleanupThreads.record() }
+
+        do {
+            let view = uiView
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().async {
+                    view?.teardownView() // the view was released on a background thread
+                    continuation.resume()
+                }
+            }
+        }
+        await waitUntil { uiView?.inlineMessageManager == nil }
+        uiView = nil
+        try? await Task.sleep(nanoseconds: 300000000)
+
+        XCTAssertEqual(cleanupThreads.onMain, [true], "engine cleanup ran once, on the main thread")
+        XCTAssertEqual(dismissCount, 1)
     }
 
     // MARK: - Helpers
