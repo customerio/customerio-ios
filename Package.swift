@@ -56,8 +56,7 @@ let package = Package(
         // Update to exact version until wrapper SDKs become part of testing pipeline.
         
 
-        // Make sure the version number is same for DataPipelines cocoapods.
-        .package(name: "CioAnalytics", url: "https://github.com/customerio/cdp-analytics-swift.git", .exact("1.7.3+cio.1")),
+        .package(name: "CioAnalytics", url: "https://github.com/customerio/cdp-analytics-swift.git", .exact("1.10.4+cio.1")),
         
         // SSE (Server-Sent Events) client for real-time in-app messaging.
         // Allows 3.3.x and 3.4.x, matching the podspec. 3.4.0 reports a server-closed stream to the

@@ -35,10 +35,14 @@ class MissedLaunchLifecycleReplayTest: UnitTest {
     }
 
     private func createSubject(state: UIApplication.State?) -> MissedLaunchLifecycleReplay {
+        createSubject(applicationState: { state })
+    }
+
+    private func createSubject(applicationState: @escaping () -> UIApplication.State?) -> MissedLaunchLifecycleReplay {
         MissedLaunchLifecycleReplay(
             analytics: analytics,
             notificationCenter: notificationCenter,
-            applicationState: { state },
+            applicationState: applicationState,
             runOnMainQueue: { [weak self] block in self?.scheduledOnMainQueue.append(block) }
         )
     }
@@ -96,6 +100,18 @@ class MissedLaunchLifecycleReplayTest: UnitTest {
 
         subject.start()
         notificationCenter.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        runScheduledOnMainQueue()
+
+        XCTAssertEqual(callbacksRecorder.callbacks, [.didFinishLaunching])
+    }
+
+    // The user can leave the app before the main queue runs again
+    func test_start_whenAppStopsBeingActiveBeforeMainQueueRuns_thenLeavesBecomeActiveToUIKit() {
+        var state = UIApplication.State.active
+        let subject = createSubject(applicationState: { state })
+
+        subject.start()
+        state = .background
         runScheduledOnMainQueue()
 
         XCTAssertEqual(callbacksRecorder.callbacks, [.didFinishLaunching])
