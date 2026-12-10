@@ -48,7 +48,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             // not the async event-bus-fed identity cache, so a start() right after identify()
             // isn't dropped. Token registration still uses `identity` via the registrar.
             isUserIdentified: { sdk.isUserIdentified },
-            deviceToken: { identity.deviceToken },
+            deviceToken: { identity.reportingDeviceToken(storedToken: sdk.registeredDeviceToken) },
             logger: sdk.logger
         )
         let registrar = LiveActivityRegistrar(identity: identity, store: tokenStorage, reporter: reporter)
@@ -278,12 +278,12 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             // An anonymous profile is not an identified user — Live Activities stay gated off.
             identity.userId = nil
         }
-        sdk.eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { [identity, registrar] event in
-            identity.deviceToken = event.token
+        sdk.eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { [identity, registrar, sdk] event in
+            identity.registerDeviceToken(from: event, storedToken: sdk.registeredDeviceToken)
             registrar.reevaluate()
         }
         sdk.eventBusHandler.addObserver(DeleteDeviceTokenEvent.self) { [identity] _ in
-            identity.deviceToken = nil
+            identity.deleteDeviceToken()
         }
         sdk.eventBusHandler.addObserver(ResetEvent.self) { [weak self] _ in
             Task { [weak self] in await self?.handleReset() }

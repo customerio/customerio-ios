@@ -9,6 +9,7 @@ import Foundation
 final class LiveActivityIdentity: @unchecked Sendable {
     private let _userId = Synchronized<String?>(nil)
     private let _deviceToken = Synchronized<String?>(nil)
+    private let _deviceTokenDeleted = Synchronized<Bool>(false)
 
     var userId: String? {
         get { _userId.wrappedValue }
@@ -18,5 +19,26 @@ final class LiveActivityIdentity: @unchecked Sendable {
     var deviceToken: String? {
         get { _deviceToken.wrappedValue }
         set { _deviceToken.wrappedValue = newValue }
+    }
+
+    /// Applies a `RegisterDeviceTokenEvent`. Events arrive asynchronously and not always in order. One that
+    /// DataPipeline posted for a token it already stored resolves to the stored token, so a late event for an
+    /// older token can't replace a newer one.
+    func registerDeviceToken(from event: RegisterDeviceTokenEvent, storedToken: String?) {
+        deviceToken = event.isStoredByDataPipeline ? (storedToken ?? event.token) : event.token
+        _deviceTokenDeleted.wrappedValue = false
+    }
+
+    func deleteDeviceToken() {
+        deviceToken = nil
+        _deviceTokenDeleted.wrappedValue = true
+    }
+
+    /// The token to report with. DataPipeline stores a token before `registerDeviceToken` returns, while this
+    /// copy follows the event bus, so the stored token is current right after a registration or a rotation. A
+    /// deleted token stays stored for later identifications, so a delete wins until a token is registered again.
+    func reportingDeviceToken(storedToken: String?) -> String? {
+        if _deviceTokenDeleted.wrappedValue { return nil }
+        return storedToken ?? deviceToken
     }
 }

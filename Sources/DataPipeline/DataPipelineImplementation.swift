@@ -411,12 +411,3 @@ extension DataPipelineImplementation {
         return true
     }
 }
-
-extension RegisterDeviceTokenEvent {
-    /// Params marking an event DataPipeline posts after storing a directly registered token.
-    static let storedByDataPipeline = ["source": "data_pipeline"]
-
-    var isStoredByDataPipeline: Bool {
-        params == Self.storedByDataPipeline
-    }
-}
