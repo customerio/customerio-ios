@@ -324,10 +324,10 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
     middleware { _, getState, next, action in
         let state = getState()
 
-        if case .processInboxMessages(let messages, let streamKey) = action {
+        if case .processInboxMessages(let messages, let streamKey, let expectedSseRevision) = action {
             guard !messages.isEmpty else { return next(action) }
             let sortedMessages = deduplicateAndSortInboxMessages(messages)
-            return next(.processInboxMessages(messages: sortedMessages, streamKey: streamKey))
+            return next(.processInboxMessages(messages: sortedMessages, streamKey: streamKey, expectedSseRevision: expectedSseRevision))
         }
 
         if case .inboxAction(let inboxAction) = action {
