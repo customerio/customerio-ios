@@ -132,8 +132,23 @@ private final class ViewDelegateSpy: GistInlineMessageUIViewDelegate {
         false
     }
 
+    /// When set, `willChangeMessage` keeps its completion until the test calls `finishMessageChange()`,
+    /// like a host whose cross-fade is still running.
+    var holdMessageChange = false
+    private var _heldCompletions: [() -> Void] = []
+    var heldMessageChangeCount: Int { lock.withLock { _heldCompletions.count } }
+
     func willChangeMessage(newTemplateId: String, onComplete: @escaping () -> Void) {
-        onComplete()
+        guard holdMessageChange else { return onComplete() }
+        lock.withLock { _heldCompletions.append(onComplete) }
+    }
+
+    func finishMessageChange() {
+        let held = lock.withLock { () -> [() -> Void] in
+            defer { _heldCompletions = [] }
+            return _heldCompletions
+        }
+        held.forEach { $0() }
     }
 }
 
@@ -277,6 +292,56 @@ class InlineMessageTeardownTest: IntegrationTest {
         uiView = nil
         try? await Task.sleep(nanoseconds: 300000000)
         XCTAssertEqual(dismissCount, before, "releasing the view dispatched another dismissal")
+    }
+
+    // MARK: - Reviewer scenario: the host's message-change transition ends after teardown
+
+    @MainActor
+    func test_teardown_whenMessageChangeCompletesAfterTeardown_thenDoesNotStartTheNewMessage() async {
+        inAppMessageManager.unsubscribeTiming = .releaseImmediately
+        await showMessage()
+        let delegate = ViewDelegateSpy()
+        delegate.holdMessageChange = true
+        var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
+        uiView?.delegate = delegate
+        await waitUntil { uiView?.inlineMessageManager != nil }
+        _ = await settledBaseline()
+
+        // A different message arrives for the element while the first is on screen: the host starts its transition.
+        await inAppMessageManager.dispatch(action: .embedMessages(messages: [Message(elementId: "banner", queueId: "inline-2")])).value
+        await waitUntil { delegate.heldMessageChangeCount > 0 }
+
+        uiView?.teardownView()
+        XCTAssertNil(uiView?.inlineMessageManager)
+
+        delegate.finishMessageChange() // the transition ends after teardown
+        try? await Task.sleep(nanoseconds: 300000000)
+
+        XCTAssertNil(uiView?.inlineMessageManager, "a transition that ends after teardown must not start the new message")
+        uiView = nil
+    }
+
+    @MainActor
+    func test_messageChange_whenTransitionCompletesWhileViewIsLive_thenStartsTheNewMessage() async {
+        inAppMessageManager.unsubscribeTiming = .releaseImmediately
+        await showMessage()
+        let delegate = ViewDelegateSpy()
+        delegate.holdMessageChange = true
+        let uiView = GistInlineMessageUIView(elementId: "banner")
+        uiView.delegate = delegate
+        await waitUntil { uiView.inlineMessageManager != nil }
+        _ = await settledBaseline()
+
+        await inAppMessageManager.dispatch(action: .embedMessages(messages: [Message(elementId: "banner", queueId: "inline-2")])).value
+        await waitUntil { delegate.heldMessageChangeCount > 0 }
+        let first = uiView.inlineMessageManager?.currentMessage.queueId
+
+        delegate.finishMessageChange()
+        await waitUntil { uiView.inlineMessageManager?.currentMessage.queueId == "inline-2" }
+
+        XCTAssertEqual(first, "inline-1")
+        XCTAssertEqual(uiView.inlineMessageManager?.currentMessage.queueId, "inline-2")
+        uiView.teardownView()
     }
 
     // MARK: - The host is still told there is no message, and cleanup runs on the main thread

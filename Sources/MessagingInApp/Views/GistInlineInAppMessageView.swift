@@ -197,10 +197,13 @@ class GistInlineMessageUIView: UIView {
 
         // If a different message is currently being shown, we want to replace the currently shown message with new message.
         if isRenderingOrDisplayingAMessage {
-            delegate?.willChangeMessage(newTemplateId: message.messageId) {
+            delegate?.willChangeMessage(newTemplateId: message.messageId) { [weak self] in
+                // The host calls this when its transition ends, which can be after the view was torn down.
+                // Teardown has already cleaned up and dismissed the old message, so don't start the new one.
+                guard let self, inAppMessageStoreSubscriber != nil else { return }
                 // After the delegate is done, cleanup resources since we no longer need to show the previous message.
-                self.stopShowingMessageAndCleanup(messageState: messageState)
-                self.beginShowing(state: state, message: message)
+                stopShowingMessageAndCleanup(messageState: messageState)
+                beginShowing(state: state, message: message)
             }
         } else {
             beginShowing(state: state, message: message)
