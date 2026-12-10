@@ -58,6 +58,16 @@ class LogManager {
     }
 
     func updateInboxMessageOpened(state: InAppMessageState, queueId: String, opened: Bool, completionHandler: @escaping (Result<Void, Error>) -> Void) {
+        // Cached before the request so a 304 replayed while it is in flight keeps the change
+        let previousOpened = inboxMessageCache.getOpenedStatus(queueId: queueId)
+        inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
+        let restorePreviousOpened = { [inboxMessageCache] in
+            if let previousOpened {
+                inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: previousOpened)
+            } else {
+                inboxMessageCache.clearOpenedStatus(queueId: queueId)
+            }
+        }
         do {
             try gistQueueNetwork.request(
                 state: state,
@@ -66,18 +76,21 @@ class LogManager {
                     switch response {
                     case .success(let (_, response)):
                         if response.statusCode == 200 {
-                            // Save opened status locally for cached responses only after successful update
+                            // Cached again in case a 200 fetched meanwhile cleared it
                             self?.inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
                             completionHandler(.success(()))
                         } else {
+                            restorePreviousOpened()
                             completionHandler(.failure(GistNetworkError.requestFailed))
                         }
                     case .failure(let error):
+                        restorePreviousOpened()
                         completionHandler(.failure(error))
                     }
                 }
             )
         } catch {
+            restorePreviousOpened()
             completionHandler(.failure(error))
         }
     }

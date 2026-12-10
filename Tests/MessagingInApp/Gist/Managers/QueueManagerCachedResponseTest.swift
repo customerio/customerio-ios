@@ -431,6 +431,36 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(keyValueStore.data(.inAppUserQueueFetchCachedResponse), cachedBody)
     }
 
+    func test_fetchUserQueue_givenNotModifiedWhileMarkOpenedInFlight_expectMessageReplayedOpened() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a"))]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        _ = markOpenedInFlight("q-a", state: user)
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxOpened.last, [true])
+    }
+
+    // A 200 clears every cached opened status, so the request's success has to cache it again.
+    func test_fetchUserQueue_givenOkWhileMarkOpenedInFlightThenNotModified_expectMessageReplayedOpened() async {
+        let user = InAppMessageState(userId: "user-a")
+        let queueBody = Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a"))]}"#.utf8)
+        stubResponse(statusCode: 200, body: queueBody)
+        _ = await fetchUserQueue(state: user)
+
+        let respondToMarkOpened = markOpenedInFlight("q-a", state: user)
+        stubResponse(statusCode: 200, body: queueBody)
+        _ = await fetchUserQueue(state: user)
+        respondToMarkOpened()
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxOpened.last, [true])
+    }
+
     // MARK: - Helpers
 
     private func inboxJson(_ queueId: String) -> String {
@@ -471,6 +501,17 @@ class QueueManagerCachedResponseTest: UnitTest {
     private func logView(_ message: Message, state: InAppMessageState) async {
         await withCheckedContinuation { continuation in
             logManager.logView(state: state, message: message) { _ in continuation.resume() }
+        }
+    }
+
+    /// Marks `queueId` opened with its request held in flight; the returned call answers it with a 200.
+    private func markOpenedInFlight(_ queueId: String, state: InAppMessageState) -> () -> Void {
+        var completion: ((Result<GistNetworkResponse, Error>) -> Void)?
+        gistQueueNetworkMock.requestClosure = { _, _, handler in completion = handler }
+        logManager.updateInboxMessageOpened(state: state, queueId: queueId, opened: true) { _ in }
+        return {
+            let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            completion?(.success((Data(), response)))
         }
     }
 
@@ -520,6 +561,14 @@ class QueueManagerCachedResponseTest: UnitTest {
     private var dispatchedInboxQueueIds: [[String]] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
             if case .processInboxMessages(let messages, _) = invocation.action { return messages.map(\.queueId) }
+            return nil
+        }
+    }
+
+    /// Opened flags of every `processInboxMessages` dispatched so far, in order.
+    private var dispatchedInboxOpened: [[Bool]] {
+        inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
+            if case .processInboxMessages(let messages, _) = invocation.action { return messages.map(\.opened) }
             return nil
         }
     }
