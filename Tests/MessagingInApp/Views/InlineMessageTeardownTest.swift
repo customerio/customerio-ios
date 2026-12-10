@@ -46,8 +46,25 @@ private final class ComparatorOwningInAppMessageManager: InAppMessageManager {
         get async { await real.state }
     }
 
+    var holdFetchCompletions = false
+    private var heldFetches: [(completion: (InAppMessageState) -> Void, state: InAppMessageState)] = []
+
     func fetchState(_ completion: @escaping (InAppMessageState) -> Void) -> Task<InAppMessageState, Never> {
-        real.fetchState(completion)
+        guard holdFetchCompletions else { return real.fetchState(completion) }
+        return real.fetchState { [weak self] state in
+            self?.lock.lock()
+            self?.heldFetches.append((completion, state))
+            self?.lock.unlock()
+        }
+    }
+
+    /// Delivers the states fetched earlier, as a callback that was queued before teardown would.
+    func deliverHeldFetches() {
+        lock.lock()
+        let held = heldFetches
+        heldFetches = []
+        lock.unlock()
+        held.forEach { $0.completion($0.state) }
     }
 
     func dispatch(action: InAppMessageAction, completion: (() -> Void)?) -> Task<Void, Never> {
@@ -206,6 +223,30 @@ class InlineMessageTeardownTest: IntegrationTest {
         uiView = nil
 
         await assertDismissedOnceAndCleanedUp(since: baseline)
+    }
+
+    // MARK: - Reviewer scenario: a stale ready callback lands after teardown
+
+    @MainActor
+    func test_teardown_whenStaleReadyStateArrivesAfterTeardown_thenDoesNotRecreateMessage() async {
+        inAppMessageManager.unsubscribeTiming = .releaseImmediately
+        inAppMessageManager.holdFetchCompletions = true
+        await showMessage()
+        var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
+        await waitUntil { uiView?.inlineMessageManager != nil } // the store callback rendered the message
+        try? await Task.sleep(nanoseconds: 300000000) // the init-time fetch is now held with a .readyToEmbed state
+
+        uiView?.teardownView()
+        XCTAssertNil(uiView?.inlineMessageManager)
+
+        inAppMessageManager.deliverHeldFetches() // the stale .readyToEmbed snapshot lands after teardown
+        try? await Task.sleep(nanoseconds: 300000000)
+
+        XCTAssertNil(uiView?.inlineMessageManager, "teardown must not be undone by a stale ready callback")
+        let before = dismissCount
+        uiView = nil
+        try? await Task.sleep(nanoseconds: 300000000)
+        XCTAssertEqual(dismissCount, before, "releasing the view dispatched another dismissal")
     }
 
     // MARK: - Helpers

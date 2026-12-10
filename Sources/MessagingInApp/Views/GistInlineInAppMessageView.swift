@@ -160,6 +160,10 @@ class GistInlineMessageUIView: UIView {
             refreshViewListener?()
         }
 
+        // Teardown clears the subscriber. A callback queued before it, holding an older state, must not
+        // render into a view that is already torn down: the new manager would dismiss the message again.
+        guard inAppMessageStoreSubscriber != nil else { return }
+
         // we cannot check if a message is available until element id set on View.
         guard let elementId = elementId,
               let embeddedMessageState = state.embeddedMessagesState.getMessage(forElementId: elementId)
