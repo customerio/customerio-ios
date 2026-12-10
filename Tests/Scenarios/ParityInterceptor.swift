@@ -60,15 +60,13 @@ final class ParityInterceptor: URLProtocol {
 
     // MARK: URLProtocol
 
-    // In parity mode every request of an ephemeral session is answered here, whatever its host:
-    // nothing a run sends may reach the network. (Segment uploads to its own default host when it
-    // has no settings, not to the configured one.)
-    // swiftlint:disable:next static_over_final_class
+    /// In parity mode every request of an ephemeral session is answered here, whatever its host:
+    /// nothing a run sends may reach the network. (Segment uploads to its own default host when it
+    /// has no settings, not to the configured one.)
     override class func canInit(with request: URLRequest) -> Bool {
         isOn
     }
 
-    // swiftlint:disable:next static_over_final_class
     override class func canonicalRequest(for request: URLRequest) -> URLRequest {
         request
     }
