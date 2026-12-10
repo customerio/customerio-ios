@@ -3,7 +3,9 @@
 # mutation, then once per mutation (drop, swap, wrong_user, duplicate, missing_field, wrong_delivery,
 # applied to each run's captured outputs by `StreamMutation`), and lists, per mutation, the scenarios
 # whose grade (violations and delivery-metric duplicates) differs from the unmutated run's. A
-# mutation that changes no scenario's grade was not caught. The unmutated run is the reference, so
+# mutation that changes no scenario's grade was not caught. A mutation run that couldn't be launched,
+# whose replay cases failed, or that wrote no rows for a scenario the unmutated run graded is not
+# graded, and never counts as caught. The unmutated run is the reference, so
 # the check still means something while scenarios fail without a known-failure entry.
 # A mutation is a test variable, so one build serves every run; it is built first so the run never
 # uses a binary older than the source, and the self-tests run once, with it. Each replay goes through
@@ -14,7 +16,8 @@
 #   and the per-mutation table to <out>/summary.txt
 # Env: CIO_DATAPIPELINES_REPS (default 1), CIO_DATAPIPELINES_SIMULATORS, CIO_DATAPIPELINES_DERIVED_DATA.
 # Exit: 0 when every mutation was caught, 1 when one wasn't or the self-tests failed, 2 when the
-# unmutated run wrote no rows, 3 when the build failed or the tests could not be launched.
+# unmutated run wrote no rows or a mutation's run was not graded, 3 when the build failed or the
+# tests could not be launched.
 set -u
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -48,6 +51,8 @@ fi
 for mutation in $mutations; do
   CIO_DATAPIPELINES_SKIP_BUILD=1 CIO_DATAPIPELINES_SKIP_SELF_TESTS=1 CIO_DATAPIPELINES_MUTATION=$mutation CIO_DATAPIPELINES_REPS=$reps \
     "$repo/scripts/datapipelines-replay/run.sh" ${harness_args[@]+"${harness_args[@]}"} --out "$out/$mutation" > "$out/$mutation.log" 2>&1
+  # run.sh exits 1 when the gate sees the mutation, so only 2 (nothing ran) and 3 (no launch) mean the run failed
+  echo $? > "$out/$mutation.exit"
 done
 
 # Each scenario's grade over its reps, against the unmutated run's
@@ -80,13 +85,24 @@ if not baseline:
     sys.exit(2)
 missed = 0
 for mutation in sys.argv[3:]:
-    mutated = grades(out / mutation / "results")
+    log = out / (mutation + ".log")
+    code = int((out / (mutation + ".exit")).read_text().strip() or 3)
+    failed = sorted((out / mutation / "logs").glob("failed-*.txt"))
+    mutated = grades(out / mutation / "results") if code not in (2, 3) else {}
+    ungraded = sorted(set(baseline) - set(mutated))
+    if code in (2, 3) or failed or ungraded:
+        why = ("run.sh exited %d" % code if code in (2, 3) else
+               "replay cases failed (%s)" % " ".join(str(f) for f in failed) if failed else
+               "no rows for %d scenario(s), e.g. %s" % (len(ungraded), " ".join(ungraded[:3])))
+        print("%-15s not graded: %s (log: %s)" % (mutation, why, log))
+        missed = 2
+        continue
     changed = sorted(name for name in set(baseline) | set(mutated) if baseline.get(name) != mutated.get(name))
     if changed:
         print("%-15s caught in %2d scenario(s): %s" % (mutation, len(changed), " ".join(changed)))
     else:
         print("%-15s NOT caught: no scenario's grade changed (log: %s)" % (mutation, out / (mutation + ".log")))
-        missed = 1
+        missed = max(missed, 1)
 sys.exit(missed)
 EOF
 code=${PIPESTATUS[0]}
