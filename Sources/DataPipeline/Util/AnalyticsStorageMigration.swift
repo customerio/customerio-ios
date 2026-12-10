@@ -29,6 +29,7 @@ struct AnalyticsStorageMigration {
     private let fileManager: FileManager
     private let userDefaults: UserDefaults
     private let eventsDirectory: URL
+    private let legacyEventsDirectory: URL
     private let logger: Logger
     // Key saved for background delivery by earlier SDK versions, when the app opted in.
     private let savedApiKey: String?
@@ -38,17 +39,30 @@ struct AnalyticsStorageMigration {
         savedApiKey: String? = nil,
         fileManager: FileManager = .default,
         userDefaults: UserDefaults = .standard,
-        eventsDirectory: URL = Self.defaultEventsDirectory
+        eventsDirectory: URL = Self.defaultEventsDirectory,
+        legacyEventsDirectory: URL = Self.legacyEventsDirectory
     ) {
         self.logger = logger
         self.savedApiKey = savedApiKey
         self.fileManager = fileManager
         self.userDefaults = userDefaults
         self.eventsDirectory = eventsDirectory
+        self.legacyEventsDirectory = legacyEventsDirectory
     }
 
     /// Same base directory analytics uses for event files.
     static var defaultEventsDirectory: URL {
+        #if os(tvOS)
+        let searchPathDirectory = FileManager.SearchPathDirectory.cachesDirectory
+        #else
+        let searchPathDirectory = FileManager.SearchPathDirectory.applicationSupportDirectory
+        #endif
+        return FileManager.default.urls(for: searchPathDirectory, in: .userDomainMask)[0].appendingPathComponent("segment")
+    }
+
+    /// Where analytics kept event files before its version 1.9. Analytics moves this whole folder to
+    /// `defaultEventsDirectory` when it first starts, so on that launch this migration still finds it here.
+    static var legacyEventsDirectory: URL {
         #if (os(iOS) || os(watchOS)) && !targetEnvironment(macCatalyst)
         let searchPathDirectory = FileManager.SearchPathDirectory.documentDirectory
         #else
@@ -83,6 +97,8 @@ struct AnalyticsStorageMigration {
     /// earlier key's folder, so batches left by a move that was cut short are picked up next time. Only keys this SDK
     /// recorded are checked, and when their folders are empty this only lists them.
     /// Files are only ever added to the new key's folder whole, so analytics can run while this does.
+    /// Batches still in `legacyEventsDirectory` are left for analytics to move, and are moved on a later launch.
+    /// Writing there could recreate that folder after analytics moved it, and nothing would upload it again.
     func moveQueuedEvents(to newKey: String, on queue: DispatchQueue = .global(qos: .utility)) {
         guard ApiKey.isPublic(newKey) else {
             return
@@ -197,16 +213,19 @@ struct AnalyticsStorageMigration {
         return settings.integrations?.dictionaryValue?[Self.customerIODestinationKey] != nil
     }
 
-    /// Keys with an events folder, least recently used first.
+    /// Keys with an events folder, least recently used first. Both locations are checked, because this runs before
+    /// analytics starts and moves its folders from the legacy one.
     private func otherKeysByLastUse(excluding newKey: String) -> [String] {
-        let folders = (try? fileManager.contentsOfDirectory(
-            at: eventsDirectory,
-            includingPropertiesForKeys: [.contentModificationDateKey]
-        )) ?? []
-        return folders
-            .filter { $0.lastPathComponent != newKey && $0.lastPathComponent != Self.deadInstanceKey }
-            .sorted { modificationDate($0) < modificationDate($1) }
-            .map(\.lastPathComponent)
+        let folders = [eventsDirectory, legacyEventsDirectory].flatMap { directory in
+            (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        }
+        var lastUse: [String: Date] = [:]
+        for folder in folders where folder.lastPathComponent != newKey && folder.lastPathComponent != Self.deadInstanceKey {
+            lastUse[folder.lastPathComponent] = max(lastUse[folder.lastPathComponent] ?? .distantPast, modificationDate(folder))
+        }
+        return lastUse
+            .sorted { ($0.value, $0.key) < ($1.value, $1.key) }
+            .map(\.key)
     }
 
     private func modificationDate(_ url: URL) -> Date {

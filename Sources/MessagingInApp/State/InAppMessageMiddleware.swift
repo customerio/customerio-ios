@@ -178,8 +178,8 @@ func messageMetricsMiddleware(logger: Logger, logManager: LogManager, anonymousM
 
 func messageQueueProcessorMiddleware(logger: Logger) -> InAppMessageMiddleware {
     middleware { dispatch, getState, next, action in
-        // Continue to next middleware if action is not processMessageQueue or if messages are empty
-        guard case .processMessageQueue(let messages) = action, !messages.isEmpty else {
+        // Continue to next middleware if action is not processMessageQueue, has no messages or is a previous identity's (the reducer drops it)
+        guard case .processMessageQueue(let messages, let streamKey) = action, !messages.isEmpty, !action.isFromPreviousIdentity(getState()) else {
             return next(action)
         }
 
@@ -206,7 +206,7 @@ func messageQueueProcessorMiddleware(logger: Logger) -> InAppMessageMiddleware {
         let isCurrentMessageLoading = state.modalMessageState.isLoading
         let isCurrentMessageDisplaying = state.modalMessageState.isDisplayed
         // Dispatch next action to process remaining messages
-        next(.processMessageQueue(messages: notShownMessages))
+        next(.processMessageQueue(messages: notShownMessages, streamKey: streamKey))
 
         // Handle embedded messages
         let embedMessagesToBeShown = embeddedMessages
@@ -334,10 +334,10 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
             return next(action)
         }
 
-        if case .processInboxMessages(let messages) = action {
+        if case .processInboxMessages(let messages, let streamKey, let expectedSseRevision) = action {
             guard !messages.isEmpty else { return next(action) }
             let sortedMessages = deduplicateAndSortInboxMessages(messages)
-            return next(.processInboxMessages(messages: sortedMessages))
+            return next(.processInboxMessages(messages: sortedMessages, streamKey: streamKey, expectedSseRevision: expectedSseRevision))
         }
 
         if case .inboxAction(let inboxAction) = action {

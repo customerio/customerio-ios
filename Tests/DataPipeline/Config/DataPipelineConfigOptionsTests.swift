@@ -19,7 +19,7 @@ class DataPipelineConfigOptionsTests: UnitTest {
         // Function below this test should verify that these values are overridden.
         // Remaining values should match here.
         XCTAssertEqual(dataPipelineConfig.cdpApiKey, analyticsConfig.writeKey)
-        XCTAssertEqual(dataPipelineConfig.trackApplicationLifecycleEvents, analyticsConfig.trackApplicationLifecycleEvents)
+        XCTAssertEqual(dataPipelineConfig.trackApplicationLifecycleEvents ? .all : .none, analyticsConfig.trackedApplicationLifecycleEvents)
         XCTAssertEqual(dataPipelineConfig.flushAt, analyticsConfig.flushAt)
         XCTAssertEqual(dataPipelineConfig.flushInterval, analyticsConfig.flushInterval)
         XCTAssertSame(dataPipelineConfig.flushPolicies, analyticsConfig.flushPolicies)
@@ -46,8 +46,9 @@ class DataPipelineConfigOptionsTests: UnitTest {
         XCTAssertFalse(analyticsConfig.autoAddSegmentDestination)
         // These values should match provided values.
         XCTAssertEqual(analyticsConfig.writeKey, givenCdpApiKey)
+        // Application Foregrounded is tracked by the SDK's own plugin instead
+        XCTAssertEqual(analyticsConfig.trackedApplicationLifecycleEvents, .all.subtracting(.applicationForegrounded))
         // These values should match Segment's default values.
-        XCTAssertEqual(analyticsConfig.trackApplicationLifecycleEvents, true)
         XCTAssertEqual(analyticsConfig.flushAt, 20)
         XCTAssertEqual(analyticsConfig.flushInterval, 30.0)
         XCTAssertSame(analyticsConfig.flushPolicies, [CountBasedFlushPolicy(), IntervalBasedFlushPolicy()])
@@ -77,7 +78,7 @@ class DataPipelineConfigOptionsTests: UnitTest {
         let analyticsConfig = dataPipelineConfig.toSegmentConfiguration().values
 
         XCTAssertEqual(analyticsConfig.writeKey, givenCdpApiKey)
-        XCTAssertEqual(analyticsConfig.trackApplicationLifecycleEvents, givenTrackApplicationLifecycleEvents)
+        XCTAssertEqual(analyticsConfig.trackedApplicationLifecycleEvents, .none)
         XCTAssertEqual(analyticsConfig.flushAt, givenFlushAt)
         XCTAssertEqual(analyticsConfig.flushInterval, givenFlushInterval)
         XCTAssertEqual(analyticsConfig.apiHost, givenApiHost)

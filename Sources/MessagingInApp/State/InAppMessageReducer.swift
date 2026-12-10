@@ -25,6 +25,9 @@ func inAppMessageReducer(logger: Logger) -> InAppMessageReducer {
 // swiftlint:disable cyclomatic_complexity function_body_length
 /// Reducer function implementation for managing InAppMessageState based on the action received.
 private func reducer(action: InAppMessageAction, state: InAppMessageState) -> InAppMessageState {
+    // An SSE delivery can land after a reset, since `dispatch` runs each action in its own task; it is the previous identity's.
+    if action.isFromPreviousIdentity(state) { return state }
+
     switch action {
     case .initialize(let siteId, let dataCenter, let environment, let colorScheme, let publicKey):
         return InAppMessageState(siteId: siteId, publicKey: publicKey, dataCenter: dataCenter, environment: environment, colorScheme: colorScheme)
@@ -47,10 +50,12 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .setPageRoute(let route):
         return state.copy(currentRoute: route)
 
-    case .processMessageQueue(let messages):
+    case .processMessageQueue(let messages, _):
         return state.copy(messagesInQueue: Set(messages))
 
-    case .processInboxMessages(let messages):
+    case .processInboxMessages(let messages, _, let expectedSseRevision):
+        // A queue response requested before the latest SSE inbox snapshot is older than it, a 204 included.
+        if let expectedSseRevision, expectedSseRevision != state.sseInboxRevision { return state }
         // Already deduplicated/sorted by middleware.
         //
         // Dismiss-resurrection guard: a poll's `/queue` response can still contain a message the user
@@ -68,7 +73,11 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         let prunedTombstones = incomingIds.isEmpty
             ? state.deletedInboxMessageIds
             : state.deletedInboxMessageIds.intersection(incomingIds)
-        return state.copy(inboxMessages: filteredMessages, deletedInboxMessageIds: prunedTombstones)
+        return state.copy(
+            inboxMessages: filteredMessages,
+            deletedInboxMessageIds: prunedTombstones,
+            sseInboxRevision: expectedSseRevision == nil ? state.sseInboxRevision + 1 : nil
+        )
 
     case .embedMessages(let messages):
         var newEmbeddedMessages = state.embeddedMessagesState
@@ -183,7 +192,8 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
             dataCenter: state.dataCenter,
             environment: state.environment,
             colorScheme: state.colorScheme,
-            queueFetchGeneration: state.queueFetchGeneration + 1
+            queueFetchGeneration: state.queueFetchGeneration + 1,
+            sseInboxRevision: state.sseInboxRevision + 1
         )
     }
 }
