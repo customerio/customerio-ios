@@ -6,6 +6,17 @@ class LogManager {
     let gistQueueNetwork: GistQueueNetwork
     let inboxMessageCache: InboxMessageCacheManager
 
+    // Opened-status requests in flight per message; confirmed starts as the override before the first one.
+    private struct OpenedStatusRequests {
+        var confirmed: Bool?
+        var latestGeneration = 0
+        var latestOpened: Bool?
+        var pending = 0
+    }
+
+    private var openedStatusRequests: [String: OpenedStatusRequests] = [:]
+    private let openedStatusLock = NSLock()
+
     init(gistQueueNetwork: GistQueueNetwork, inboxMessageCache: InboxMessageCacheManager) {
         self.gistQueueNetwork = gistQueueNetwork
         self.inboxMessageCache = inboxMessageCache
@@ -59,39 +70,63 @@ class LogManager {
 
     func updateInboxMessageOpened(state: InAppMessageState, queueId: String, opened: Bool, completionHandler: @escaping (Result<Void, Error>) -> Void) {
         // Cached before the request so a 304 replayed while it is in flight keeps the change
-        let previousOpened = inboxMessageCache.getOpenedStatus(queueId: queueId)
-        inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
-        let restorePreviousOpened = { [inboxMessageCache] in
-            if let previousOpened {
-                inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: previousOpened)
-            } else {
-                inboxMessageCache.clearOpenedStatus(queueId: queueId)
-            }
+        let generation = startOpenedStatusRequest(queueId: queueId, opened: opened)
+        let finish: (Bool) -> Void = { [weak self] succeeded in
+            self?.finishOpenedStatusRequest(queueId: queueId, generation: generation, opened: opened, succeeded: succeeded)
         }
         do {
             try gistQueueNetwork.request(
                 state: state,
                 request: LogEndpoint.updateInboxMessageOpened(queueId: queueId, opened: opened),
-                completionHandler: { [weak self] response in
+                completionHandler: { response in
                     switch response {
                     case .success(let (_, response)):
                         if response.statusCode == 200 {
-                            // Cached again in case a 200 fetched meanwhile cleared it
-                            self?.inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
+                            finish(true)
                             completionHandler(.success(()))
                         } else {
-                            restorePreviousOpened()
+                            finish(false)
                             completionHandler(.failure(GistNetworkError.requestFailed))
                         }
                     case .failure(let error):
-                        restorePreviousOpened()
+                        finish(false)
                         completionHandler(.failure(error))
                     }
                 }
             )
         } catch {
-            restorePreviousOpened()
+            finish(false)
             completionHandler(.failure(error))
+        }
+    }
+
+    private func startOpenedStatusRequest(queueId: String, opened: Bool) -> Int {
+        openedStatusLock.lock()
+        defer { openedStatusLock.unlock() }
+
+        var requests = openedStatusRequests[queueId] ?? OpenedStatusRequests(confirmed: inboxMessageCache.getOpenedStatus(queueId: queueId))
+        inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
+        requests.pending += 1
+        requests.latestOpened = opened
+        requests.latestGeneration += 1
+        openedStatusRequests[queueId] = requests
+        return requests.latestGeneration
+    }
+
+    // The newest request's value stands unless it failed, then the last confirmed one does
+    private func finishOpenedStatusRequest(queueId: String, generation: Int, opened: Bool, succeeded: Bool) {
+        openedStatusLock.lock()
+        defer { openedStatusLock.unlock() }
+
+        guard var requests = openedStatusRequests[queueId] else { return }
+        if succeeded { requests.confirmed = opened }
+        if !succeeded, generation == requests.latestGeneration { requests.latestOpened = nil }
+        requests.pending -= 1
+        openedStatusRequests[queueId] = requests.pending == 0 ? nil : requests
+        if let status = requests.latestOpened ?? requests.confirmed {
+            inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: status)
+        } else {
+            inboxMessageCache.clearOpenedStatus(queueId: queueId)
         }
     }
 

@@ -170,6 +170,76 @@ class LogManagerTest: UnitTest {
         wait(for: [expectation2], timeout: 1.0)
     }
 
+    // MARK: - Overlapping updateInboxMessageOpened requests
+
+    // A 304 replays the server's opened=false with the cached status on top.
+    private var openedShownByNotModified: Bool {
+        inboxMessageCache.getOpenedStatus(queueId: "queue-1") ?? false
+    }
+
+    func test_updateInboxMessageOpened_givenOpenAndUnopenBothFailInOrder_expectServerStatus() {
+        holdUpdates([true, false])
+
+        answerUpdate(succeeded: false)
+        answerUpdate(succeeded: false)
+
+        XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "queue-1"))
+    }
+
+    func test_updateInboxMessageOpened_givenOpenSucceedsWhileUnopenInFlight_expectUnopenedThroughout() {
+        holdUpdates([true, false])
+
+        answerUpdate(succeeded: true)
+        XCTAssertFalse(openedShownByNotModified)
+        answerUpdate(succeeded: true)
+        XCTAssertFalse(openedShownByNotModified)
+    }
+
+    func test_updateInboxMessageOpened_givenOpenSucceedsAndUnopenFails_expectOpenedOnceSettled() {
+        holdUpdates([true, false])
+
+        answerUpdate(succeeded: true)
+        XCTAssertFalse(openedShownByNotModified)
+        answerUpdate(succeeded: false)
+        XCTAssertTrue(openedShownByNotModified)
+    }
+
+    func test_updateInboxMessageOpened_givenOpenFailsAndUnopenSucceeds_expectUnopened() {
+        holdUpdates([true, false])
+
+        answerUpdate(succeeded: false)
+        XCTAssertFalse(openedShownByNotModified)
+        answerUpdate(succeeded: true)
+        XCTAssertFalse(openedShownByNotModified)
+    }
+
+    func test_updateInboxMessageOpened_givenEarlierRequestFailsWhileReopenInFlight_expectOpenedThroughout() {
+        holdUpdates([true, false, true])
+
+        answerUpdate(succeeded: false)
+        XCTAssertTrue(openedShownByNotModified)
+        answerUpdate(succeeded: true)
+        XCTAssertTrue(openedShownByNotModified)
+        answerUpdate(succeeded: true)
+        XCTAssertTrue(openedShownByNotModified)
+    }
+
+    private var heldUpdates: [(Result<GistNetworkResponse, Error>) -> Void] = []
+
+    /// Sends one update per value for "queue-1", holding every request in flight.
+    private func holdUpdates(_ values: [Bool]) {
+        gistQueueNetworkMock.requestClosure = { _, _, completionHandler in self.heldUpdates.append(completionHandler) }
+        for opened in values {
+            logManager.updateInboxMessageOpened(state: state, queueId: "queue-1", opened: opened) { _ in }
+        }
+    }
+
+    /// Answers the oldest held update with a 200, or a 500 when it fails.
+    private func answerUpdate(succeeded: Bool) {
+        let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: succeeded ? 200 : 500, httpVersion: nil, headerFields: nil)!
+        heldUpdates.removeFirst()(.success((Data(), response)))
+    }
+
     // MARK: - markInboxMessageDeleted Success Tests
 
     func test_markInboxMessageDeleted_givenSuccessResponse_expectCacheCleared() {
