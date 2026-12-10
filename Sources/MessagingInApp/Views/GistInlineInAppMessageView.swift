@@ -128,7 +128,8 @@ class GistInlineMessageUIView: UIView {
         guard let subscriber = inAppMessageStoreSubscriber else { return }
 
         logger.logWithModuleTag("Unsubscribing GistInlineMessageUIView from InAppMessageState", level: .debug)
-        if let message = inlineMessageManager?.currentMessage {
+        if let manager = inlineMessageManager {
+            let message = manager.currentMessage
             inAppMessageManager.dispatch(action: .dismissMessage(message: message, shouldLog: false, viaCloseAction: false))
             // Clean up now instead of waiting for the store's `.dismissed` callback: the view can be
             // released before that callback runs, and `deinit` would then dismiss the message again.
@@ -137,8 +138,11 @@ class GistInlineMessageUIView: UIView {
             if Thread.isMainThread {
                 stopShowingMessageAndCleanup(messageState: dismissed)
             } else {
+                // The view can be gone before this runs (its last release was the one that called teardown),
+                // so the task owns the manager and doesn't rely on `self`.
                 Task { @MainActor [weak self] in
-                    self?.stopShowingMessageAndCleanup(messageState: dismissed)
+                    Self.cleanUp(manager: manager, messageState: dismissed)
+                    if let self, inlineMessageManager === manager { inlineMessageManager = nil }
                 }
             }
         }
@@ -235,9 +239,15 @@ class GistInlineMessageUIView: UIView {
     private func stopShowingMessageAndCleanup(messageState: InlineMessageState) {
         // If a message is currently being shown, cleanup and remove the webview so we can begin showing a new message.
         // Cleanup needs to involve removing the WebView from it's superview and cleaning up the WebView's resources.
-        inlineMessageManager?.onMessageDismissed(messageState: messageState)
-        inlineMessageManager?.inlineMessageView.removeFromSuperview()
+        if let manager = inlineMessageManager {
+            Self.cleanUp(manager: manager, messageState: messageState)
+        }
         inlineMessageManager = nil
+    }
+
+    private static func cleanUp(manager: InlineMessageManager, messageState: InlineMessageState) {
+        manager.onMessageDismissed(messageState: messageState)
+        manager.inlineMessageView.removeFromSuperview()
     }
 }
 

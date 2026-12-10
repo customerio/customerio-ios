@@ -392,6 +392,40 @@ class InlineMessageTeardownTest: IntegrationTest {
         XCTAssertEqual(dismissCount, 1)
     }
 
+    @MainActor
+    func test_teardown_whenLastReferenceIsReleasedOffMain_thenStillCleansUpOnMain() async {
+        inAppMessageManager.unsubscribeTiming = .releaseImmediately
+        await showMessage()
+        var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
+        await waitUntil { uiView?.inlineMessageManager != nil }
+        let baseline = await settledBaseline()
+        let cleanupThreads = ThreadRecorder()
+        engineWebMock.cleanEngineWebClosure = { cleanupThreads.record() }
+
+        // The only reference moves to a background thread, which tears the view down and lets it go before
+        // the main-thread cleanup has run, like a wrapper whose deinit runs off main.
+        final class LastReference: @unchecked Sendable {
+            var view: GistInlineMessageUIView?
+            init(_ view: GistInlineMessageUIView?) {
+                self.view = view
+            }
+        }
+        let last = LastReference(uiView)
+        uiView = nil
+        weak var released = last.view
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                last.view?.teardownView()
+                last.view = nil
+                continuation.resume()
+            }
+        }
+        XCTAssertNil(released, "the view is gone before the main-thread cleanup runs")
+
+        await assertDismissedOnceAndCleanedUp(since: baseline)
+        XCTAssertEqual(cleanupThreads.onMain, [true], "engine cleanup ran once, on the main thread")
+    }
+
     // MARK: - Helpers
 
     private func showMessage() async {
