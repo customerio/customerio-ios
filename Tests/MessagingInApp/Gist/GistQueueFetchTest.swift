@@ -45,6 +45,7 @@ class GistQueueFetchTest: UnitTest {
             anonymousMessageManager: AnonymousMessageManagerMock(),
             inboxMessageCache: InboxMessageCacheManager(keyValueStore: diGraphShared.sharedKeyValueStorage, logger: log),
             visualInboxRepository: VisualInboxRepositoryFake(),
+            priorityWaitStore: PriorityWaitStoreMock(),
             logger: log
         )
 

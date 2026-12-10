@@ -10,6 +10,7 @@ class QueueManager {
     private let anonymousMessageManager: AnonymousMessageManager
     private let inboxMessageCache: InboxMessageCacheManager
     private let visualInboxRepository: VisualInboxRepository
+    private let priorityWaitStore: PriorityWaitStore
     private let logger: Logger
 
     // The cached body and its owner are read and written as a pair, so two overlapping responses
@@ -23,6 +24,7 @@ class QueueManager {
         anonymousMessageManager: AnonymousMessageManager,
         inboxMessageCache: InboxMessageCacheManager,
         visualInboxRepository: VisualInboxRepository,
+        priorityWaitStore: PriorityWaitStore,
         logger: Logger
     ) {
         self.keyValueStore = keyValueStore
@@ -31,6 +33,7 @@ class QueueManager {
         self.anonymousMessageManager = anonymousMessageManager
         self.inboxMessageCache = inboxMessageCache
         self.visualInboxRepository = visualInboxRepository
+        self.priorityWaitStore = priorityWaitStore
         self.logger = logger
     }
 
@@ -68,7 +71,7 @@ class QueueManager {
                             body: data,
                             cache: QueueCacheContext(owner: requestKey?.cacheOwner, sseRevisions: sseRevisions, state: currentState),
                             inboxEnabledHeader: inboxEnabledHeader,
-                            completionHandler: completionHandler
+                            completionHandler: self.storingPriorityWaits(of: response, before: completionHandler)
                         )
                     }
                 case .failure(let error):
@@ -321,6 +324,28 @@ extension QueueManager {
 
         Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore, fromSse: true) { cached in
             list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
+        }
+    }
+}
+
+// MARK: - Priority waits
+
+private extension QueueManager {
+    /// Wraps `completion` so that a 200 or 304 the SDK accepts stores its waits just before its
+    /// messages are handed on, and they apply to those messages. An error, including a 200 whose
+    /// body isn't JSON, leaves the stored waits alone, and so does a 204, which v4 doesn't send.
+    func storingPriorityWaits(
+        of response: HTTPURLResponse,
+        before completion: @escaping (Result<[Message]?, Error>) -> Void
+    ) -> (Result<[Message]?, Error>) -> Void {
+        guard let waits = PriorityWaits(queueResponse: response) else { return completion }
+
+        return { [priorityWaitStore, logger] result in
+            if case .success = result {
+                priorityWaitStore.setWaits(waits)
+                logger.logWithModuleTag("Priority waits: high \(waits.high)s, medium \(waits.medium)s, low \(waits.low)s", level: .debug)
+            }
+            completion(result)
         }
     }
 }

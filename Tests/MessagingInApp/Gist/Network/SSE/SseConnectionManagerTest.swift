@@ -33,6 +33,7 @@ class SseConnectionManagerTest: XCTestCase {
             anonymousMessageManager: AnonymousMessageManagerMock(),
             inboxMessageCache: InboxMessageCacheManager(keyValueStore: queueStore, logger: loggerMock),
             visualInboxRepository: VisualInboxRepositoryFake(),
+            priorityWaitStore: PriorityWaitStoreMock(),
             logger: loggerMock
         )
 

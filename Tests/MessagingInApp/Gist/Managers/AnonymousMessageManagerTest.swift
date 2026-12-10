@@ -144,6 +144,29 @@ class AnonymousMessageManagerTest: UnitTest {
         XCTAssertNil(eligible.first?.priority, "priority should remain nil")
     }
 
+    // The queued time orders equal priorities, so a broadcast read back from storage keeps the
+    // exact time the response gave it.
+    func testUpdateMessagesLocalStore_whenBroadcastHasQueuedAt_thenStoredBroadcastKeepsIt() throws {
+        let broadcast = try broadcastFromResponse(queuedAt: "2026-11-09T09:10:00.123Z")
+        let queuedAt = try XCTUnwrap(broadcast.queuedAt)
+
+        manager.updateMessagesLocalStore(messages: [broadcast])
+
+        let stored = manager.getEligibleMessages()
+        XCTAssertEqual(stored.map(\.queueId), [broadcast.queueId])
+        XCTAssertEqual(stored.first?.queuedAt, queuedAt)
+    }
+
+    func testUpdateMessagesLocalStore_whenBroadcastHasNoQueuedAt_thenStoredBroadcastHasNone() throws {
+        let broadcast = try broadcastFromResponse(queuedAt: nil)
+
+        manager.updateMessagesLocalStore(messages: [broadcast])
+
+        let stored = manager.getEligibleMessages()
+        XCTAssertEqual(stored.map(\.queueId), [broadcast.queueId])
+        XCTAssertNil(stored.first?.queuedAt)
+    }
+
     // MARK: - Message Parsing Tests
 
     func test_parseBroadcastProperties_givenValidFrequency_expectCorrectParsing() {
@@ -605,6 +628,18 @@ class AnonymousMessageManagerTest: UnitTest {
             priority: 1,
             properties: properties
         )
+    }
+
+    /// A broadcast parsed from a queue response item, as the SDK receives one.
+    private func broadcastFromResponse(queuedAt: String?) throws -> Message {
+        var item: [String: Any] = [
+            "queueId": "broadcast-queue-1",
+            "priority": 10,
+            "messageId": "broadcast-1",
+            "properties": ["gist": ["broadcast": ["frequency": ["count": 0, "delay": 0]]]]
+        ]
+        item["queuedAt"] = queuedAt
+        return try XCTUnwrap(InAppMessageResponse(dictionary: item)).toMessage()
     }
 
     private func storeMessages(_ messages: [Message]) {

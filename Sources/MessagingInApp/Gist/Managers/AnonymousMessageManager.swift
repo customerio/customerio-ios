@@ -307,6 +307,8 @@ class AnonymousMessageManagerImpl: AnonymousMessageManager {
                 "messageId": message.messageId,
                 "queueId": message.queueId as Any,
                 "priority": message.priority as Any,
+                // In the response's own format, which reads back as the same date.
+                "queuedAt": message.queuedAt?.string(format: .iso8601WithMilliseconds) as Any,
                 "properties": message.properties
             ]
         }
@@ -335,12 +337,14 @@ class AnonymousMessageManagerImpl: AnonymousMessageManager {
 
             let queueId = dict["queueId"] as? String
             let priority = dict["priority"] as? Int
+            let queuedAt = (dict["queuedAt"] as? String).flatMap(Date.fromIso8601WithMilliseconds)
             let properties = dict["properties"] as? [String: Any]
 
             return Message(
                 messageId: messageId,
                 queueId: queueId,
                 priority: priority,
+                queuedAt: queuedAt,
                 properties: properties
             )
         }
