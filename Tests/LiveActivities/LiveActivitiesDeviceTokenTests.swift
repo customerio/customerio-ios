@@ -4,14 +4,15 @@ import Testing
 
 @testable import CioLiveActivities
 
-/// MBL-3032: the device id on a Live Activity event comes from the token DataPipeline has stored. The
-/// module's own copy follows the event bus, which delivers asynchronously and not always in order.
+/// MBL-3032: the device id on a Live Activity registration comes from one token, resolved by the identity.
+/// The event bus delivers `RegisterDeviceTokenEvent` asynchronously and not always in order, so the identity
+/// combines the event-fed copy with the token DataPipeline has stored.
 struct LiveActivitiesDeviceTokenTests {
-    /// The module's wiring: the reporter reads the stored token through the identity, and the observers
-    /// feed the identity. `stored` stands in for `CustomerIO.shared.registeredDeviceToken`.
+    /// The module's wiring: the identity reads the stored token, the observers feed it, and the registrar
+    /// reports through the reporter. `stored` stands in for `CustomerIO.shared.registeredDeviceToken`.
     private final class Wiring: @unchecked Sendable {
-        let identity = LiveActivityIdentity()
         let capture = TrackCapture()
+        let store = FakeTokenStore()
         private let lock = NSLock()
         private var _stored: String?
         var stored: String? {
@@ -19,28 +20,34 @@ struct LiveActivitiesDeviceTokenTests {
             set { lock.withLock { _stored = newValue } }
         }
 
-        init() {
-            capture.userId = "user"
-        }
-
-        func makeReporter() -> LiveActivityReporter {
-            LiveActivityReporter(
+        private(set) lazy var identity = LiveActivityIdentity(storedDeviceToken: { [unowned self] in stored })
+        private(set) lazy var registrar = LiveActivityRegistrar(
+            identity: identity,
+            store: store,
+            reporter: LiveActivityReporter(
                 track: { [capture] name, props in capture.record(name, props) },
                 isUserIdentified: { true },
-                deviceToken: { [identity] in identity.reportingDeviceToken(storedToken: self.stored) },
+                deviceToken: { [identity] in identity.deviceToken },
                 logger: NoopLogger()
             )
+        )
+
+        init() {
+            identity.userId = "user"
         }
 
         /// What the module's RegisterDeviceTokenEvent observer does.
         func deliver(_ event: RegisterDeviceTokenEvent) {
-            identity.registerDeviceToken(from: event, storedToken: stored)
+            identity.registerDeviceToken(from: event)
+            registrar.reevaluate()
         }
 
-        func reportToken() -> String? {
-            let before = capture.count
-            makeReporter().sendPushToStartToken(notificationType: "n", attributesType: "t", pushToStartToken: "p")
-            return capture.count > before ? capture.string(capture.count - 1, LiveActivityContract.Key.deviceId) : nil
+        func register() {
+            registrar.handlePushToStartToken(notificationType: "t", attributesType: "T", token: Data([0x01]))
+        }
+
+        var deviceIds: [String] {
+            (0 ..< capture.count).compactMap { capture.string($0, LiveActivityContract.Key.deviceId) }
         }
     }
 
@@ -48,23 +55,32 @@ struct LiveActivitiesDeviceTokenTests {
         RegisterDeviceTokenEvent(token: token, params: RegisterDeviceTokenEvent.storedByDataPipeline)
     }
 
-    @Test func firstRegistration_reportsStoredTokenBeforeEventIsDelivered() {
+    @Test func firstRegistration_usesStoredTokenBeforeEventIsDelivered() {
         let wiring = Wiring()
         wiring.stored = "token-a" // registerDeviceToken returned; its event is still on the bus
 
-        #expect(wiring.reportToken() == "token-a")
+        wiring.register()
+
+        #expect(wiring.deviceIds == ["token-a"])
+        #expect(wiring.store.signatures["t"] == "token-a|01|user")
     }
 
-    @Test func rotation_reportsNewStoredTokenBeforeEventIsDelivered() {
+    @Test func pushModuleRotation_payloadAndSignatureUseTheSameToken() {
         let wiring = Wiring()
         wiring.stored = "token-a"
         wiring.deliver(directEvent("token-a"))
-        wiring.stored = "token-b"
+        wiring.register()
 
-        #expect(wiring.reportToken() == "token-b")
+        // The push module posts token-b and Live Activities gets it before DataPipeline has stored it.
+        wiring.deliver(RegisterDeviceTokenEvent(token: "token-b"))
+        wiring.stored = "token-b"
+        wiring.registrar.reevaluate()
+
+        #expect(wiring.deviceIds == ["token-a", "token-b"])
+        #expect(wiring.store.signatures["t"] == "token-b|01|user")
     }
 
-    @Test func rotation_lateEventForOlderToken_doesNotReplaceNewerStoredToken() {
+    @Test func lateEventForOlderToken_doesNotReplaceNewerStoredToken() {
         let wiring = Wiring()
         wiring.stored = "token-a"
         wiring.stored = "token-b" // registered again before the first event is delivered
@@ -72,29 +88,21 @@ struct LiveActivitiesDeviceTokenTests {
         wiring.deliver(directEvent("token-a")) // the older event arrives last
 
         #expect(wiring.identity.deviceToken == "token-b")
-        #expect(wiring.reportToken() == "token-b")
     }
 
-    @Test func pushModuleEvent_setsTokenFromTheEvent() {
-        let wiring = Wiring()
-        wiring.stored = "token-a" // DataPipeline's own observer has not stored the new token yet
-
-        wiring.deliver(RegisterDeviceTokenEvent(token: "token-b"))
-
-        #expect(wiring.identity.deviceToken == "token-b")
-    }
-
-    @Test func deletedToken_isNotReportedWhileItStaysStored() {
+    @Test func deletedToken_isNotUsedWhileItStaysStored() {
         let wiring = Wiring()
         wiring.stored = "token-a"
         wiring.deliver(directEvent("token-a"))
 
         wiring.identity.deleteDeviceToken() // DeleteDeviceTokenEvent: the token stays stored for later identifications
+        wiring.register()
 
-        #expect(wiring.reportToken() == nil)
+        #expect(wiring.identity.deviceToken == nil)
+        #expect(wiring.deviceIds.isEmpty)
     }
 
-    @Test func deletedToken_isReportedAgainOnceRegistered() {
+    @Test func deletedToken_isUsedAgainOnceRegistered() {
         let wiring = Wiring()
         wiring.stored = "token-a"
         wiring.identity.deleteDeviceToken()
@@ -102,13 +110,29 @@ struct LiveActivitiesDeviceTokenTests {
         wiring.stored = "token-b"
         wiring.deliver(directEvent("token-b"))
 
-        #expect(wiring.reportToken() == "token-b")
+        #expect(wiring.identity.deviceToken == "token-b")
     }
 
     @Test func noStoredToken_fallsBackToTheEventToken() {
         let wiring = Wiring()
         wiring.deliver(RegisterDeviceTokenEvent(token: "token-a"))
 
-        #expect(wiring.reportToken() == "token-a")
+        #expect(wiring.identity.deviceToken == "token-a")
+    }
+
+    @Test func concurrentDeleteAndRegister_neverLeaveAClearedFlagWithoutAToken() async {
+        // Whichever runs last wins as a unit: the result is either the new token or no token, never the
+        // stored token from before the delete shown again by a half-applied update.
+        for _ in 0 ..< 200 {
+            let wiring = Wiring()
+            wiring.stored = "token-a"
+            wiring.deliver(directEvent("token-a"))
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { wiring.identity.deleteDeviceToken() }
+                group.addTask { wiring.identity.registerDeviceToken(from: RegisterDeviceTokenEvent(token: "token-b")) }
+            }
+            let token = wiring.identity.deviceToken
+            #expect(token == nil || token == "token-b")
+        }
     }
 }
