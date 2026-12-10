@@ -345,4 +345,15 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         XCTAssertEqual(sent.wrappedValue, Set((0 ..< 100).map(String.init)))
         XCTAssertEqual(store.read(), .rows([]))
     }
+
+    func test_taskRunner_whenATestOverridesTheProtocol_thenTheOverrideIsUsed() {
+        let graph = DIGraphShared()
+        graph.override(value: NoBackgroundTaskRunner() as BackgroundTaskRunner, forType: BackgroundTaskRunner.self)
+
+        XCTAssertTrue(MessagingPush.backgroundPushReceiptTaskRunner(graph: graph) is NoBackgroundTaskRunner)
+    }
+
+    func test_taskRunner_whenNothingIsOverridden_thenUIKitBackgroundTimeIsUsed() {
+        XCTAssertTrue(MessagingPush.backgroundPushReceiptTaskRunner(graph: DIGraphShared()) is UIKitBackgroundTaskRunner)
+    }
 }

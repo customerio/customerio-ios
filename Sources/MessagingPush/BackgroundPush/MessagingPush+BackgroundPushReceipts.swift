@@ -9,17 +9,25 @@ extension MessagingPush {
         backgroundPushReceiptSender.mutating { existing in
             if let existing { return existing }
             let graph = DIGraphShared.shared
-            let taskRunner: BackgroundTaskRunner = graph.getOverriddenInstance() ?? UIKitBackgroundTaskRunner(name: "io.customer.background-push-receipt")
             let created = BackgroundPushReceiptSender(
                 store: CioAppGroupPendingPushDeliveryStore(privateFileURL: BackgroundPushReceiptSender.defaultFileURL(), logger: graph.logger),
                 httpClient: graph.backgroundDeliveryHttpClient,
-                taskRunner: taskRunner,
+                taskRunner: backgroundPushReceiptTaskRunner(graph: graph),
                 logger: graph.logger,
                 taskSpawner: graph.taskSpawning
             )
             existing = created
             return created
         }
+    }
+
+    /// The runner that asks UIKit for background time while receipts send, unless a test overrides it.
+    @available(iOSApplicationExtension, unavailable)
+    static func backgroundPushReceiptTaskRunner(graph: DIGraphShared) -> BackgroundTaskRunner {
+        // Bound first: with `??` inline, Swift infers the lookup's type as the concrete UIKit runner,
+        // so an override registered for the protocol would never be found.
+        let overridden: BackgroundTaskRunner? = graph.getOverriddenInstance()
+        return overridden ?? UIKitBackgroundTaskRunner(name: "io.customer.background-push-receipt")
     }
 
     /// Starts sending saved receipts, or removes them when `autoTrackPushEvents` is off.
