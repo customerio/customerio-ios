@@ -43,12 +43,13 @@ class NotificationInboxCountsTest: UnitTest {
         _ queueId: String,
         topics: [String] = [],
         opened: Bool = false,
-        sentAt: TimeInterval = 1000
+        sentAt: TimeInterval = 1000,
+        expiry: Date? = nil
     ) -> InboxMessage {
         InboxMessage(
             queueId: queueId,
             deliveryId: "delivery-\(queueId)",
-            expiry: nil,
+            expiry: expiry,
             sentAt: Date(timeIntervalSince1970: sentAt),
             topics: topics,
             type: "",
@@ -101,27 +102,20 @@ class NotificationInboxCountsTest: UnitTest {
         XCTAssertEqual(unopened, 1)
     }
 
-    func test_counts_whenMessageExpired_thenStillCountedLikeGetMessages() async {
-        let expired = InboxMessage(
-            queueId: "old",
-            deliveryId: "delivery-old",
-            expiry: Date(timeIntervalSince1970: 1),
-            sentAt: Date(timeIntervalSince1970: 0),
-            topics: [],
-            type: "",
-            opened: false,
-            priority: nil,
-            properties: [:]
-        )
-        await signIn("user-a", messages: [expired])
+    func test_counts_whenMessageExpired_thenLeftOutButStillListed() async {
+        await signIn("user-a", messages: [
+            message("old", expiry: Date(timeIntervalSince1970: 1)),
+            message("current", expiry: Date().addingTimeInterval(3600)),
+            message("forever")
+        ])
 
         let listed = await inbox.getMessages().count
         let total = await inbox.getTotalCount()
         let unopened = await inbox.getUnopenedCount()
 
-        XCTAssertEqual(listed, 1)
-        XCTAssertEqual(total, 1)
-        XCTAssertEqual(unopened, 1)
+        XCTAssertEqual(listed, 3)
+        XCTAssertEqual(total, 2)
+        XCTAssertEqual(unopened, 2)
     }
 
     func test_counts_whenNoProfile_thenZero() async {
@@ -136,6 +130,15 @@ class NotificationInboxCountsTest: UnitTest {
 
     func test_unopenedCountStream_whenSubscribed_thenEmitsCurrentCountFirst() async {
         await signIn("user-a", messages: [message("1"), message("2", opened: true)])
+        var counts = inbox.unopenedCount().makeAsyncIterator()
+
+        let first = await counts.next()
+
+        XCTAssertEqual(first, 1)
+    }
+
+    func test_unopenedCountStream_whenMessageExpired_thenLeavesItOut() async {
+        await signIn("user-a", messages: [message("old", expiry: Date(timeIntervalSince1970: 1)), message("1")])
         var counts = inbox.unopenedCount().makeAsyncIterator()
 
         let first = await counts.next()
@@ -202,6 +205,17 @@ class NotificationInboxCountsTest: UnitTest {
 
         XCTAssertEqual(Set(openedMetricDeliveryIds()), ["delivery-1", "delivery-3"])
         XCTAssertEqual(openedMetricDeliveryIds().count, 2)
+    }
+
+    func test_markAllMessagesOpened_whenMessageExpired_thenLeavesItUnopenedWithNoMetric() async {
+        await signIn("user-a", messages: [message("old", expiry: Date(timeIntervalSince1970: 1)), message("1")])
+
+        await inbox.markAllMessagesOpened()
+
+        let messages = await inbox.getMessages()
+        XCTAssertEqual(messages.first { $0.queueId == "old" }?.opened, false)
+        XCTAssertEqual(messages.first { $0.queueId == "1" }?.opened, true)
+        XCTAssertEqual(openedMetricDeliveryIds(), ["delivery-1"])
     }
 
     func test_markAllMessagesOpened_whenTopicGiven_thenLeavesOtherTopicsUnopened() async {
