@@ -49,8 +49,8 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     }
 
     private func initialize(diGraph: DIGraphShared) {
-        // enable Analytics logs accordingly to logLevel
         Analytics.debugLogsEnabled = logger.logLevel == .debug
+        addApplicationForegroundedPlugin()
 
         // add CustomerIO destination plugin
         if moduleConfig.autoAddCustomerIODestination {

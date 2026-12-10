@@ -1,6 +1,18 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.4.9](https://github.com/customerio/customerio-ios/compare/5.4.8...5.4.9) (2026-12-10)
+
+### Bug Fixes
+
+* **in-app:** keep the SSE inbox in memory when an older queue response lands after it ([#1436](https://github.com/customerio/customerio-ios/issues/1436)) ([a015e9f](https://github.com/customerio/customerio-ios/commit/a015e9fa1b43749eba6dfaa91584520ba8139a2f))
+
+## [5.4.8](https://github.com/customerio/customerio-ios/compare/5.4.7...5.4.8) (2026-12-10)
+
+### Bug Fixes
+
+* update the analytics library to 1.10.4 ([#1432](https://github.com/customerio/customerio-ios/issues/1432)) ([49337de](https://github.com/customerio/customerio-ios/commit/49337de2243dd8bac2d5be4158f3f7ce4082eda8))
+
 ## [5.4.7](https://github.com/customerio/customerio-ios/compare/5.4.6...5.4.7) (2026-12-08)
 
 ### Bug Fixes

@@ -508,7 +508,7 @@ private extension DataPipelineCompatibilityTests {
 
 private extension SavedEvent {
     var eventType: String? { self[keyPath: "type"] as? String }
-    subscript(mapKeyPath keyPath: KeyPath) -> [String: Any]? {
+    subscript(mapKeyPath keyPath: JSONKeyPath) -> [String: Any]? {
         value(keyPath: keyPath, reference: nil) as? [String: Any]
     }
 

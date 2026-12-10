@@ -25,6 +25,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
     /// from incoming messages, and prune once the server no longer returns them.
     /// Internal-only: not part of equality / public API.
     let deletedInboxMessageIds: Set<String>
+    /// Bumped by each SSE inbox snapshot, so a queue response requested before it leaves the inbox alone. Not part of equality.
+    let sseInboxRevision: Int
 
     init(
         siteId: String = "",
@@ -43,7 +45,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         inboxMessages: [InboxMessage] = [],
         shownMessageQueueIds: Set<String> = [],
         deletedInboxMessageIds: Set<String> = [],
-        queueFetchGeneration: Int = 0
+        queueFetchGeneration: Int = 0,
+        sseInboxRevision: Int = 0
     ) {
         self.siteId = siteId
         self.publicKey = publicKey
@@ -62,6 +65,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         self.inboxMessages = inboxMessages
         self.shownMessageQueueIds = shownMessageQueueIds
         self.deletedInboxMessageIds = deletedInboxMessageIds
+        self.sseInboxRevision = sseInboxRevision
     }
 
     /// Copies the state, replacing the supplied properties.
@@ -77,7 +81,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         messagesInQueue: Set<Message>? = nil,
         inboxMessages: [InboxMessage]? = nil,
         shownMessageQueueIds: Set<String>? = nil,
-        deletedInboxMessageIds: Set<String>? = nil
+        deletedInboxMessageIds: Set<String>? = nil,
+        sseInboxRevision: Int? = nil
     ) -> InAppMessageState {
         InAppMessageState(
             siteId: siteId,
@@ -96,7 +101,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
             inboxMessages: inboxMessages ?? self.inboxMessages,
             shownMessageQueueIds: shownMessageQueueIds ?? self.shownMessageQueueIds,
             deletedInboxMessageIds: deletedInboxMessageIds ?? self.deletedInboxMessageIds,
-            queueFetchGeneration: queueFetchGeneration
+            queueFetchGeneration: queueFetchGeneration,
+            sseInboxRevision: sseInboxRevision ?? self.sseInboxRevision
         )
     }
 
@@ -187,6 +193,7 @@ extension InAppMessageState {
         putIfDifferent(\.messagesInQueue, as: "messagesInQueue")
         putIfDifferent(\.inboxMessages, as: "inboxMessages") // Array equality compares all properties
         putIfDifferent(\.shownMessageQueueIds, as: "shownMessageQueueIds")
+        putIfDifferent(\.sseInboxRevision, as: "sseInboxRevision")
 
         return diffs
     }

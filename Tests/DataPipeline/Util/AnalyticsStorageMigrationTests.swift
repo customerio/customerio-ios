@@ -7,6 +7,7 @@ import XCTest
 
 class AnalyticsStorageMigrationTests: UnitTest {
     private var eventsDirectory: URL!
+    private var legacyEventsDirectory: URL!
     private var usedKeys: [String] = []
     private let queue = DispatchQueue(label: "AnalyticsStorageMigrationTests")
 
@@ -16,10 +17,12 @@ class AnalyticsStorageMigrationTests: UnitTest {
         // The SDK set up by `UnitTest` records its own key as used.
         UserDefaults.standard.removeObject(forKey: "io.customer.sdk.analyticsWriteKeys")
         eventsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        legacyEventsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     }
 
     override func tearDown() {
         try? FileManager.default.removeItem(at: eventsDirectory)
+        try? FileManager.default.removeItem(at: legacyEventsDirectory)
         for key in usedKeys {
             UserDefaults.standard.removePersistentDomain(forName: "com.segment.storage.\(key)")
             Analytics.removeActiveWriteKey(key)
@@ -135,6 +138,29 @@ class AnalyticsStorageMigrationTests: UnitTest {
         XCTAssertEqual(storedValues(writeKey: newKey)["segment.anonymousId"] as? String, "anon-1")
         XCTAssertFalse(FileManager.default.fileExists(atPath: oldBatch.path))
         XCTAssertEqual(UserDefaults.standard.stringArray(forKey: "io.customer.sdk.analyticsWriteKeys"), [oldKey, newKey])
+    }
+
+    // Analytics moves its folders out of the legacy location when it first starts, which is after this runs.
+    func test_copyIdentity_givenNothingSavedAndOtherKeyOnlyInLegacyLocation_expectItMigrated() {
+        let oldKey = givenKey(String.random)
+        let newKey = givenKey("pk_us_\(String.random)")
+        givenStorage(writeKey: oldKey, values: ["segment.anonymousId": "anon-1"], in: legacyEventsDirectory)
+
+        XCTAssertTrue(migration().copyIdentity(to: newKey))
+
+        XCTAssertEqual(storedValues(writeKey: newKey)["segment.anonymousId"] as? String, "anon-1")
+        XCTAssertEqual(UserDefaults.standard.stringArray(forKey: "io.customer.sdk.analyticsWriteKeys"), [oldKey, newKey])
+    }
+
+    func test_copyIdentity_givenNothingSavedAndSameKeyInBothLocations_expectItMigrated() {
+        let oldKey = givenKey(String.random)
+        let newKey = givenKey("pk_us_\(String.random)")
+        givenStorage(writeKey: oldKey, values: ["segment.anonymousId": "anon-1"])
+        givenStorage(writeKey: oldKey, values: ["segment.anonymousId": "anon-1"], in: legacyEventsDirectory)
+
+        XCTAssertTrue(migration().copyIdentity(to: newKey))
+
+        XCTAssertEqual(storedValues(writeKey: newKey)["segment.anonymousId"] as? String, "anon-1")
     }
 
     // Apps can also run Segment's own SDK with the same storage names, so with nothing saved to tell them apart
@@ -267,6 +293,19 @@ class AnalyticsStorageMigrationTests: UnitTest {
         XCTAssertEqual(Set(messageIds), ["msg-1", "msg-2"])
     }
 
+    // Analytics moves the legacy folder when it starts. Writing into it could recreate it after that move.
+    func test_moveQueuedEvents_givenBatchInLegacyLocation_expectLeftForAnalytics() throws {
+        let oldKey = givenKey(String.random)
+        let newKey = givenKey("pk_us_\(String.random)")
+        let legacyBatch = try givenFinishedBatch(writeKey: oldKey, in: legacyEventsDirectory)
+
+        moveQueuedEvents(to: newKey, from: [oldKey])
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: legacyBatch.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyEventsDirectory.appendingPathComponent(newKey).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: eventsDirectory.appendingPathComponent(newKey).path))
+    }
+
     func test_moveQueuedEvents_givenFolderOfKeyThisSdkNeverUsed_expectLeftAlone() throws {
         let oldKey = givenKey(String.random)
         let segmentKey = givenKey(String.random)
@@ -341,7 +380,12 @@ private extension AnalyticsStorageMigrationTests {
     }
 
     func migration(savedApiKey: String? = nil) -> AnalyticsStorageMigration {
-        AnalyticsStorageMigration(logger: log, savedApiKey: savedApiKey, eventsDirectory: eventsDirectory)
+        AnalyticsStorageMigration(
+            logger: log,
+            savedApiKey: savedApiKey,
+            eventsDirectory: eventsDirectory,
+            legacyEventsDirectory: legacyEventsDirectory
+        )
     }
 
     /// Settings as analytics saves them after fetching them for a key.
@@ -368,7 +412,7 @@ private extension AnalyticsStorageMigrationTests {
     func givenAnalytics(writeKey: String) -> Analytics {
         let configuration = Configuration(writeKey: writeKey)
             .storageMode(.diskAtURL(eventsDirectory.appendingPathComponent(writeKey)))
-            .trackApplicationLifecycleEvents(false)
+            .setTrackedApplicationLifecycleEvents(.none)
             .autoAddSegmentDestination(false)
             .flushPolicies([])
         let analytics = Analytics(configuration: configuration)
@@ -377,9 +421,10 @@ private extension AnalyticsStorageMigrationTests {
     }
 
     /// Stores analytics values and an events directory for `writeKey`, as analytics does after running with it.
-    func givenStorage(writeKey: String, values: [String: Any]) {
+    func givenStorage(writeKey: String, values: [String: Any], in directory: URL? = nil) {
         UserDefaults.standard.setPersistentDomain(values, forName: "com.segment.storage.\(writeKey)")
-        try? FileManager.default.createDirectory(at: eventsDirectory.appendingPathComponent(writeKey), withIntermediateDirectories: true)
+        let directory = directory ?? eventsDirectory!
+        try? FileManager.default.createDirectory(at: directory.appendingPathComponent(writeKey), withIntermediateDirectories: true)
     }
 
     func storedValues(writeKey: String) -> [String: Any] {
@@ -387,17 +432,17 @@ private extension AnalyticsStorageMigrationTests {
     }
 
     /// Same name and shape analytics uses for a finished batch waiting to upload.
-    func givenFinishedBatch(writeKey: String) throws -> URL {
+    func givenFinishedBatch(writeKey: String, in directory: URL? = nil) throws -> URL {
         let batch = #"{"batch":[{"type":"track","event":"queued","messageId":"msg-\#(writeKey)"}],"sentAt":"2026-10-07T00:00:00.000Z","writeKey":"\#(writeKey)"}"#
-        return try givenFile(writeKey: writeKey, name: "0-segment-events.temp", contents: batch)
+        return try givenFile(writeKey: writeKey, name: "0-segment-events.temp", contents: batch, in: directory)
     }
 
     func givenUnfinishedBatch(writeKey: String, contents: String) throws -> URL {
         try givenFile(writeKey: writeKey, name: "3-segment-events", contents: contents)
     }
 
-    func givenFile(writeKey: String, name: String, contents: String) throws -> URL {
-        let directory = eventsDirectory.appendingPathComponent(writeKey)
+    func givenFile(writeKey: String, name: String, contents: String, in directory: URL? = nil) throws -> URL {
+        let directory = (directory ?? eventsDirectory!).appendingPathComponent(writeKey)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent(name)
         try contents.write(to: file, atomically: true, encoding: .utf8)

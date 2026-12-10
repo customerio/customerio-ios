@@ -43,6 +43,14 @@ class QueueManager {
     }
 
     func fetchUserQueue(state: InAppMessageState, completionHandler: @escaping (Result<[Message]?, Error>) -> Void) {
+        // The revisions are read as the request goes out, not from `state`, which was captured before the hop to
+        // this thread: an SSE inbox snapshot in between is older than this request and must not make it look stale.
+        inAppMessageManager.fetchState { sendState in
+            self.requestUserQueue(state: state, sseInboxRevision: sendState.sseInboxRevision, completionHandler: completionHandler)
+        }
+    }
+
+    private func requestUserQueue(state: InAppMessageState, sseInboxRevision: Int, completionHandler: @escaping (Result<[Message]?, Error>) -> Void) {
         let requestKey = QueueFetchKey(state: state)
         cachedResponseLock.lock()
         let sseRevisions = Self.sseListRevisions
@@ -67,7 +75,7 @@ class QueueManager {
                             statusCode: response.statusCode,
                             body: data,
                             cache: QueueCacheContext(owner: requestKey?.cacheOwner, sseRevisions: sseRevisions, state: currentState),
-                            inboxEnabledHeader: inboxEnabledHeader,
+                            inbox: QueueInboxContext(sseRevision: sseInboxRevision, enabledHeader: inboxEnabledHeader),
                             completionHandler: completionHandler
                         )
                     }
@@ -86,17 +94,23 @@ class QueueManager {
         statusCode: Int,
         body: Data,
         cache: QueueCacheContext,
-        inboxEnabledHeader: Bool?,
+        inbox: QueueInboxContext,
         completionHandler: @escaping (Result<[Message]?, Error>) -> Void
     ) {
         switch statusCode {
         case 304:
+            // When SSE rewrote the cached inbox after the request, the replay is that newer list with the local opened
+            // statuses on top, so it replaces the raw SSE list in the store unless another snapshot lands first.
+            // Checked before the body is read: the other order could publish a body read before the rewrite as new.
+            let replayInbox = sseRewroteInbox(since: cache.sseRevisions)
+                ? QueueInboxContext(sseRevision: cache.state.sseInboxRevision, enabledHeader: inbox.enabledHeader)
+                : inbox
             guard let lastCachedResponse = cachedResponse(for: cache.owner) else {
                 return completionHandler(.success(nil))
             }
 
             do {
-                let userQueue = try parseResponseBody(lastCachedResponse, fromCache: true, inboxEnabledHeader: inboxEnabledHeader)
+                let userQueue = try parseResponseBody(lastCachedResponse, fromCache: true, inbox: replayInbox)
                 let processedQueue = processAnonymousMessages(userQueue, fromCache: true)
 
                 completionHandler(.success(processedQueue))
@@ -109,16 +123,16 @@ class QueueManager {
             // The cached 200 body goes too (bar lists SSE rewrote after the request), so a
             // later 304 cannot re-parse it and republish the rows this response just cleared.
             clearCachedResponse(owner: cache.owner, sseRevisions: cache.sseRevisions)
-            inboxMessageCache.clearAll()
-            publishInboxMessages([], inboxEnabledHeader: inboxEnabledHeader)
+            clearOpenedStatuses(unlessSseRewroteInboxSince: cache.sseRevisions)
+            publishInboxMessages([], inbox: inbox)
             completionHandler(.success([]))
         default:
             do {
-                let userQueue = try parseResponseBody(body, fromCache: false, inboxEnabledHeader: inboxEnabledHeader)
+                let userQueue = try parseResponseBody(body, fromCache: false, inbox: inbox)
 
                 // Clear cache only on successful 200 response after successful parsing
                 if statusCode == 200 {
-                    inboxMessageCache.clearAll()
+                    clearOpenedStatuses(unlessSseRewroteInboxSince: cache.sseRevisions)
                 }
 
                 cacheResponse(body, owner: cache.owner, sseRevisions: cache.sseRevisions, state: cache.state)
@@ -129,6 +143,23 @@ class QueueManager {
                 completionHandler(.failure(error))
             }
         }
+    }
+
+    /// Whether SSE rewrote the cached inbox after a request that read `sseRevisions` went out.
+    private func sseRewroteInbox(since sseRevisions: [QueueMessageList: Int]) -> Bool {
+        cachedResponseLock.lock()
+        defer { cachedResponseLock.unlock() }
+        return Self.sseListRevisions[.inbox] != sseRevisions[.inbox]
+    }
+
+    /// A fresh 200 or 204 makes the server's opened flags current, so the local ones go. When SSE rewrote the
+    /// inbox after the request, the cache keeps that SSE list (see `cacheResponse`), so it keeps its opened statuses too.
+    private func clearOpenedStatuses(unlessSseRewroteInboxSince sseRevisions: [QueueMessageList: Int]) {
+        guard !sseRewroteInbox(since: sseRevisions) else {
+            logger.logWithModuleTag("Gist: Keeping local inbox opened statuses, SSE updated the inbox after this response was requested", level: .debug)
+            return
+        }
+        inboxMessageCache.clearAll()
     }
 
     /// Processes anonymous messages from the server response.
@@ -172,7 +203,7 @@ class QueueManager {
         return combinedMessages
     }
 
-    private func parseResponseBody(_ responseBody: Data, fromCache: Bool, inboxEnabledHeader: Bool?) throws -> [InAppMessageResponse] {
+    private func parseResponseBody(_ responseBody: Data, fromCache: Bool, inbox: QueueInboxContext) throws -> [InAppMessageResponse] {
         guard let responseObject = try JSONSerialization.jsonObject(
             with: responseBody,
             options: .allowFragments
@@ -202,20 +233,21 @@ class QueueManager {
             // Fresh response: Use server data
             inboxMessagesMapped = inboxMessages.map { InboxMessageFactory.fromResponse($0) }
         }
-        publishInboxMessages(inboxMessagesMapped, inboxEnabledHeader: inboxEnabledHeader)
+        publishInboxMessages(inboxMessagesMapped, inbox: inbox)
         return inAppMessages
     }
 
     /// Publishes the poll's inbox messages to the store, then runs the visual-inbox pipeline.
     ///
     /// Ordered within one task: the pipeline reads messages live from the store, so it has to
-    /// observe the just-applied set rather than a stale one.
-    private func publishInboxMessages(_ messages: [InboxMessage], inboxEnabledHeader: Bool?) {
-        let processTask = inAppMessageManager.dispatch(action: .processInboxMessages(messages: messages))
+    /// observe the just-applied set rather than a stale one. The store skips the messages when an SSE inbox
+    /// snapshot moved `sseInboxRevision` past `inbox.sseRevision`.
+    private func publishInboxMessages(_ messages: [InboxMessage], inbox: QueueInboxContext) {
+        let processTask = inAppMessageManager.dispatch(action: .processInboxMessages(messages: messages, expectedSseRevision: inbox.sseRevision))
         let repository = visualInboxRepository
         Task { [weak self] in
             await processTask.value
-            await self?.runInboxPipeline(repository: repository, enabledHeader: inboxEnabledHeader)
+            await self?.runInboxPipeline(repository: repository, enabledHeader: inbox.enabledHeader)
         }
     }
 
@@ -305,6 +337,14 @@ class QueueManager {
         }
         await repository.enableAndLoad()
     }
+}
+
+/// How a queue response's inbox is published.
+private struct QueueInboxContext {
+    /// The `sseInboxRevision` the store applies the inbox at (see `InAppMessageAction.processInboxMessages`).
+    let sseRevision: Int
+    /// The `x-cio-inbox-enabled` header, or nil when absent.
+    let enabledHeader: Bool?
 }
 
 // MARK: - SSE deliveries
