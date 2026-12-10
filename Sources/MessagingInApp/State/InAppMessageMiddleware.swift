@@ -327,7 +327,12 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
 
         if case .markInboxMessagesOpened(let messages, let fetchKey) = action {
             if QueueFetchKey(state: state) == fetchKey {
-                messages.forEach { dispatch(.inboxAction(action: .updateOpened(message: $0, opened: true))) }
+                // Expiry is checked again here, on the store's current copy, so a message that
+                // expired after mark all picked it is left alone, as web does.
+                let current = Dictionary(state.inboxMessages.map { ($0.queueId, $0) }, uniquingKeysWith: { first, _ in first })
+                for message in messages where !VisualInboxSelector.isExpired(current[message.queueId] ?? message, now: Date()) {
+                    dispatch(.inboxAction(action: .updateOpened(message: message, opened: true)))
+                }
             } else {
                 logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
             }

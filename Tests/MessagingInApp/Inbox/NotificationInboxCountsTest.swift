@@ -218,6 +218,26 @@ class NotificationInboxCountsTest: UnitTest {
         XCTAssertEqual(openedMetricDeliveryIds(), ["delivery-1"])
     }
 
+    func test_markAllMessagesOpened_whenMessageExpiresMidCall_thenLeavesItUnopenedWithNoMetric() async {
+        await signIn("user-a", messages: [message("1"), message("2")])
+        // Just before mark all's dispatch reaches the store, a refresh in the same session brings
+        // message 1 back with an expiry that has passed.
+        let refreshingStore = ProfileSwitchingStore(wrapping: store) { store in
+            await store.dispatch(action: .processInboxMessages(messages: [
+                self.message("1", expiry: Date(timeIntervalSince1970: 1)),
+                self.message("2")
+            ])).value
+        }
+        let inbox = DefaultNotificationInbox(logger: diGraphShared.logger, inAppMessageManager: refreshingStore)
+
+        await inbox.markAllMessagesOpened()
+
+        let messages = await self.inbox.getMessages()
+        XCTAssertEqual(messages.first { $0.queueId == "1" }?.opened, false)
+        XCTAssertEqual(messages.first { $0.queueId == "2" }?.opened, true)
+        XCTAssertEqual(openedMetricDeliveryIds(), ["delivery-2"])
+    }
+
     func test_markAllMessagesOpened_whenTopicGiven_thenLeavesOtherTopicsUnopened() async {
         await signIn("user-a", messages: [
             message("1", topics: ["promo"]),
