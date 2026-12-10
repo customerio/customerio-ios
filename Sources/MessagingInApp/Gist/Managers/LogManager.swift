@@ -9,6 +9,7 @@ class LogManager {
     // Opened-status requests in flight per message; confirmed starts as the override before the first one.
     private struct OpenedStatusRequests {
         var confirmed: Bool?
+        var confirmedGeneration = 0
         var latestGeneration = 0
         var latestOpened: Bool?
         var pending = 0
@@ -113,13 +114,16 @@ class LogManager {
         return requests.latestGeneration
     }
 
-    // The newest request's value stands unless it failed, then the last confirmed one does
+    // The newest request's value stands unless it failed, then the newest confirmed one does
     private func finishOpenedStatusRequest(queueId: String, generation: Int, opened: Bool, succeeded: Bool) {
         openedStatusLock.lock()
         defer { openedStatusLock.unlock() }
 
         guard var requests = openedStatusRequests[queueId] else { return }
-        if succeeded { requests.confirmed = opened }
+        if succeeded, generation > requests.confirmedGeneration {
+            requests.confirmed = opened
+            requests.confirmedGeneration = generation
+        }
         if !succeeded, generation == requests.latestGeneration { requests.latestOpened = nil }
         requests.pending -= 1
         openedStatusRequests[queueId] = requests.pending == 0 ? nil : requests

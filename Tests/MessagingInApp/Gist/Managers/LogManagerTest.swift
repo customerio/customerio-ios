@@ -224,6 +224,17 @@ class LogManagerTest: UnitTest {
         XCTAssertTrue(openedShownByNotModified)
     }
 
+    func test_updateInboxMessageOpened_givenOlderSuccessArrivesLateAndNewestFails_expectNewestSuccess() {
+        holdUpdates([true, false, true])
+
+        answerUpdate(succeeded: true, skipping: 1)
+        XCTAssertTrue(openedShownByNotModified)
+        answerUpdate(succeeded: true)
+        XCTAssertTrue(openedShownByNotModified)
+        answerUpdate(succeeded: false)
+        XCTAssertFalse(openedShownByNotModified)
+    }
+
     private var heldUpdates: [(Result<GistNetworkResponse, Error>) -> Void] = []
 
     /// Sends one update per value for "queue-1", holding every request in flight.
@@ -234,10 +245,10 @@ class LogManagerTest: UnitTest {
         }
     }
 
-    /// Answers the oldest held update with a 200, or a 500 when it fails.
-    private func answerUpdate(succeeded: Bool) {
+    /// Answers the oldest held update (after skipping some) with a 200, or a 500 when it fails.
+    private func answerUpdate(succeeded: Bool, skipping: Int = 0) {
         let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: succeeded ? 200 : 500, httpVersion: nil, headerFields: nil)!
-        heldUpdates.removeFirst()(.success((Data(), response)))
+        heldUpdates.remove(at: skipping)(.success((Data(), response)))
     }
 
     // MARK: - markInboxMessageDeleted Success Tests
