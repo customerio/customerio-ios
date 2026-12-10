@@ -276,6 +276,54 @@ class DataPipelineEventBustTests: IntegrationTest {
         }
     }
 
+    // MBL-3032: Live Activities learns the token only from RegisterDeviceTokenEvent, and the Flutter and React Native
+    // wrappers register through CustomerIO.shared.registerDeviceToken
+    func testRegisterDeviceToken_givenDirectRegistration_expectBusObserversReceiveToken() async {
+        deviceAttributesMock.getDefaultDeviceAttributesClosure = { $0([:]) }
+        let received = expectation(description: "token reached a bus observer")
+        received.assertForOverFulfill = false
+        eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { event in
+            if event.token == "token-direct" { received.fulfill() }
+        }
+
+        customerIO.registerDeviceToken("token-direct")
+
+        await fulfillment(of: [received], timeout: 2)
+    }
+
+    // The event posted for a direct registration reaches DataPipeline's own observer too; it must not register again
+    func testRegisterDeviceToken_givenDirectRegistration_expectDeviceRegisteredOnce() async {
+        deviceAttributesMock.getDefaultDeviceAttributesClosure = { $0([:]) }
+        let received = expectation(description: "event delivered")
+        received.assertForOverFulfill = false
+        eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { _ in received.fulfill() }
+
+        customerIO.registerDeviceToken("token-direct")
+        await fulfillment(of: [received], timeout: 2)
+        // Let any re-entrant delivery finish
+        await eventBusHandler.postEventAndWait(RegisterDeviceTokenEvent(token: "token-direct"))
+
+        XCTAssertEqual(deviceEvents(), ["Device Created or Updated token-direct"])
+    }
+
+    // A direct registration followed by a push-module token: the newer token must stay stored
+    func testRegisterDeviceToken_givenPushModuleTokenRightAfterDirectRegistration_expectNewerTokenKept() async {
+        deviceAttributesMock.getDefaultDeviceAttributesClosure = { $0([:]) }
+        let directEventDelivered = expectation(description: "direct registration event delivered")
+        directEventDelivered.assertForOverFulfill = false
+        eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { event in
+            if event.token == "token-direct" { directEventDelivered.fulfill() }
+        }
+
+        customerIO.registerDeviceToken("token-direct")
+        await eventBusHandler.postEventAndWait(RegisterDeviceTokenEvent(token: "token-push"))
+        // Wait for a late delivery of the direct registration's event, if one is posted
+        _ = await XCTWaiter().fulfillment(of: [directEventDelivered], timeout: 0.5)
+
+        XCTAssertEqual(globalDataStoreMock.pushDeviceToken, "token-push")
+        XCTAssertEqual(deviceEvents().last, "Device Created or Updated token-push", "\(deviceEvents())")
+    }
+
     func testSetDeviceAttributes_givenFidRegisteredBetweenCheckAndTrack_expectEventsKeepTheirOwnTokenAndType() async {
         deviceAttributesMock.getDefaultDeviceAttributesClosure = { $0([:]) }
         await eventBusHandler.postEventAndWait(RegisterDeviceTokenEvent(token: "token-a", tokenType: .token))
