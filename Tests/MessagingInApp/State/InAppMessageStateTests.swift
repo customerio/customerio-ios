@@ -2765,6 +2765,95 @@ class InAppMessageStateTests: IntegrationTest {
         let stateAfterRelaunch = await fetchNotModified()
         XCTAssertEqual(Set(stateAfterRelaunch.inboxMessages.map(\.queueId)), ["keep-1", "fresh-1", "later-1"])
     }
+
+    // MARK: - SSE inbox snapshot vs. queue responses
+
+    func test_processInboxMessages_givenResponseRequestedBeforeSseSnapshot_expectSseInboxKept() async {
+        let requestedAt = await requestThenReceiveSseInbox()
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "poll-1")], expectedSseRevision: requestedAt))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["sse-1"])
+    }
+
+    // A 204 publishes an empty inbox.
+    func test_processInboxMessages_givenNoContentRequestedBeforeSseSnapshot_expectSseInboxKept() async {
+        let requestedAt = await requestThenReceiveSseInbox()
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [], expectedSseRevision: requestedAt))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["sse-1"])
+    }
+
+    func test_processInboxMessages_givenResponseRequestedAfterSseSnapshot_expectResponseApplied() async {
+        _ = await requestThenReceiveSseInbox()
+        let requestedAt = await inAppMessageManager.state.sseInboxRevision
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "poll-1")], expectedSseRevision: requestedAt))
+        var state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["poll-1"])
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [], expectedSseRevision: requestedAt))
+        state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages, [])
+    }
+
+    // user-a's late snapshot must not advance the revision, or user-b's own queue response would be dropped as older.
+    func test_processInboxMessages_givenSnapshotFromStreamOfPreviousUser_expectNextResponseApplied() async {
+        let userAStream = await identify("user-a")
+        _ = await identify("user-b")
+        let requestedAt = await inAppMessageManager.state.sseInboxRevision
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "a-1")], streamKey: userAStream))
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "b-1")], expectedSseRevision: requestedAt))
+
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.sseInboxRevision, requestedAt)
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["b-1"])
+    }
+
+    // The person opened `sse-1` after SSE delivered it, while a 304 was in flight. The 304 replays the SSE list SSE
+    // wrote to the cache, with that opened status on top, so it must replace the raw SSE list in memory.
+    func test_fetchUserQueue_givenSseInboxWhileNotModifiedInFlight_expectReplayWithOpenedStatusApplied() async {
+        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        let state = await inAppMessageManager.state
+        setupHttpResponse(code: 200, body: visualInboxQueueBody())
+        queueManager.fetchUserQueue(state: state) { _ in }
+        _ = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["inbox-poll-1"] }
+
+        // Hold the 304 until SSE has delivered, so the order doesn't depend on scheduling.
+        let pendingResponse = Synchronized<((Result<(Data, HTTPURLResponse), Error>) -> Void)?>(nil)
+        gistQueueNetworkMock.requestClosure = { _, _, completion in pendingResponse.wrappedValue = completion }
+        queueManager.fetchUserQueue(state: state) { _ in }
+        await waitUntil { pendingResponse.wrappedValue != nil }
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "sse-1")]))
+        let sseInboxJson = #"[{"queueId":"sse-1","sentAt":"2026-11-25T07:07:31.000Z","topics":["cio_inbox"],"opened":false}]"#
+        queueManager.cacheSseMessages(.inbox, messagesJson: sseInboxJson, streamKey: QueueFetchKey(state: state), currentState: await inAppMessageManager.state)
+        diGraphShared.inboxMessageCacheManager.saveOpenedStatus(queueId: "sse-1", opened: true)
+
+        let notModified = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: 304, httpVersion: nil, headerFields: nil)!
+        pendingResponse.wrappedValue?(.success((Data(), notModified)))
+
+        let applied = await inAppMessageManager.waitForState { $0.inboxMessages.first?.opened == true }
+        XCTAssertEqual(applied.inboxMessages.map(\.queueId), ["sse-1"])
+    }
+
+    /// Starts a queue request (returns the inbox revision it carries), then SSE delivers inbox message `sse-1`.
+    private func requestThenReceiveSseInbox() async -> Int {
+        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        let requestedAt = await inAppMessageManager.state.sseInboxRevision
+
+        await inAppMessageManager.dispatchAsync(action: .processInboxMessages(messages: [makeInboxMessage(queueId: "sse-1")]))
+        let state = await inAppMessageManager.state
+        XCTAssertEqual(state.inboxMessages.map(\.queueId), ["sse-1"])
+        XCTAssertNotEqual(state.sseInboxRevision, requestedAt)
+        return requestedAt
+    }
 }
 
 extension InAppMessageManager {

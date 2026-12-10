@@ -87,6 +87,13 @@ class CustomerIOTests: IntegrationTest {
         XCTAssertEqual(mockLogger.moduleInitSuccessReceivedInvocations[1], "First")
         XCTAssertEqual(mockLogger.moduleInitSuccessReceivedInvocations[2], "Second")
     }
+
+    // Each call made before the SDK is initialized gets its own analytics instance with the same key, and analytics
+    // ends the process when an instance starts with a key a live instance still uses, except for that key.
+    func test_analytics_givenNotInitialized_expectRepeatedCallsDoNotCrash() {
+        _ = CustomerIO.shared.anonymousId
+        _ = CustomerIO.shared.anonymousId
+    }
 }
 
 // MARK: - Mock module for CustomerIO initialize tests

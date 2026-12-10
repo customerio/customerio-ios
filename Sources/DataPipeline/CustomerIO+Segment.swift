@@ -70,7 +70,8 @@ public extension CustomerIO {
 extension DataPipelineConfigOptions {
     func toSegmentConfiguration() -> Configuration {
         let result = Configuration(writeKey: cdpApiKey)
-        result.trackApplicationLifecycleEvents(trackApplicationLifecycleEvents)
+        // `ApplicationForegroundedPlugin` tracks Application Foregrounded, at launch too
+        result.setTrackedApplicationLifecycleEvents(trackApplicationLifecycleEvents ? .all.subtracting(.applicationForegrounded) : .none)
         result.flushAt(flushAt)
         result.flushInterval(flushInterval)
         // Set settings to nil as we don't want to add default Segment integration

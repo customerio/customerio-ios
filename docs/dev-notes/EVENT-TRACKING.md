@@ -44,7 +44,7 @@ Emitted by `iOSLifecycleEvents` (Segment platform plugin):
 | `Application Opened` | `didFinishLaunching` | `from_background: false`, `version`, `build`, `referring_application`, `url` |
 | `Application Opened` | `applicationWillEnterForeground` | `from_background: true`, `version`, `build` |
 | `Application Backgrounded` | `applicationDidEnterBackground` | _(none)_ |
-| `Application Foregrounded` | `applicationDidBecomeActive` | _(none)_ |
+| `Application Foregrounded` | `applicationDidBecomeActive`, only the first time after launch and the first time after each `applicationDidEnterBackground` (tracked by the SDK's `ApplicationForegroundedPlugin`) | _(none)_ |
 
 ### Internal SDK track events
 

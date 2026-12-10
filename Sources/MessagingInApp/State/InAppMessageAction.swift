@@ -13,7 +13,8 @@ enum InAppMessageAction: Equatable {
     /// `streamKey` is the identity of the SSE stream that delivered the messages; nil for any other source.
     case processMessageQueue(messages: [Message], streamKey: QueueFetchKey? = nil)
     /// `streamKey` is the identity of the SSE stream that delivered the messages; nil for any other source.
-    case processInboxMessages(messages: [InboxMessage], streamKey: QueueFetchKey? = nil)
+    /// `expectedSseRevision` is the `sseInboxRevision` a queue response applies at, the one when it was sent; nil is an SSE snapshot, which advances it.
+    case processInboxMessages(messages: [InboxMessage], streamKey: QueueFetchKey? = nil, expectedSseRevision: Int? = nil)
     case restoreInboxMessage(message: InboxMessage)
     case recordFailedInboxDelete(failedDelete: FailedInboxDelete)
     case retryFailedInboxDeletes
@@ -82,8 +83,8 @@ enum InAppMessageAction: Equatable {
         case (.processMessageQueue(let lhsMessages, let lhsStreamKey), .processMessageQueue(let rhsMessages, let rhsStreamKey)):
             return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey
 
-        case (.processInboxMessages(let lhsMessages, let lhsStreamKey), .processInboxMessages(let rhsMessages, let rhsStreamKey)):
-            return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey
+        case (.processInboxMessages(let lhsMessages, let lhsStreamKey, let lhsRevision), .processInboxMessages(let rhsMessages, let rhsStreamKey, let rhsRevision)):
+            return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey && lhsRevision == rhsRevision
 
         case (.restoreInboxMessage(let lhsMessage), .restoreInboxMessage(let rhsMessage)):
             return lhsMessage == rhsMessage
@@ -135,7 +136,7 @@ extension InAppMessageAction {
     /// The identity of the SSE stream that delivered this action, or nil when it didn't come from one.
     var streamKey: QueueFetchKey? {
         switch self {
-        case .processMessageQueue(_, let streamKey), .processInboxMessages(_, let streamKey):
+        case .processMessageQueue(_, let streamKey), .processInboxMessages(_, let streamKey, _):
             return streamKey
         default:
             return nil

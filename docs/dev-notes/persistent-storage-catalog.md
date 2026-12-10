@@ -87,8 +87,11 @@ Base path: `~/tmp/cio_sdk/`
 
 ### Segment Analytics — Event Batches (cdp-analytics-swift)
 
-Base path: `~/Documents/segment/<writeKey>/` (iOS & watchOS)  
-Base path: `~/Library/Caches/segment/<writeKey>/` (macOS & tvOS)
+Base path: `~/Library/Application Support/segment/<writeKey>/` (all platforms except tvOS)  
+Base path: `~/Library/Caches/segment/<writeKey>/` (tvOS)
+
+Analytics 1.9 and later moves this folder from the old location (`~/Documents/segment/` on iOS & watchOS,
+`~/Library/Caches/segment/` on macOS) the first time it starts, unless the new folder already exists.
 
 | File pattern | Format | Purpose |
 |---|---|---|
