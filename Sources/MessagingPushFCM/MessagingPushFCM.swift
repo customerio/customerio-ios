@@ -68,6 +68,9 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
 
     var firebaseService: FirebaseService?
 
+    /// Counts tokens registered from Firebase, so a fetch retrying since before the latest one is dropped.
+    let registeredTokenCount = Synchronized(0)
+
     /// Runs a retry after a delay. Replaced in tests.
     var scheduleRetry: (TimeInterval, @escaping () -> Void) -> Void = { delay, retry in
         Task {
@@ -123,6 +126,7 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
+        registeredTokenCount.mutating { $0 += 1 }
         MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: nil, confirmsPushSetup: hasApnsToken)
     }
 
@@ -136,6 +140,7 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
+        registeredTokenCount.mutating { $0 += 1 }
         MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: tokenType, confirmsPushSetup: hasApnsToken)
     }
 

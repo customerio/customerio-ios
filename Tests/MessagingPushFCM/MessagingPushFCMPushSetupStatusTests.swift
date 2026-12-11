@@ -95,6 +95,30 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
+    func test_fetchToken_givenTokenRegisteredWhileRetryPending_expectRetryDroppedAndOkKept() {
+        var pendingRetries: [() -> Void] = []
+        MessagingPushFCM.shared.scheduleRetry = { _, retry in pendingRetries.append(retry) }
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+        firebaseService.mockTokenCompletion?(nil, offline)
+
+        MessagingPushFCM.shared.messaging("", didReceiveRegistrationToken: "fcm-token")
+        pendingRetries.forEach { $0() }
+
+        XCTAssertEqual(firebaseService.fetchTokenCallCount, 1)
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
+        XCTAssertTrue(postedSetupStatusEvents.isEmpty)
+    }
+
+    func test_fetchToken_givenTokenRegisteredBeforeFetchFails_expectFailureDropped() {
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+
+        MessagingPushFCM.shared.messaging("", didReceiveRegistrationToken: "fcm-token")
+        firebaseService.mockTokenCompletion?(nil, NSError(domain: "com.google.fcm", code: 501))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
+        XCTAssertTrue(postedSetupStatusEvents.isEmpty)
+    }
+
     func test_fetchInstallationId_givenServerUnreachableThenFid_expectRetriedAndNoStatusSaved() {
         firebaseService.mockIsInstallationIdEnabled = true
         MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
