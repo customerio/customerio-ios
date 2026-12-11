@@ -27,6 +27,10 @@ enum InAppMessageAction: Equatable {
     case reportError(message: String)
     case engineAction(action: EngineAction)
     case inboxAction(action: InboxAction)
+    /// Marks each message opened through `updateOpened`, all in one store turn, only if the store
+    /// still serves `fetchKey`'s profile. One turn means no reset or queue refresh can land between
+    /// the profile check and the marks, or between two marks.
+    case markInboxMessagesOpened(messages: [InboxMessage], fetchKey: QueueFetchKey)
     case resetState
 
     /// Represents an action that can be dispatched to InAppMessage store.
@@ -121,6 +125,9 @@ enum InAppMessageAction: Equatable {
 
         case (.inboxAction(let lhsAction), .inboxAction(let rhsAction)):
             return lhsAction == rhsAction
+
+        case (.markInboxMessagesOpened(let lhsMessages, let lhsKey), .markInboxMessagesOpened(let rhsMessages, let rhsKey)):
+            return lhsMessages == rhsMessages && lhsKey == rhsKey
 
         case (.resetState, .resetState):
             return true

@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.5.0](https://github.com/customerio/customerio-ios/compare/5.4.9...5.5.0) (2026-12-11)
+
+### Features
+
+* **inbox:** add unopened and total counts, a count stream and mark all as opened ([#1438](https://github.com/customerio/customerio-ios/issues/1438)) ([b0d435c](https://github.com/customerio/customerio-ios/commit/b0d435c742425d81c7162a5456c2c9f24d49418b))
+
 ## [5.4.9](https://github.com/customerio/customerio-ios/compare/5.4.8...5.4.9) (2026-12-10)
 
 ### Bug Fixes

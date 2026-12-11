@@ -216,6 +216,10 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .reportError:
         return state
 
+    case .markInboxMessagesOpened:
+        // Applied by the inbox middleware, which dispatches `updateOpened` for each message.
+        return state
+
     case .resetState:
         return InAppMessageState(
             siteId: state.siteId,
