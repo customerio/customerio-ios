@@ -42,6 +42,21 @@ public enum PushSetupStatus: Equatable {
         }
     }
 
+    /// Reads the form saved by `stored`.
+    init?(stored: String) {
+        guard let data = stored.data(using: .utf8),
+              let values = try? JSONDecoder().decode([String: String].self, from: data)
+        else { return nil }
+
+        self.init(status: values["status"], reason: values["reason"], detail: values["detail"])
+    }
+
+    /// The status as one string, for saving.
+    var stored: String? {
+        let values = ["status": status, "reason": reason, "detail": detail]
+        return (try? JSONEncoder().encode(values)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
     private static let okStatus = "ok"
     private static let noTokenStatus = "no_token"
 

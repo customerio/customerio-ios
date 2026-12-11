@@ -51,18 +51,13 @@ public class CioSharedDataStore: GlobalDataStore {
         }
     }
 
+    // One key, so a read never mixes two statuses written from different threads
     public var pushSetupStatus: PushSetupStatus? {
         get {
-            PushSetupStatus(
-                status: keyValueStorage.string(.pushSetupStatus),
-                reason: keyValueStorage.string(.pushSetupReason),
-                detail: keyValueStorage.string(.pushSetupDetail)
-            )
+            keyValueStorage.string(.pushSetupStatus).flatMap(PushSetupStatus.init(stored:))
         }
         set {
-            keyValueStorage.setString(newValue?.status, forKey: .pushSetupStatus)
-            keyValueStorage.setString(newValue?.reason, forKey: .pushSetupReason)
-            keyValueStorage.setString(newValue?.detail, forKey: .pushSetupDetail)
+            keyValueStorage.setString(newValue?.stored, forKey: .pushSetupStatus)
         }
     }
 

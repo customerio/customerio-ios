@@ -94,6 +94,15 @@ class MessagingPushDeviceTokenTest: UnitTest {
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
+    func test_registerDeviceToken_givenBlankToken_expectStatusKept() {
+        globalDataStoreMock.underlyingPushSetupStatus = .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+
+        MessagingPush.shared.registerDeviceToken(" ")
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+        XCTAssertTrue(postedSetupStatusEvents.isEmpty)
+    }
+
     func test_registerDeviceToken_givenStoredTokenAndStatusOk_expectNoEvents() {
         globalDataStoreMock.underlyingPushDeviceToken = "apns-token"
         globalDataStoreMock.underlyingPushSetupStatus = .ok

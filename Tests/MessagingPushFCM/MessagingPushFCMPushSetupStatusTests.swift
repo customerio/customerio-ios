@@ -4,7 +4,17 @@
 @testable import CioMessagingPushFCM
 @testable import CioMessagingPushMocks
 import SharedTests
+import UIKit
 import XCTest
+
+// Swizzling changes a class for the rest of the process, so this class is used by one test only.
+private class AppDelegateWithDidFailToRegister: NSObject, UIApplicationDelegate {
+    var receivedErrorCount = 0
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        receivedErrorCount += 1
+    }
+}
 
 class MessagingPushFCMPushSetupStatusTests: XCTestCase {
     private let globalDataStoreMock = GlobalDataStoreMock()
@@ -127,6 +137,19 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         firebaseService.mockTokenCompletion?(nil, NSError(domain: "com.google.fcm", code: 501))
 
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:501"))
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
+    func test_autoFetch_givenApnsRegistrationFails_expectAppCodeRunsAndFailureReported() {
+        let appDelegate = AppDelegateWithDidFailToRegister()
+        MessagingPushFCM.shared.swizzleDidRegisterForRemoteNotifications(of: appDelegate)
+
+        // Through the protocol, as UIKit calls it, so the swizzled implementation runs
+        let delegate: UIApplicationDelegate = appDelegate
+        delegate.application?(UIApplication.shared, didFailToRegisterForRemoteNotificationsWithError: NSError(domain: NSCocoaErrorDomain, code: 3000))
+
+        XCTAssertEqual(appDelegate.receivedErrorCount, 1)
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 }

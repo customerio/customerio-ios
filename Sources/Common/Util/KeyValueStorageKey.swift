@@ -8,8 +8,6 @@ public enum KeyValueStorageKey: String {
     case pushDeviceToken
     case pushDeviceTokenType
     case pushSetupStatus = "push_setup_status"
-    case pushSetupReason = "push_setup_reason"
-    case pushSetupDetail = "push_setup_detail"
     case inAppUserQueueFetchCachedResponse
     // The identity the cached queue response was fetched for; a 304 for anyone else must not reuse it.
     case inAppUserQueueFetchCachedResponseOwner = "in_app_user_queue_fetch_cached_response_owner"
