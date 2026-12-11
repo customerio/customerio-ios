@@ -209,10 +209,11 @@ public class MessagingPush: ModuleTopLevelObject<MessagingPushInstance>, Messagi
     }
 
     /// Registers a token the SDK fetched from Firebase, along with its type.
+    /// `confirmsPushSetup` is false for a token that doesn't show push works, so the push setup status is kept.
     @_spi(Internal)
-    public func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?) {
+    public func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?, confirmsPushSetup: Bool = true) {
         // Saved before the token is registered, so the token's device update carries it. DataPipeline drops a blank token.
-        let isSetupStatusChanged = !deviceToken.isBlankOrEmpty() && savePushSetupStatus(.ok)
+        let isSetupStatusChanged = confirmsPushSetup && !deviceToken.isBlankOrEmpty() && savePushSetupStatus(.ok)
         // Skip tokens already registered, as registerDeviceToken is already called on SDK initialization.
         guard !globalDataStore.isPushDeviceTokenStored(deviceToken, type: tokenType) else {
             // No device update follows, so a changed status goes on its own

@@ -33,8 +33,8 @@ public extension MessagingPush {
             // ServerUnreachable: network error or backoff
             return error.code == 2
         case firebaseMessagingErrorDomain:
-            // Timeout, Network, OperationInProgress
-            return [3, 4, 5].contains(error.code)
+            // Timeout, Network, OperationInProgress, or a server error Firebase passes through as code 0
+            return [3, 4, 5].contains(error.code) || (error.code == 0 && transientFirebaseServerErrors.contains(error.localizedFailureReason ?? ""))
         default:
             return false
         }
@@ -65,6 +65,7 @@ public extension MessagingPush {
     private static let pushSetupStatusLock = NSLock()
     fileprivate static let firebaseInstallationsErrorDomain = "com.firebase.installations"
     fileprivate static let firebaseMessagingErrorDomain = "com.google.fcm"
+    private static let transientFirebaseServerErrors: Set<String> = ["SERVICE_NOT_AVAILABLE", "INTERNAL_SERVER_ERROR", "TIMEOUT"]
 }
 
 extension PushSetupStatus {

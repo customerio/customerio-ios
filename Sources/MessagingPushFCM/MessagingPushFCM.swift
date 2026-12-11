@@ -26,7 +26,7 @@ public protocol MessagingPushFCMInstance: AutoMockable {
     )
 
     // sourcery:Name=didFailToRegisterForRemoteNotifications
-    /// Logs the failure. The device stays registered with Customer.io.
+    /// Logs the failure and reports it as the push setup status. The device stays registered with Customer.io.
     func application(
         _ application: Any,
         didFailToRegisterForRemoteNotificationsWithError error: Error
@@ -123,7 +123,7 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
-        messagingPush.registerDeviceToken(deviceToken)
+        MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: nil, confirmsPushSetup: hasApnsToken)
     }
 
     public func messaging(_ messaging: Any, didReceiveRegistrationToken fcmToken: String?) {
@@ -136,7 +136,13 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
-        MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: tokenType)
+        MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: tokenType, confirmsPushSetup: hasApnsToken)
+    }
+
+    /// Firebase re-sends its cached token on every launch, even when the app couldn't register for remote notifications.
+    /// So a Firebase token shows push works only once Firebase has an APNs token.
+    private var hasApnsToken: Bool {
+        firebaseMessaging().map { $0.apnsToken != nil } ?? true
     }
 
     public func messaging(_ messaging: Any, didReceiveRegistration installationId: String?) {

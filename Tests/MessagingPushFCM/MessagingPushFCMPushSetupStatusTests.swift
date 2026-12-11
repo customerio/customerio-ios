@@ -116,6 +116,32 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertTrue(retryDelays.isEmpty)
     }
 
+    func test_didReceiveRegistrationToken_givenNoApnsToken_expectFailureKept() {
+        // e.g. Firebase re-sending its cached token on launch after APNs registration failed
+        let failure = PushSetupStatus.noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+        globalDataStoreMock.underlyingPushSetupStatus = failure
+        globalDataStoreMock.underlyingPushDeviceToken = "cached-token"
+        globalDataStoreMock.underlyingPushDeviceTokenType = .token
+
+        MessagingPushFCM.shared.messaging("", didReceiveRegistrationToken: "cached-token")
+        MessagingPushFCM.shared.registerDeviceToken(fcmToken: "cached-token")
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, failure)
+        XCTAssertTrue(postedSetupStatusEvents.isEmpty)
+    }
+
+    func test_didReceiveRegistrationToken_givenApnsToken_expectStatusOk() {
+        globalDataStoreMock.underlyingPushSetupStatus = .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+        globalDataStoreMock.underlyingPushDeviceToken = "fcm-token"
+        globalDataStoreMock.underlyingPushDeviceTokenType = .token
+        firebaseService.apnsToken = Data([0x01])
+
+        MessagingPushFCM.shared.messaging("", didReceiveRegistrationToken: "fcm-token")
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
     func test_registerDeviceToken_givenNilFcmToken_expectNothingReported() {
         globalDataStoreMock.underlyingPushSetupStatus = .ok
 

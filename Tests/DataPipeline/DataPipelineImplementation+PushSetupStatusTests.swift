@@ -143,4 +143,23 @@ class DataPipelinePushSetupStatusTests: IntegrationTest {
 
         XCTAssertTrue(outputReader.events.isEmpty)
     }
+
+    // MARK: - Logout
+
+    func test_reset_givenNoToken_expectStatusForgotten() async {
+        storePushSetupStatus(.noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+
+        await eventBusHandler.postEventAndWait(ResetEvent())
+
+        XCTAssertNil(diGraphShared.globalDataStore.pushSetupStatus)
+    }
+
+    func test_reset_givenToken_expectStatusKept() async {
+        customerIO.registerDeviceToken(String.random)
+        storePushSetupStatus(.noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+
+        await eventBusHandler.postEventAndWait(ResetEvent())
+
+        XCTAssertEqual(diGraphShared.globalDataStore.pushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+    }
 }

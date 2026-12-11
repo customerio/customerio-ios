@@ -56,6 +56,26 @@ class MessagingPushSetupStatusTest: UnitTest {
         XCTAssertEqual(savedStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:0"))
     }
 
+    func test_isTransientTokenError_givenFirebaseServerErrors_expectOnlyServiceErrorsTransient() {
+        func serverError(_ reason: String) -> NSError {
+            NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: reason])
+        }
+
+        XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("SERVICE_NOT_AVAILABLE")))
+        XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("INTERNAL_SERVER_ERROR")))
+        XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("TIMEOUT")))
+        XCTAssertFalse(MessagingPush.isTransientTokenError(serverError("AUTHENTICATION_FAILED")))
+        XCTAssertFalse(MessagingPush.isTransientTokenError(serverError("Empty response.")))
+    }
+
+    func test_didFailToGetPushToken_givenServerErrorAfterRetries_expectServiceUnavailable() {
+        let error = NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: "SERVICE_NOT_AVAILABLE"])
+
+        MessagingPush.shared.didFailToGetPushToken(error: error)
+
+        XCTAssertEqual(savedStatus, .noToken(reason: .serviceUnavailable, detail: "com.google.fcm:0"))
+    }
+
     // MARK: - Concurrency
 
     func test_savePushSetupStatus_givenSameChangeFromManyThreads_expectOneChangeReported() {
