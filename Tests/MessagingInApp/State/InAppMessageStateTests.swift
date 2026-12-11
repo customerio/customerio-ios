@@ -2350,8 +2350,7 @@ class InAppMessageStateTests: IntegrationTest {
 
         // User deletes one message: it's removed from the list AND tombstoned.
         await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: doomed)))
-        acceptInboxDelete(0)
-        state = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["keep-1"] && $0.deletedInboxMessageIds.contains("doomed-1") }
+        state = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["keep-1"] }
         XCTAssertEqual(state.inboxMessages.map(\.queueId), ["keep-1"])
         XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"), "deleted id should be tombstoned")
 
@@ -2373,7 +2372,6 @@ class InAppMessageStateTests: IntegrationTest {
         _ = await inAppMessageManager.waitForState { Set($0.inboxMessages.map(\.queueId)) == ["keep-1", "doomed-1"] }
 
         await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: doomed)))
-        acceptInboxDelete(0)
         var state = await inAppMessageManager.waitForState { $0.deletedInboxMessageIds.contains("doomed-1") }
         XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
 
@@ -2393,7 +2391,6 @@ class InAppMessageStateTests: IntegrationTest {
         _ = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["doomed-1"] }
 
         await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: doomed)))
-        acceptInboxDelete(0)
         var state = await inAppMessageManager.waitForState { $0.deletedInboxMessageIds.contains("doomed-1") }
         XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
 
@@ -2413,7 +2410,6 @@ class InAppMessageStateTests: IntegrationTest {
         _ = await inAppMessageManager.waitForState { $0.inboxMessages.map(\.queueId) == ["doomed-1"] }
 
         await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: doomed)))
-        acceptInboxDelete(0)
         var state = await inAppMessageManager.waitForState { $0.deletedInboxMessageIds.contains("doomed-1") }
         XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
 
@@ -2624,7 +2620,7 @@ class InAppMessageStateTests: IntegrationTest {
 
         let state = await inAppMessageManager.state
         XCTAssertTrue(state.inboxMessages.isEmpty, "the server reported an empty inbox, so a late restore must not bring the message back")
-        XCTAssertTrue(state.pendingInboxDeleteIds.contains("doomed-1"))
+        XCTAssertTrue(state.deletedInboxMessageIds.contains("doomed-1"))
         XCTAssertTrue(state.failedInboxDeletes.isEmpty)
     }
 

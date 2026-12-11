@@ -311,16 +311,14 @@ private func sendInboxDelete(_ message: InboxMessage, state: InAppMessageState, 
 }
 
 private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
-    sendInboxDelete(message, state: state, logger: logger, logManager: logManager, onSuccess: {
-        dispatchAsync(.inboxDeleteSucceeded(queueId: message.queueId))
-    }) {
+    sendInboxDelete(message, state: state, logger: logger, logManager: logManager) {
         dispatchAsync(.recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: message, retries: 0)))
     }
 }
 
 private func retryInboxDelete(_ failedDelete: FailedInboxDelete, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
     sendInboxDelete(failedDelete.message, state: state, logger: logger, logManager: logManager, onSuccess: {
-        dispatchAsync(.inboxDeleteSucceeded(queueId: failedDelete.message.queueId))
+        dispatchAsync(.inboxDeleteRetrySucceeded(queueId: failedDelete.message.queueId))
     }) {
         let retries = failedDelete.retries + 1
         if retries < FailedInboxDelete.maxRetries {
