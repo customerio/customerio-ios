@@ -61,7 +61,7 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         // Dismiss-resurrection guard: a poll's `/queue` response can still contain a message the user
         // just deleted (eventual consistency / cached queue). Replacing the whole list with the server
         // response would resurrect that row and keep the overlay chrome visible. So:
-        //  1. Filter incoming to exclude any tombstoned or failed-delete id (don't resurrect a deleted message).
+        //  1. Filter incoming to exclude any tombstoned, pending or failed-delete id (don't resurrect a deleted message).
         //  2. Prune any tombstone whose id is NOT in the incoming list — the server has caught up, so
         //     the tombstone is no longer needed (and a later, genuinely-new message reusing the id
         //     wouldn't be wrongly suppressed).
@@ -69,16 +69,16 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         //  response carries no "server forgot this id" signal, so keep all tombstones then —
         //  otherwise a later poll re-echoing a dismissed id would resurrect it.
         let incomingIds = Set(messages.map(\.queueId))
-        let hiddenIds = state.deletedInboxMessageIds.union(state.failedInboxDeletes.keys)
-        let filteredMessages = messages.filter { !hiddenIds.contains($0.queueId) }
-        let prunedTombstones = incomingIds.isEmpty
-            ? hiddenIds
-            : state.deletedInboxMessageIds.intersection(incomingIds)
-        // Empty list: nothing left to retry or restore; failed ids become tombstones above
+        let unconfirmedIds = state.pendingInboxDeleteIds.union(state.failedInboxDeletes.keys)
+        let filteredMessages = messages.filter { !state.deletedInboxMessageIds.contains($0.queueId) && !unconfirmedIds.contains($0.queueId) }
+        let prunedTombstones = incomingIds.isEmpty ? state.deletedInboxMessageIds : state.deletedInboxMessageIds.intersection(incomingIds)
+        // Empty list: nothing left to retry or restore; failed ids stay hidden as pending
+        let pendingIds = incomingIds.isEmpty ? unconfirmedIds : state.pendingInboxDeleteIds.intersection(incomingIds)
         let failedDeletes: [String: FailedInboxDelete] = incomingIds.isEmpty ? [:] : state.failedInboxDeletes.filter { incomingIds.contains($0.key) }
         return state.copy(
             inboxMessages: filteredMessages,
             deletedInboxMessageIds: prunedTombstones,
+            pendingInboxDeleteIds: pendingIds,
             failedInboxDeletes: failedDeletes,
             sseInboxRevision: expectedSseRevision == nil ? state.sseInboxRevision + 1 : nil
         )
@@ -97,22 +97,25 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
 
     case .recordFailedInboxDelete(let failedDelete):
         let queueId = failedDelete.message.queueId
-        let isPending = failedDelete.retries == 0 ? state.deletedInboxMessageIds.contains(queueId) : state.failedInboxDeletes[queueId] != nil
+        let isPending = failedDelete.retries == 0 ? state.pendingInboxDeleteIds.contains(queueId) : state.failedInboxDeletes[queueId] != nil
         guard isPending else { return state }
         var failedDeletes = state.failedInboxDeletes
         failedDeletes[queueId] = failedDelete
-        // Out of the tombstones so the cached queue body keeps it for a 304; still hidden above
-        return state.copy(deletedInboxMessageIds: state.deletedInboxMessageIds.subtracting([queueId]), failedInboxDeletes: failedDeletes)
+        return state.copy(pendingInboxDeleteIds: state.pendingInboxDeleteIds.subtracting([queueId]), failedInboxDeletes: failedDeletes)
 
     case .retryFailedInboxDeletes:
         return state.copy(failedInboxDeletes: state.failedInboxDeletes.mapValues { FailedInboxDelete(message: $0.message, retries: $0.retries, inFlight: true) })
 
-    case .inboxDeleteRetrySucceeded(let queueId):
-        // Ends as a first-try delete does: a tombstone, unless a reset or a newer poll already dropped it
-        guard state.failedInboxDeletes[queueId] != nil else { return state }
+    case .inboxDeleteSucceeded(let queueId):
+        // A tombstone, unless a reset or a newer poll already dropped the delete
+        guard state.pendingInboxDeleteIds.contains(queueId) || state.failedInboxDeletes[queueId] != nil else { return state }
         var failedDeletes = state.failedInboxDeletes
         failedDeletes[queueId] = nil
-        return state.copy(deletedInboxMessageIds: state.deletedInboxMessageIds.union([queueId]), failedInboxDeletes: failedDeletes)
+        return state.copy(
+            deletedInboxMessageIds: state.deletedInboxMessageIds.union([queueId]),
+            pendingInboxDeleteIds: state.pendingInboxDeleteIds.subtracting([queueId]),
+            failedInboxDeletes: failedDeletes
+        )
 
     case .embedMessages(let messages):
         var newEmbeddedMessages = state.embeddedMessagesState
@@ -200,13 +203,12 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
             return state.copy(inboxMessages: updatedMessages)
 
         case .deleteMessage(let message):
-            // Remove deleted message from the current list AND tombstone its id so a stale poll
+            // Remove deleted message from the current list AND hide its id until the server answers, so a stale poll
             // response (eventual consistency) can't resurrect it on the next `processInboxMessages`.
             let updatedMessages = state.inboxMessages.filter { inboxMessage in
                 inboxMessage.queueId != message.queueId
             }
-            let updatedTombstones = state.deletedInboxMessageIds.union([message.queueId])
-            return state.copy(inboxMessages: updatedMessages, deletedInboxMessageIds: updatedTombstones)
+            return state.copy(inboxMessages: updatedMessages, pendingInboxDeleteIds: state.pendingInboxDeleteIds.union([message.queueId]))
 
         case .trackClicked:
             // No state update needed for tracking clicks
@@ -230,3 +232,21 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
 }
 
 // swiftlint:enable cyclomatic_complexity function_body_length
+
+extension InAppMessageState {
+    func updateEmbeddedMessage(
+        queueId: String,
+        newState: InlineMessageState,
+        shownMessageQueueIds: Set<String>,
+        messagesInQueue: Set<Message>? = nil
+    ) -> InAppMessageState {
+        var updatedEmbeddedMessages = embeddedMessagesState
+        updatedEmbeddedMessages.updateState(forQueueId: queueId, to: newState)
+
+        return copy(
+            embeddedMessagesState: updatedEmbeddedMessages,
+            messagesInQueue: messagesInQueue ?? self.messagesInQueue,
+            shownMessageQueueIds: shownMessageQueueIds
+        )
+    }
+}
