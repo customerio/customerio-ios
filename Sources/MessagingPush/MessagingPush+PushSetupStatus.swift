@@ -28,7 +28,7 @@ public extension MessagingPush {
         let error = error as NSError
         switch error.domain {
         case NSURLErrorDomain:
-            return true
+            return transientURLErrorCodes.contains(error.code)
         case firebaseInstallationsErrorDomain:
             // ServerUnreachable: network error or backoff
             return error.code == 2
@@ -65,6 +65,17 @@ public extension MessagingPush {
     private static let pushSetupStatusLock = NSLock()
     fileprivate static let firebaseInstallationsErrorDomain = "com.firebase.installations"
     fileprivate static let firebaseMessagingErrorDomain = "com.google.fcm"
+    // No network or server unreachable. Not certificate or ATS errors, which won't fix themselves.
+    private static let transientURLErrorCodes: Set<Int> = [
+        NSURLErrorNotConnectedToInternet,
+        NSURLErrorTimedOut,
+        NSURLErrorNetworkConnectionLost,
+        NSURLErrorCannotConnectToHost,
+        NSURLErrorCannotFindHost,
+        NSURLErrorDNSLookupFailed,
+        NSURLErrorInternationalRoamingOff,
+        NSURLErrorDataNotAllowed
+    ]
     private static let transientFirebaseServerErrors: Set<String> = ["SERVICE_NOT_AVAILABLE", "INTERNAL_SERVER_ERROR", "TIMEOUT"]
 }
 

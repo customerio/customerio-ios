@@ -68,6 +68,12 @@ class MessagingPushSetupStatusTest: UnitTest {
         XCTAssertFalse(MessagingPush.isTransientTokenError(serverError("Empty response.")))
     }
 
+    func test_didFailToGetPushToken_givenUntrustedCertificate_expectTokenFetchFailed() {
+        MessagingPush.shared.didFailToGetPushToken(error: NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted))
+
+        XCTAssertEqual(savedStatus, .noToken(reason: .tokenFetchFailed, detail: "NSURLErrorDomain:-1202"))
+    }
+
     func test_didFailToGetPushToken_givenServerErrorAfterRetries_expectServiceUnavailable() {
         let error = NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: "SERVICE_NOT_AVAILABLE"])
 
