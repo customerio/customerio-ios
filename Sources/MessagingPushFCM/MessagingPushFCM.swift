@@ -68,6 +68,14 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
 
     var firebaseService: FirebaseService?
 
+    /// Runs a retry after a delay. Replaced in tests.
+    var scheduleRetry: (TimeInterval, @escaping () -> Void) -> Void = { delay, retry in
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1000000000))
+            retry()
+        }
+    }
+
     func firebaseMessaging() -> FirebaseService? {
         firebaseService
     }
@@ -87,21 +95,19 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             if Self.isInstallationIdEnabledInInfoPlist {
                 logger.error("CIO: FirebaseMessagingInstallationIdEnabled is set, but FID registration isn't available. Registering FCM token instead. Update FirebaseMessaging and CioFirebaseWrapper to use FIDs.")
             }
-            firebaseService.fetchToken { token, error in
-                guard let token = token else {
-                    logger.error("CIO: Failed to fetch FCM token: \(error?.localizedDescription ?? "unknown error")")
-                    return
-                }
+            fetchRetryingTransientErrors(fetch: firebaseService.fetchToken) { error in
+                logger.error("CIO: Failed to fetch FCM token: \(error?.localizedDescription ?? "unknown error")")
+                MessagingPush.shared.didFailToGetPushToken(error: error)
+            } onFetched: { token in
                 onFetched(token, .token)
             }
             return
         }
 
-        firebaseService.fetchInstallationId { fid, error in
-            guard let fid = fid else {
-                logger.error("CIO: Failed to register Firebase Installation ID: \(error?.localizedDescription ?? "unknown error")")
-                return
-            }
+        fetchRetryingTransientErrors(fetch: firebaseService.fetchInstallationId) { error in
+            logger.error("CIO: Failed to register Firebase Installation ID: \(error?.localizedDescription ?? "unknown error")")
+            MessagingPush.shared.didFailToGetPushToken(error: error)
+        } onFetched: { fid in
             onFetched(fid, .fid)
         }
     }
@@ -114,6 +120,7 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
 
     public func registerDeviceToken(fcmToken: String?) {
         guard let deviceToken = fcmToken else {
+            // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
         messagingPush.registerDeviceToken(deviceToken)
@@ -126,6 +133,7 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
     /// Registers a value received from Firebase, along with its type.
     func registerFirebaseDeviceToken(_ deviceToken: String?, tokenType: DeviceTokenType) {
         guard let deviceToken = deviceToken else {
+            // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
         MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: tokenType)

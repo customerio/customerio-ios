@@ -126,6 +126,7 @@ public final class CioInternalCommon.CioQueue {
 public final class CioInternalCommon.CioSharedDataStore {
 	public var pushDeviceToken: String?;
 	public var pushDeviceTokenType: DeviceTokenType?;
+	public var pushSetupStatus: PushSetupStatus?;
 	public fun init(keyValueStorage: SharedKeyValueStorage);
 	public fun func deleteAll();
 }
@@ -371,6 +372,7 @@ public enum CioInternalCommon.GeofenceTransition {
 public interface CioInternalCommon.GlobalDataStore {
 	public var pushDeviceToken: String?;
 	public var pushDeviceTokenType: DeviceTokenType?;
+	public var pushSetupStatus: PushSetupStatus?;
 	public fun func deleteAll();
 }
 public extension CioInternalCommon.GlobalDataStore {
@@ -543,6 +545,17 @@ public final class CioInternalCommon.ProfileIdentifiedEvent {
 public interface CioInternalCommon.ProfileStore {
 	public fun func getProfileId(siteId: String) -> String?;
 	public fun func deleteProfileId(siteId: String);
+}
+public enum CioInternalCommon.PushSetupStatus {
+	public var status: String;
+	public var reason: String;
+	public var detail: String;
+}
+public final class CioInternalCommon.PushSetupStatusChangedEvent {
+	public final val storageId: String;
+	public final val params: List<String : String>;
+	public final val timestamp: Date;
+	public fun init(storageId: String = UUID().uuidString, timestamp: Date = Date(), params: List<String: String> = List<:>);
 }
 public interface CioInternalCommon.Queue {
 	public fun func getAllStoredTasks(siteId: String) -> List<QueueTaskMetadata>;

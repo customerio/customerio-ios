@@ -80,4 +80,26 @@ class GlobalDataStoreTest: UnitTest {
 
         XCTAssertFalse(dataStore.isPushDeviceTokenStored("other", type: nil))
     }
+
+    func test_pushSetupStatus_givenNoToken_expectReasonAndDetailKept() {
+        dataStore.pushSetupStatus = .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+
+        XCTAssertEqual(dataStore.pushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+    }
+
+    func test_pushSetupStatus_givenOkAfterNoToken_expectReasonAndDetailCleared() {
+        dataStore.pushSetupStatus = .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+
+        dataStore.pushSetupStatus = .ok
+
+        XCTAssertEqual(dataStore.pushSetupStatus, .ok)
+        XCTAssertEqual(diGraphShared.sharedKeyValueStorage.string(.pushSetupReason), "")
+        XCTAssertEqual(diGraphShared.sharedKeyValueStorage.string(.pushSetupDetail), "")
+    }
+
+    func test_pushSetupStatus_givenUnknownStoredCode_expectNil() {
+        diGraphShared.sharedKeyValueStorage.setString("unknown", forKey: .pushSetupStatus)
+
+        XCTAssertNil(dataStore.pushSetupStatus)
+    }
 }

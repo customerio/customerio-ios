@@ -24,7 +24,6 @@ public final class CioMessagingPush.MessagingPush {
 	public fun func registerDeviceToken(_ deviceToken: String);
 	public fun func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?);
 	public fun func deleteDeviceToken();
-	public fun func didFailToRegisterForRemoteNotifications(error: Error);
 	public fun func trackMetric(deliveryID: String, event: Metric, deviceToken: String);
 	public fun func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Unit) -> Boolean;
 	public fun func serviceExtensionTimeWillExpire();
@@ -32,6 +31,9 @@ public final class CioMessagingPush.MessagingPush {
 public extension CioMessagingPush.MessagingPush {
 	public var wrapperBackgroundPushHandler: ((CustomerIOBackgroundPush, @escaping (UIBackgroundFetchResult) -> ()) -> Boolean)?;
 	public fun func handleBackgroundPush(userInfo: List<AnyHashable: Any>) -> CustomerIOBackgroundPushResult;
+	public fun func didFailToRegisterForRemoteNotifications(error: Error);
+	public fun func didFailToGetPushToken(error: Error?);
+	public fun func isTransientTokenError(_ error: Error) -> Boolean;
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Unit) -> Boolean;
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) -> CustomerIOParsedPushPayload?;
 }

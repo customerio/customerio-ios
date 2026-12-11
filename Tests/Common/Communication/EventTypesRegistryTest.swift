@@ -85,6 +85,7 @@ class EventTypesRegistryTest: UnitTest {
         XCTAssertTrue(allTypes.contains { $0 == TrackInAppMetricEvent.self })
         XCTAssertTrue(allTypes.contains { $0 == RegisterDeviceTokenEvent.self })
         XCTAssertTrue(allTypes.contains { $0 == DeleteDeviceTokenEvent.self })
+        XCTAssertTrue(allTypes.contains { $0 == PushSetupStatusChangedEvent.self })
         XCTAssertTrue(allTypes.contains { $0 == NewSubscriptionEvent.self })
     }
 }

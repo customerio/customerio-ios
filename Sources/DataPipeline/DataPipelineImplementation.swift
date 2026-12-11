@@ -10,7 +10,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     let segment: SegmentGateway
     let eventBusHandler: EventBusHandler
 
-    private var globalDataStore: GlobalDataStore
+    var globalDataStore: GlobalDataStore
     let deviceTokenLock = Lock.unsafeInit()
     private let deviceAttributesProvider: DeviceAttributesProvider
     private let dateUtil: DateUtil
@@ -322,7 +322,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
             // Read here, as the same token can get a type while attributes load.
             // Sent even when automatic device attributes are off, as the backend uses it to tell FIDs from tokens.
             let tokenType = self.globalDataStore.pushDeviceToken == token ? self.globalDataStore.pushDeviceTokenType : nil
-            let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger))
+            let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger).withPushSetupStatus(self.globalDataStore.pushSetupStatus))
             self.contextPlugin.attributes = deviceAttributes
             // The SDK's value, not a custom one, so the push_enabled refresh keeps a custom value until the permission changes
             self.contextPlugin.attributes[DeviceAttributeKey.pushEnabled] = defaultDeviceAttributes[DeviceAttributeKey.pushEnabled]
