@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import CioInternalCommon
 import Foundation
 
@@ -321,8 +322,22 @@ private func handleTrackClicked(message: InboxMessage, actionName: String?, acti
 }
 
 func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler) -> InAppMessageMiddleware {
-    middleware { _, getState, next, action in
+    middleware { dispatch, getState, next, action in
         let state = getState()
+
+        if case .markInboxMessagesOpened(let messages, let fetchKey) = action {
+            if QueueFetchKey(state: state) == fetchKey {
+                // Expiry is checked again here, on the store's current copy, so a message that
+                // expired after mark all picked it is left alone, as web does.
+                let current = Dictionary(state.inboxMessages.map { ($0.queueId, $0) }, uniquingKeysWith: { first, _ in first })
+                for message in messages where !VisualInboxSelector.isExpired(current[message.queueId] ?? message, now: Date()) {
+                    dispatch(.inboxAction(action: .updateOpened(message: message, opened: true)))
+                }
+            } else {
+                logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
+            }
+            return next(action)
+        }
 
         if case .processInboxMessages(let messages, let streamKey, let expectedSseRevision) = action {
             guard !messages.isEmpty else { return next(action) }
