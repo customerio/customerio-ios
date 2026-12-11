@@ -1,0 +1,21 @@
+name: Dismiss stale approvals
+
+# On PRs opened by Moby, dismisses approvals of earlier commits when Moby pushes, and approvals given before the
+# base branch changed or the PR was reopened (a later run catches up if GitHub skipped that run). It also runs
+# on Moby's pushes to a branch, because GitHub skips `pull_request` runs while a PR has a merge conflict and a
+# push run does not. Other authors' PRs skip the job. The logic lives in customerio/mobile-ci-tools.
+# `opened` dismisses nothing; it makes the check report on every PR's first commit, so it can be a required
+# check on main (a skipped job reports success).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches-ignore: [main]
+
+permissions: {}
+
+jobs:
+  dismiss:
+    permissions:
+      pull-requests: write
+    uses: customerio/mobile-ci-tools/.github/workflows/dismiss-stale-approvals.yml@main
