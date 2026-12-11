@@ -162,4 +162,37 @@ class DataPipelinePushSetupStatusTests: IntegrationTest {
 
         XCTAssertEqual(diGraphShared.globalDataStore.pushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
     }
+
+    // MARK: - Profile switch
+
+    func test_identifyOtherProfile_givenNoToken_expectStatusForgotten() {
+        customerIO.identify(userId: String.random)
+        storePushSetupStatus(.noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+
+        customerIO.identify(userId: String.random)
+
+        XCTAssertNil(diGraphShared.globalDataStore.pushSetupStatus)
+    }
+
+    func test_identifyOtherProfile_givenToken_expectStatusKeptOnNewProfileDevice() {
+        customerIO.identify(userId: String.random)
+        customerIO.registerDeviceToken(String.random)
+        storePushSetupStatus(.noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+        outputReader.resetPlugin()
+
+        customerIO.identify(userId: String.random)
+
+        XCTAssertEqual(diGraphShared.globalDataStore.pushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+        XCTAssertEqual(outputReader.deviceUpdateEvents.last?.properties?["cio_push_setup_status"]?.stringValue, "no_token")
+    }
+
+    func test_identifySameProfileAgain_givenNoToken_expectStatusKept() {
+        let userId = String.random
+        customerIO.identify(userId: userId)
+        storePushSetupStatus(.noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+
+        customerIO.identify(userId: userId, traits: ["plan": "pro"])
+
+        XCTAssertNotNil(diGraphShared.globalDataStore.pushSetupStatus)
+    }
 }

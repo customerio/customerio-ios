@@ -4,7 +4,7 @@ import CioInternalCommon
 class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, BackgroundDeliveryCdpApiKeyProvider {
     let moduleConfig: DataPipelineConfigOptions
     private let logger: Logger
-    private let dataPipelinesLogger: DataPipelinesLogger
+    let dataPipelinesLogger: DataPipelinesLogger
     let analytics: Analytics
     /// Every event and identity read goes through here, never `analytics` directly.
     let segment: SegmentGateway
@@ -226,9 +226,8 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         let isChangingIdentifiedProfile = currentlyIdentifiedProfile != nil && currentlyIdentifiedProfile != userId
         let isFirstTimeIdentifying = currentlyIdentifiedProfile == nil
 
-        if isChangingIdentifiedProfile, let _ = registeredDeviceToken {
-            dataPipelinesLogger.logDeletingTokenDueToNewProfileIdentification()
-            deleteDeviceToken()
+        if isChangingIdentifiedProfile {
+            leaveIdentifiedProfile()
         }
 
         // Mirror for cold-wake direct-HTTP callers. Must precede `segment.identify`, which
