@@ -297,11 +297,34 @@ private func handleUpdateOpened(
 
 // swiftlint:enable function_parameter_count
 
-private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager) {
+private func sendInboxDelete(_ message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, onSuccess: (() -> Void)? = nil, onFailure: @escaping () -> Void) {
     logger.logWithModuleTag("Deleting inbox message: \(message.describeForLogs)", level: .debug)
     logManager.markInboxMessageDeleted(state: state, queueId: message.queueId) { response in
-        if case .failure(let error) = response {
+        switch response {
+        case .success:
+            onSuccess?()
+        case .failure(let error):
             logger.logWithModuleTag("Failed to delete inbox message \(message.describeForLogs): \(error)", level: .error)
+            onFailure()
+        }
+    }
+}
+
+private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
+    sendInboxDelete(message, state: state, logger: logger, logManager: logManager) {
+        dispatchAsync(.recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: message, retries: 0)))
+    }
+}
+
+private func retryInboxDelete(_ failedDelete: FailedInboxDelete, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
+    sendInboxDelete(failedDelete.message, state: state, logger: logger, logManager: logManager, onSuccess: {
+        dispatchAsync(.inboxDeleteRetrySucceeded(queueId: failedDelete.message.queueId))
+    }) {
+        let retries = failedDelete.retries + 1
+        if retries < FailedInboxDelete.maxRetries {
+            dispatchAsync(.recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: failedDelete.message, retries: retries)))
+        } else {
+            dispatchAsync(.restoreInboxMessage(message: failedDelete.message))
         }
     }
 }
@@ -321,21 +344,25 @@ private func handleTrackClicked(message: InboxMessage, actionName: String?, acti
     }
 }
 
-func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler) -> InAppMessageMiddleware {
+private func handleMarkInboxMessagesOpened(messages: [InboxMessage], fetchKey: QueueFetchKey, state: InAppMessageState, logger: Logger, dispatch: DispatchFunction) {
+    guard QueueFetchKey(state: state) == fetchKey else {
+        logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
+        return
+    }
+    // Expiry is checked again here, on the store's current copy, so a message that
+    // expired after mark all picked it is left alone, as web does.
+    let current = Dictionary(state.inboxMessages.map { ($0.queueId, $0) }, uniquingKeysWith: { first, _ in first })
+    for message in messages where !VisualInboxSelector.isExpired(current[message.queueId] ?? message, now: Date()) {
+        dispatch(.inboxAction(action: .updateOpened(message: message, opened: true)))
+    }
+}
+
+func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler, dispatchAsync: @escaping DispatchFunction) -> InAppMessageMiddleware {
     middleware { dispatch, getState, next, action in
         let state = getState()
 
         if case .markInboxMessagesOpened(let messages, let fetchKey) = action {
-            if QueueFetchKey(state: state) == fetchKey {
-                // Expiry is checked again here, on the store's current copy, so a message that
-                // expired after mark all picked it is left alone, as web does.
-                let current = Dictionary(state.inboxMessages.map { ($0.queueId, $0) }, uniquingKeysWith: { first, _ in first })
-                for message in messages where !VisualInboxSelector.isExpired(current[message.queueId] ?? message, now: Date()) {
-                    dispatch(.inboxAction(action: .updateOpened(message: message, opened: true)))
-                }
-            } else {
-                logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
-            }
+            handleMarkInboxMessagesOpened(messages: messages, fetchKey: fetchKey, state: state, logger: logger, dispatch: dispatch)
             return next(action)
         }
 
@@ -343,6 +370,14 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
             guard !messages.isEmpty else { return next(action) }
             let sortedMessages = deduplicateAndSortInboxMessages(messages)
             return next(.processInboxMessages(messages: sortedMessages, streamKey: streamKey, expectedSseRevision: expectedSseRevision))
+        }
+
+        if case .retryFailedInboxDeletes = action {
+            // Taken inside one dispatch, so a retry still in flight is never sent twice
+            let failedDeletes = state.failedInboxDeletes.values.filter { !$0.inFlight }
+            next(action)
+            failedDeletes.forEach { retryInboxDelete($0, state: state, logger: logger, logManager: logManager, dispatchAsync: dispatchAsync) }
+            return
         }
 
         if case .inboxAction(let inboxAction) = action {
@@ -362,7 +397,7 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
                         eventBusHandler: eventBusHandler
                     )
                 case .deleteMessage:
-                    handleDeleteMessage(message: currentMessage, state: state, logger: logger, logManager: logManager)
+                    handleDeleteMessage(message: currentMessage, state: state, logger: logger, logManager: logManager, dispatchAsync: dispatchAsync)
                 case .trackClicked(_, let actionName, let actionValue):
                     handleTrackClicked(message: currentMessage, actionName: actionName, actionValue: actionValue, logger: logger, eventBusHandler: eventBusHandler)
                 }

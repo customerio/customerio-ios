@@ -15,6 +15,10 @@ enum InAppMessageAction: Equatable {
     /// `streamKey` is the identity of the SSE stream that delivered the messages; nil for any other source.
     /// `expectedSseRevision` is the `sseInboxRevision` a queue response applies at, the one when it was sent; nil is an SSE snapshot, which advances it.
     case processInboxMessages(messages: [InboxMessage], streamKey: QueueFetchKey? = nil, expectedSseRevision: Int? = nil)
+    case restoreInboxMessage(message: InboxMessage)
+    case recordFailedInboxDelete(failedDelete: FailedInboxDelete)
+    case retryFailedInboxDeletes
+    case inboxDeleteRetrySucceeded(queueId: String)
     case clearMessageQueue
     case loadMessage(message: Message)
     case embedMessages(messages: [Message])
@@ -85,6 +89,18 @@ enum InAppMessageAction: Equatable {
 
         case (.processInboxMessages(let lhsMessages, let lhsStreamKey, let lhsRevision), .processInboxMessages(let rhsMessages, let rhsStreamKey, let rhsRevision)):
             return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey && lhsRevision == rhsRevision
+
+        case (.restoreInboxMessage(let lhsMessage), .restoreInboxMessage(let rhsMessage)):
+            return lhsMessage == rhsMessage
+
+        case (.recordFailedInboxDelete(let lhsFailedDelete), .recordFailedInboxDelete(let rhsFailedDelete)):
+            return lhsFailedDelete == rhsFailedDelete
+
+        case (.retryFailedInboxDeletes, .retryFailedInboxDeletes):
+            return true
+
+        case (.inboxDeleteRetrySucceeded(let lhsQueueId), .inboxDeleteRetrySucceeded(let rhsQueueId)):
+            return lhsQueueId == rhsQueueId
 
         case (.clearMessageQueue, .clearMessageQueue):
             return true
@@ -159,4 +175,13 @@ extension InAppMessageAction {
             return false
         }
     }
+}
+
+/// An inbox delete the server rejected, kept with its message so it can be restored.
+struct FailedInboxDelete: Equatable {
+    static let maxRetries = 3
+
+    let message: InboxMessage
+    let retries: Int
+    var inFlight = false
 }
