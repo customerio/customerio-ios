@@ -61,50 +61,11 @@ struct FileInput {
     let feed: Input?
 }
 
-/// A `then` record: one output the file expects.
-struct ExpectedHandOff {
-    let ev: String
-    let fields: [String: String]
-    /// Its place in the file's record order (I3); nil for a delivery metric, which is unordered.
-    let rank: Int?
-    /// How details name it: its group, the call and its event (`at=2.0 segment.track e1`), with an
-    /// ordinal when the group expects the same one more than once.
-    let label: String
-    /// Its line in the file, 1-based
-    var line: Int = 0
-    /// The delegated fields it must carry anyway (`"carried"`)
-    var carried: Set<String> = []
-
-    /// The call and the event it names, as the file spells them: `segment.track e1`.
-    var call: String { Self.call(ev, fields) }
-
-    /// A delivery metric: unordered, made at least once, and told apart by `identityFields`.
-    var isMetric: Bool { Self.isMetric(fields) }
-
-    static func call(_ ev: String, _ fields: [String: String]) -> String {
-        [ev, fields["event"]].compactMap { $0 }.joined(separator: " ")
-    }
-
-    static func isMetric(_ fields: [String: String]) -> Bool {
-        fields["event"] == FileScenario.deliveryMetric
-    }
-
-    /// What tells one delivery metric from another: its delivery and its metric.
-    static let identityFields = ["p.deliveryId", "p.metric"]
-
-    /// The call, and for a delivery metric the identity it states: `segment.track Report Delivery
-    /// Event p.deliveryId=d1 p.metric=opened`.
-    static func name(_ ev: String, _ fields: [String: String]) -> String {
-        let identity = isMetric(fields) ? identityFields.compactMap { key in fields[key].map { "\(key)=\($0)" } } : []
-        return ([call(ev, fields)] + identity).joined(separator: " ")
-    }
-}
-
-/// The inputs that share one `at`, fed back to back, and the hand-offs they own.
+/// The inputs that share one `at`, fed back to back. The `then` records at that time are the harness
+/// gate's to grade, from the file itself.
 struct InputGroup {
     let at: TimeInterval
     let inputs: [FileInput]
-    let expected: [ExpectedHandOff]
 
     var label: String { Self.label(at) }
 
@@ -114,8 +75,8 @@ struct InputGroup {
     }
 }
 
-/// A file as the runner and grader need it: its groups of inputs in time order, each with the
-/// hand-offs the file expects from it.
+/// A file as the runner needs it: its groups of inputs in time order. Every `then` must share its time
+/// with a group, so it has inputs to come from.
 struct FileScenario {
     let name: String
     let groups: [InputGroup]
@@ -133,14 +94,9 @@ struct FileScenario {
         "unsupported input: \(ev)"
     }
 
-    /// The delivery metric's event: the backend keeps the first copy of each, in any order, so it
-    /// only has to be made once and is left out of the order check.
-    static let deliveryMetric = "Report Delivery Event"
-
     init(_ file: ScenarioFile) throws {
         var groups: [(at: TimeInterval, inputs: [FileInput])] = []
-        // `then` records in file order, each with its rank: the order the file expects them in
-        var thens: [(record: ScenarioFileRecord, rank: Int?)] = []
+        var thens: [ScenarioFileRecord] = []
         var session = 0
         for record in file.records {
             switch record.kind {
@@ -156,33 +112,18 @@ struct FileScenario {
                     groups.append((record.at, [input]))
                 }
             case .then:
-                let ordered = !ExpectedHandOff.isMetric(record.fields)
-                thens.append((record, ordered ? thens.filter { $0.rank != nil }.count : nil))
+                thens.append(record)
             case .note:
                 continue
             }
         }
         let times = Set(groups.map(\.at))
-        if let orphan = thens.first(where: { !times.contains($0.record.at) }) {
-            throw Self.error(file, "then \(orphan.record.ev) at \(orphan.record.at) has no input at that time")
+        if let orphan = thens.first(where: { !times.contains($0.at) }) {
+            throw Self.error(file, "then \(orphan.ev) at \(orphan.at) has no input at that time")
         }
         self.name = file.name
         self.sdkConfig = file.sdkConfig
-        self.groups = groups.map { at, inputs in
-            let own = thens.filter { $0.record.at == at }
-            let calls = own.map { ExpectedHandOff.name($0.record.ev, $0.record.fields) }
-            var seen: [String: Int] = [:]
-            let expected = own.map { record, rank -> ExpectedHandOff in
-                let call = ExpectedHandOff.name(record.ev, record.fields)
-                seen[call, default: 0] += 1
-                let ordinal = calls.filter { $0 == call }.count > 1 ? " #\(seen[call] ?? 0)" : ""
-                return ExpectedHandOff(
-                    ev: record.ev, fields: record.fields, rank: rank, label: "\(InputGroup.label(at)) \(call)\(ordinal)",
-                    line: record.line, carried: record.carried
-                )
-            }
-            return InputGroup(at: at, inputs: inputs, expected: expected)
-        }
+        self.groups = groups.map { InputGroup(at: $0.at, inputs: $0.inputs) }
     }
 
     /// The session once `record` is fed: a `process.start` starts the next one, in a step of its own

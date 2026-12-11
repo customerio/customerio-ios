@@ -11,7 +11,7 @@
 #
 # Usage: scripts/datapipelines-replay/ci-local.sh [--harness-repo <path>] [--harness-ref <ref>] [--out <dir>]
 #   --harness-repo  default: the sibling checkout ../mobile-replay-harness
-#   --harness-ref   default: the branch datapipelines-suite-basic, as Android's nightly reads it; the
+#   --harness-ref   default: the harness checkout's HEAD; pass a branch, tag or commit to pin one. The
 #                   commit it resolves to goes into the run manifest. Only committed files are seen,
 #                   so commit a known-failure list before running.
 #   --out           default: a new directory under $TMPDIR
@@ -23,7 +23,7 @@ set -u
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 harness_repo=$repo/../mobile-replay-harness
-ref=datapipelines-suite-basic
+ref=HEAD
 out=""
 while [ $# -gt 0 ]; do
   case "$1" in

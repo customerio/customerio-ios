@@ -247,7 +247,7 @@ final class ReplayRunner {
         diGraph.override(value: spawner as TaskSpawning, forType: TaskSpawning.self)
         // The test process has no app to hold a UIApplication background-task assertion for the receipt drain
         diGraph.override(value: NoBackgroundTaskRunner() as BackgroundTaskRunner, forType: BackgroundTaskRunner.self)
-        diGraph.override(value: ReplayBackgroundDeliveryClient(network: network) as BackgroundDeliveryHttpClient, forType: BackgroundDeliveryHttpClient.self)
+        diGraph.override(value: ReplayHttpRequestRunner(network: network) as HttpRequestRunner, forType: HttpRequestRunner.self)
         ReplayNotificationCenter.startProcess()
     }
 
@@ -352,8 +352,15 @@ final class ReplayRunner {
         Dictionary(uniqueKeysWithValues: (0 ..< count).map { ("attr\($0 + 1)", "v\($0 + 1)") })
     }
 
-    /// A fresh install: the app's preferences, Application Support and Documents are empty, and so is
-    /// the app group an app with the push module shares with its extension (`group.{bundleId}.cio`).
+    /// A fresh install, as far as the SDK and Segment can tell: what they store is gone. A run launched
+    /// into the simulator's xctest agent has no app container, so its home is the simulator's own:
+    /// only what they write is removed, never the simulator's other files or preference domains.
+    /// - the app group an app with the push module shares with its extension (`group.{bundleId}.cio`)
+    /// - preference domains named `io.customer.…` (the SDK's suites) and `com.segment.…` (Segment's
+    ///   `com.segment.storage.<writeKey>`); in the standard domain, the SDK's `io.customer.…` keys and
+    ///   the version and build Segment's lifecycle plugin keeps to tell an install from an update
+    /// - in Application Support, the SDK's `io.customer…` folders and its event bus's `Events`; in
+    ///   Application Support and Documents, Segment's `segment` folder of queued events
     private func wipeAppData() {
         let fileManager = FileManager.default
         if let group = AppGroupIdentifier.identifier(forProcessBundleIdentifier: Bundle.main.bundleIdentifier),
@@ -363,14 +370,31 @@ final class ReplayRunner {
         if let library = fileManager.urls(for: .libraryDirectory, in: .userDomainMask).first {
             let preferences = library.appendingPathComponent("Preferences")
             for file in (try? fileManager.contentsOfDirectory(atPath: preferences.path)) ?? [] where file.hasSuffix(".plist") {
-                UserDefaults.standard.removePersistentDomain(forName: String(file.dropLast(".plist".count)))
+                let domain = String(file.dropLast(".plist".count))
+                guard Self.storedDomainPrefixes.contains(where: domain.hasPrefix) else { continue }
+                UserDefaults.standard.removePersistentDomain(forName: domain)
             }
         }
-        for directory in [FileManager.SearchPathDirectory.applicationSupportDirectory, .documentDirectory] {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("io.customer.") || Self.segmentStandardKeys.contains(key) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        let stored: [(FileManager.SearchPathDirectory, (String) -> Bool)] = [
+            (.applicationSupportDirectory, { $0.hasPrefix("io.customer") || $0 == "Events" || $0 == "segment" }),
+            (.documentDirectory, { $0 == "segment" })
+        ]
+        for (directory, isStored) in stored {
             guard let url = try? fileManager.url(for: directory, in: .userDomainMask, appropriateFor: nil, create: false),
                   let contents = try? fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
             else { continue }
-            contents.forEach { try? fileManager.removeItem(at: $0) }
+            contents.filter { isStored($0.lastPathComponent) }.forEach { try? fileManager.removeItem(at: $0) }
         }
     }
+
+    /// Preference domains the SDK (`io.customer.sdk.<bundle>.<siteId>`, `.shared`) and Segment
+    /// (`com.segment.storage.<writeKey>`) create
+    private static let storedDomainPrefixes = ["io.customer.", "com.segment."]
+
+    /// What Segment's lifecycle plugin keeps in the standard domain: `Application Installed` is sent
+    /// when they're absent
+    private static let segmentStandardKeys: Set<String> = ["SEGVersionKey", "SEGBuildKeyV2"]
 }

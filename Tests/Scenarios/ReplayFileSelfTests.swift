@@ -21,6 +21,11 @@ struct ReplayFileSelfTests {
         try FileScenario(ScenarioFileLoader.parse(([header, start, initialize] + lines).joined(separator: "\n")))
     }
 
+    /// The file's `then` records as parsed, which the harness gate grades.
+    private func thens(_ lines: String...) throws -> [ScenarioFileRecord] {
+        try ScenarioFileLoader.parse(([header, start, initialize] + lines).joined(separator: "\n")).records.filter { $0.kind == .then }
+    }
+
     private func marker(_ group: Int, _ ev: String, fed: Bool = true) -> Emitted {
         Emitted(index: 0, ev: ev, io: fed ? Emitted.fed : Emitted.skipped, fields: ["group": String(group)])
     }
@@ -104,15 +109,15 @@ struct ReplayFileSelfTests {
     }
 
     @Test
-    func inputThisSuiteCannotFeed_expectNotedAndItsOutputsStillExpected() throws {
+    func inputThisSuiteCannotFeed_expectNotedAndTheFileStillAccepted() throws {
         let metric = #"{"k":"when","at":1.0,"ev":"api.track_metric","delivery":"d1","metric":"clicked","token":"a1a1a1a1"}"#
         let reported = #"{"k":"then","at":1.0,"ev":"segment.track","event":"Report Delivery Event"}"#
         let fileScenario = try scenario(metric, reported, track, #"{"k":"then","at":2.0,"ev":"segment.track","event":"e1"}"#)
         #expect(fileScenario.groups[1].inputs.map(\.feed) == [nil])
         #expect(fileScenario.unsupported == ["api.track_metric"])
         #expect(fileScenario.unsupported.map(FileScenario.unsupportedNote) == ["unsupported input: api.track_metric"])
-        // The harness grades it as missing: nothing feeds the input that makes it
-        #expect(fileScenario.groups[1].expected.count == 1)
+        // Its `then` stays in the file, and the harness grades it as missing: nothing feeds the input that makes it
+        #expect(fileScenario.groups.map(\.at) == [0.0, 1.0, 2.0])
     }
 
     @Test
@@ -191,8 +196,9 @@ struct ReplayFileSelfTests {
 
     @Test
     func propertyThenField_expectAccepted() throws {
-        let fileScenario = try scenario(identify, #"{"k":"then","at":1.0,"ev":"segment.identify","user":"A","p.plan":"pro"}"#)
-        #expect(fileScenario.groups[1].expected.map(\.fields) == [["user": "A", "p.plan": "pro"]])
+        let line = #"{"k":"then","at":1.0,"ev":"segment.identify","user":"A","p.plan":"pro"}"#
+        _ = try scenario(identify, line)
+        #expect(try thens(identify, line).map(\.fields) == [["user": "A", "p.plan": "pro"]])
     }
 
     @Test
@@ -226,9 +232,10 @@ struct ReplayFileSelfTests {
 
     @Test
     func carriedList_expectOnlyDistinctDelegatedFieldsTheLineStates() throws {
-        let fileScenario = try scenario(identify, #"{"k":"then","at":1.0,"ev":"segment.identify","user":"A","anon":"anon0","carried":["user","anon"]}"#)
-        #expect(fileScenario.groups[1].expected.map(\.carried) == [["user", "anon"]])
-        #expect(fileScenario.groups[1].expected.map(\.fields) == [["user": "A", "anon": "anon0"]])
+        let carried = #"{"k":"then","at":1.0,"ev":"segment.identify","user":"A","anon":"anon0","carried":["user","anon"]}"#
+        _ = try scenario(identify, carried)
+        #expect(try thens(identify, carried).map(\.carried) == [["user", "anon"]])
+        #expect(try thens(identify, carried).map(\.fields) == [["user": "A", "anon": "anon0"]])
         for (line, why) in [
             (#"{"k":"then","at":1.0,"ev":"segment.identify","user":"A","carried":["event"]}"#, "not one of user, anon, token"),
             (#"{"k":"then","at":1.0,"ev":"segment.identify","user":"A","carried":["anon"]}"#, "which the line doesn't state"),
@@ -256,8 +263,7 @@ struct ReplayFileSelfTests {
     @Test
     func lineNumbers_expectTheFilesWithBlankLinesCounted() throws {
         let text = [header, start, initialize, "", identify, "  ", identified].joined(separator: "\n")
-        let fileScenario = try FileScenario(ScenarioFileLoader.parse(text))
-        #expect(fileScenario.groups[1].expected.map(\.line) == [7])
+        #expect(try ScenarioFileLoader.parse(text).records.filter { $0.kind == .then }.map(\.line) == [7])
     }
 
     @Test

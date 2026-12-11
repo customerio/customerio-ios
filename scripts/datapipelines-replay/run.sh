@@ -22,9 +22,12 @@
 #   --known    default: the harness's known-failures/datapipelines/ios.json
 # Env: CIO_DATAPIPELINES_REPS (default 1; the nightly uses 5), CIO_DATAPIPELINES_ONLY (comma-separated
 #      scenario names), CIO_DATAPIPELINES_MUTATION (a StreamMutation),
-#      CIO_DATAPIPELINES_SIMULATORS (comma-separated UDIDs, at most 3; default: the replay-spike-ios,
-#      -2 and -3 simulators; any not booted is booted, and shut down again at the end),
-#      CIO_DATAPIPELINES_DERIVED_DATA (default: ../DerivedData next to the checkout),
+#      CIO_DATAPIPELINES_SIMULATORS (comma-separated UDIDs, at most 3; any not booted is booted, and
+#      shut down again at the end; default: the iOS simulators already booted, up to 3). Each run
+#      clears only what the SDK and Segment store on the simulator, nothing else on it,
+#      CIO_DATAPIPELINES_DERIVED_DATA (default: a folder under Xcode's DerivedData named for this
+#      checkout's path, so two checkouts never share a build; outside the tree, where `make format`
+#      would walk its package checkouts),
 #      CIO_DATAPIPELINES_SKIP_BUILD=1 (reuse the last build; it must match the source),
 #      CIO_DATAPIPELINES_SKIP_SELF_TESTS=1 (for a caller that already ran them on this build),
 #      CIO_DATAPIPELINES_HARNESS_REF (what the manifest names as the harness read; default: the
@@ -58,12 +61,22 @@ for path in "$scenarios" "$known" "$gate" "$flaky"; do
   [ -e "$path" ] || { echo "the harness checkout has no $path" >&2; exit 2; }
 done
 
-IFS=, read -r -a simulators <<< "${CIO_DATAPIPELINES_SIMULATORS:-C3BF3ECE-6CD4-4235-8B97-5D87B0080CC1,9C3C1B48-16E7-4F44-8A9F-F7E46DF98333,A9AB72A2-C1E2-4F43-AAD5-F6C622F60001}"
+simulator_list=${CIO_DATAPIPELINES_SIMULATORS:-}
+if [ -z "$simulator_list" ]; then
+  simulator_list=$(xcrun simctl list devices booted -j | python3 -I -c 'import json, sys
+devices = json.load(sys.stdin)["devices"]
+print(",".join([d["udid"] for runtime, booted in sorted(devices.items()) if ".SimRuntime.iOS-" in runtime for d in booted][:3]))')
+  if [ -z "$simulator_list" ]; then
+    echo "no booted iOS simulator: boot one, or name 1 to 3 in CIO_DATAPIPELINES_SIMULATORS" >&2
+    exit 64
+  fi
+fi
+IFS=, read -r -a simulators <<< "$simulator_list"
 if [ "${#simulators[@]}" -lt 1 ] || [ "${#simulators[@]}" -gt 3 ]; then
   echo "CIO_DATAPIPELINES_SIMULATORS names ${#simulators[@]} simulator(s); use 1 to 3" >&2
   exit 64
 fi
-derived=${CIO_DATAPIPELINES_DERIVED_DATA:-$repo/../DerivedData}
+derived=${CIO_DATAPIPELINES_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/cio-datapipelines-replay-$(printf %s "$repo" | shasum | cut -c1-12)}
 reps=${CIO_DATAPIPELINES_REPS:-1}
 # Absolute: the simulator runs the tests in another working directory
 mkdir -p "$out" && out=$(cd "$out" && pwd)
