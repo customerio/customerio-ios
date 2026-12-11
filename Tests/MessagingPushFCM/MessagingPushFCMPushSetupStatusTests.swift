@@ -109,6 +109,30 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertTrue(postedSetupStatusEvents.isEmpty)
     }
 
+    func test_fetchToken_givenAppRegistersTokenWhileRetryPending_expectRetryDropped() {
+        var pendingRetries: [() -> Void] = []
+        MessagingPushFCM.shared.scheduleRetry = { _, retry in pendingRetries.append(retry) }
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+        firebaseService.mockTokenCompletion?(nil, offline)
+
+        MessagingPushFCM.shared.registerDeviceToken(fcmToken: "fcm-token")
+        pendingRetries.forEach { $0() }
+
+        XCTAssertEqual(firebaseService.fetchTokenCallCount, 1)
+    }
+
+    func test_fetchToken_givenBlankTokenWhileRetryPending_expectRetried() {
+        var pendingRetries: [() -> Void] = []
+        MessagingPushFCM.shared.scheduleRetry = { _, retry in pendingRetries.append(retry) }
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+        firebaseService.mockTokenCompletion?(nil, offline)
+
+        MessagingPushFCM.shared.registerDeviceToken(fcmToken: " ")
+        pendingRetries.forEach { $0() }
+
+        XCTAssertEqual(firebaseService.fetchTokenCallCount, 2)
+    }
+
     func test_fetchToken_givenTokenRegisteredBeforeFetchFails_expectFailureDropped() {
         MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
 
