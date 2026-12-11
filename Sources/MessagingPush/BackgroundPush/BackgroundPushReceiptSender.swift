@@ -24,6 +24,8 @@ final class BackgroundPushReceiptSender: @unchecked Sendable {
     private let httpClient: BackgroundDeliveryHttpClient
     private let taskRunner: BackgroundTaskRunner
     private let logger: Logger
+    /// Starts the drain, so a test that supplies its own spawner can wait for it.
+    private let taskSpawner: TaskSpawning
     /// Seconds on a monotonic clock, for the drain deadline.
     private let uptime: @Sendable () -> TimeInterval
     private let state = Synchronized(State())
@@ -33,12 +35,14 @@ final class BackgroundPushReceiptSender: @unchecked Sendable {
         httpClient: BackgroundDeliveryHttpClient,
         taskRunner: BackgroundTaskRunner,
         logger: Logger,
+        taskSpawner: TaskSpawning = LiveTaskSpawner(),
         uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.store = store
         self.httpClient = httpClient
         self.taskRunner = taskRunner
         self.logger = logger
+        self.taskSpawner = taskSpawner
         self.uptime = uptime
     }
 
@@ -117,7 +121,7 @@ final class BackgroundPushReceiptSender: @unchecked Sendable {
     }
 
     private func makeDrainTask() -> Task<Void, Never> {
-        Task.detached(priority: .utility) { [self] in
+        taskSpawner.spawnDetached(priority: .utility) { [self] in
             await taskRunner.withBackgroundTime { await self.drainUntilIdle() }
         }
     }
