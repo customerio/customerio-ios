@@ -21,7 +21,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
     private let sdk: CIOLiveActivitiesSDKProviding
     private let tokenStorage: LiveActivityTokenStorage
 
-    private let identity = LiveActivityIdentity()
+    private let identity: LiveActivityIdentity
     private let localEndTracker: LiveActivityLocalEndTracker
     private let reporter: LiveActivityReporter
     private let registrar: LiveActivityRegistrar
@@ -41,7 +41,8 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         self.tokenStorage = tokenStorage
         self.localEndTracker = localEndTracker
 
-        let identity = self.identity
+        let identity = LiveActivityIdentity(storedDeviceToken: { sdk.registeredDeviceToken })
+        self.identity = identity
         let reporter = LiveActivityReporter(
             track: { name, properties in sdk.track(name: name, properties: properties) },
             // Gate on the SDK's synchronous identified flag (backed by DataPipelineTracking),
@@ -258,8 +259,6 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
 
         sdk.logger.debug("LiveActivities module initialized.", "LiveActivities")
 
-        identity.deviceToken = sdk.registeredDeviceToken
-
         // Seed any persisted push-to-start token before adding observers: the event-bus replays the
         // last identify / device-token events to the new observers, and that replay flushes the
         // seeded token — so registration no longer depends on ActivityKit re-yielding the token.
@@ -279,11 +278,11 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             identity.userId = nil
         }
         sdk.eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { [identity, registrar] event in
-            identity.deviceToken = event.token
+            identity.registerDeviceToken(from: event)
             registrar.reevaluate()
         }
         sdk.eventBusHandler.addObserver(DeleteDeviceTokenEvent.self) { [identity] _ in
-            identity.deviceToken = nil
+            identity.deleteDeviceToken()
         }
         sdk.eventBusHandler.addObserver(ResetEvent.self) { [weak self] _ in
             Task { [weak self] in await self?.handleReset() }

@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import CioAnalytics
 import CioInternalCommon
 
@@ -136,8 +137,10 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
                 // Events are delivered concurrently, and the same token can be posted again before it's stored
                 self.deviceTokenLock.lock()
                 defer { self.deviceTokenLock.unlock() }
-                guard !self.globalDataStore.isPushDeviceTokenStored(event.token, type: event.tokenType) else { return }
-                self.registerDeviceToken(event.token, tokenType: event.tokenType)
+                guard !event.isStoredByDataPipeline,
+                      !self.globalDataStore.isPushDeviceTokenStored(event.token, type: event.tokenType) else { return }
+                // Not posted again: every observer already has this event
+                self.storeAndRegisterDeviceToken(event.token, tokenType: event.tokenType)
             }
         }
     }
@@ -381,12 +384,21 @@ extension DataPipelineImplementation {
     }
 
     func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?) {
+        guard storeAndRegisterDeviceToken(deviceToken, tokenType: tokenType) else { return }
+        // Modules that track the token through the event bus (Live Activities) learn a directly registered token here.
+        // DataPipeline's own observer ignores this event: delivered late, it would replace a newer token.
+        eventBusHandler.postEvent(RegisterDeviceTokenEvent(token: deviceToken, tokenType: tokenType, params: RegisterDeviceTokenEvent.storedByDataPipeline))
+    }
+
+    /// Stores the token and sends it with device attributes. Returns false for a blank token.
+    @discardableResult
+    func storeAndRegisterDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?) -> Bool {
         // Apps can call this directly while the event handler registers a token
         deviceTokenLock.lock()
         defer { deviceTokenLock.unlock() }
         if deviceToken.isBlankOrEmpty() {
             dataPipelinesLogger.logStoringBlankPushToken()
-            return
+            return false
         }
         dataPipelinesLogger.logStoringDevicePushToken(token: deviceToken, userId: registeredUserId)
         // save the device token for later use.
@@ -396,5 +408,6 @@ extension DataPipelineImplementation {
 
         dataPipelinesLogger.logRegisteringPushToken(token: deviceToken, userId: registeredUserId)
         addDeviceAttributes(token: deviceToken)
+        return true
     }
 }
