@@ -31,12 +31,9 @@ extension DataPipelineImplementation {
         eventBusHandler.addObserver(PushSetupStatusChangedEvent.self) { [weak self] _ in
             DataPipelineLogTail.input("bus.push_setup_status") { self?.sendPushSetupStatus() }
         }
-        // Posted on logout
-        eventBusHandler.addObserver(ResetEvent.self) { [weak self] _ in
-            self?.forgetPushSetupStatusWithoutToken()
-        }
     }
 
+    /// Runs on logout and profile switch, after the old profile is reset.
     /// With no token there's no device to carry a failure, so the status is forgotten and the next profile can get the event.
     /// With a token, the status stays and goes on the next profile's device update.
     func forgetPushSetupStatusWithoutToken() {

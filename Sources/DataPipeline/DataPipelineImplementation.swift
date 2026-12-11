@@ -174,6 +174,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     func clearIdentify() {
         logger.info("clearing identified profile")
         commonClearIdentify()
+        forgetPushSetupStatusWithoutToken()
     }
 
     func track(name: String, properties: [String: Any]?) {
