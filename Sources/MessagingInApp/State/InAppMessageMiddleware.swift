@@ -344,21 +344,25 @@ private func handleTrackClicked(message: InboxMessage, actionName: String?, acti
     }
 }
 
+private func handleMarkInboxMessagesOpened(messages: [InboxMessage], fetchKey: QueueFetchKey, state: InAppMessageState, logger: Logger, dispatch: DispatchFunction) {
+    guard QueueFetchKey(state: state) == fetchKey else {
+        logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
+        return
+    }
+    // Expiry is checked again here, on the store's current copy, so a message that
+    // expired after mark all picked it is left alone, as web does.
+    let current = Dictionary(state.inboxMessages.map { ($0.queueId, $0) }, uniquingKeysWith: { first, _ in first })
+    for message in messages where !VisualInboxSelector.isExpired(current[message.queueId] ?? message, now: Date()) {
+        dispatch(.inboxAction(action: .updateOpened(message: message, opened: true)))
+    }
+}
+
 func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler, dispatchAsync: @escaping DispatchFunction) -> InAppMessageMiddleware {
     middleware { dispatch, getState, next, action in
         let state = getState()
 
         if case .markInboxMessagesOpened(let messages, let fetchKey) = action {
-            if QueueFetchKey(state: state) == fetchKey {
-                // Expiry is checked again here, on the store's current copy, so a message that
-                // expired after mark all picked it is left alone, as web does.
-                let current = Dictionary(state.inboxMessages.map { ($0.queueId, $0) }, uniquingKeysWith: { first, _ in first })
-                for message in messages where !VisualInboxSelector.isExpired(current[message.queueId] ?? message, now: Date()) {
-                    dispatch(.inboxAction(action: .updateOpened(message: message, opened: true)))
-                }
-            } else {
-                logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
-            }
+            handleMarkInboxMessagesOpened(messages: messages, fetchKey: fetchKey, state: state, logger: logger, dispatch: dispatch)
             return next(action)
         }
 
