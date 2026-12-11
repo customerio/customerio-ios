@@ -80,4 +80,61 @@ class GlobalDataStoreTest: UnitTest {
 
         XCTAssertFalse(dataStore.isPushDeviceTokenStored("other", type: nil))
     }
+
+    func test_pushSetupStatus_givenNoToken_expectReasonAndDetailKept() {
+        dataStore.pushSetupStatus = .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+
+        XCTAssertEqual(dataStore.pushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+    }
+
+    func test_pushSetupStatus_givenOkAfterNoToken_expectOk() {
+        dataStore.pushSetupStatus = .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+
+        dataStore.pushSetupStatus = .ok
+
+        XCTAssertEqual(dataStore.pushSetupStatus, .ok)
+    }
+
+    func test_pushSetupStatus_givenNil_expectNil() {
+        dataStore.pushSetupStatus = .ok
+
+        dataStore.pushSetupStatus = nil
+
+        XCTAssertNil(dataStore.pushSetupStatus)
+    }
+
+    func test_pushSetupStatus_givenReadsDuringWrites_expectOnlyWholeStatuses() {
+        let statuses: [PushSetupStatus] = [
+            .noToken(reason: .serviceUnavailable, detail: "NSURLErrorDomain:-1009"),
+            .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:3")
+        ]
+        // A class reference, so threads don't write back to the test's protocol-typed property
+        let store = CioSharedDataStore(keyValueStorage: diGraphShared.sharedKeyValueStorage)
+        store.pushSetupStatus = statuses[0]
+        let mixedReads = Synchronized(0)
+
+        DispatchQueue.concurrentPerform(iterations: 8) { index in
+            for round in 0 ..< 500 {
+                if index == 0 {
+                    store.pushSetupStatus = statuses[round % 2]
+                } else if let read = store.pushSetupStatus, !statuses.contains(read) {
+                    mixedReads.mutating { $0 += 1 }
+                }
+            }
+        }
+
+        XCTAssertEqual(mixedReads.wrappedValue, 0)
+    }
+
+    func test_pushSetupStatus_givenUnreadableStoredValue_expectNil() {
+        diGraphShared.sharedKeyValueStorage.setString("unknown", forKey: .pushSetupStatus)
+
+        XCTAssertNil(dataStore.pushSetupStatus)
+    }
+
+    func test_pushSetupStatus_givenUnknownStoredStatus_expectNil() {
+        diGraphShared.sharedKeyValueStorage.setString(#"{"status":"unknown","reason":"","detail":""}"#, forKey: .pushSetupStatus)
+
+        XCTAssertNil(dataStore.pushSetupStatus)
+    }
 }

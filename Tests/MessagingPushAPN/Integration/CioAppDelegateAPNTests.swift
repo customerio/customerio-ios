@@ -67,6 +67,8 @@ class CioAppDelegateAPNTests: XCTestCase {
         MessagingPush.appDelegateIntegratedExplicitly = false
         MessagingPush.resetNotificationCenterDelegate()
 
+        // A registration failure is saved in shared storage, which outlives this test
+        DIGraphShared.shared.sharedKeyValueStorage.setString(nil, forKey: .pushSetupStatus)
         super.tearDown()
     }
 

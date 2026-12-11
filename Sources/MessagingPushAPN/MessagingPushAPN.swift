@@ -18,7 +18,7 @@ public protocol MessagingPushAPNInstance: AutoMockable {
     )
 
     // sourcery:Name=didFailToRegisterForRemoteNotifications
-    /// Logs the failure. The device stays registered with Customer.io.
+    /// Logs the failure and reports it as the push setup status. The device stays registered with Customer.io.
     func application(
         _ application: Any,
         didFailToRegisterForRemoteNotificationsWithError error: Error

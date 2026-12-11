@@ -4,13 +4,13 @@ import CioInternalCommon
 class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, BackgroundDeliveryCdpApiKeyProvider {
     let moduleConfig: DataPipelineConfigOptions
     private let logger: Logger
-    private let dataPipelinesLogger: DataPipelinesLogger
+    let dataPipelinesLogger: DataPipelinesLogger
     let analytics: Analytics
     /// Every event and identity read goes through here, never `analytics` directly.
     let segment: SegmentGateway
     let eventBusHandler: EventBusHandler
 
-    private var globalDataStore: GlobalDataStore
+    var globalDataStore: GlobalDataStore
     let deviceTokenLock = Lock.unsafeInit()
     private let deviceAttributesProvider: DeviceAttributesProvider
     private let dateUtil: DateUtil
@@ -174,6 +174,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     func clearIdentify() {
         logger.info("clearing identified profile")
         commonClearIdentify()
+        forgetPushSetupStatusWithoutToken()
     }
 
     func track(name: String, properties: [String: Any]?) {
@@ -226,9 +227,8 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         let isChangingIdentifiedProfile = currentlyIdentifiedProfile != nil && currentlyIdentifiedProfile != userId
         let isFirstTimeIdentifying = currentlyIdentifiedProfile == nil
 
-        if isChangingIdentifiedProfile, let _ = registeredDeviceToken {
-            dataPipelinesLogger.logDeletingTokenDueToNewProfileIdentification()
-            deleteDeviceToken()
+        if isChangingIdentifiedProfile {
+            leaveIdentifiedProfile()
         }
 
         // Mirror for cold-wake direct-HTTP callers. Must precede `segment.identify`, which
@@ -322,7 +322,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
             // Read here, as the same token can get a type while attributes load.
             // Sent even when automatic device attributes are off, as the backend uses it to tell FIDs from tokens.
             let tokenType = self.globalDataStore.pushDeviceToken == token ? self.globalDataStore.pushDeviceTokenType : nil
-            let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger))
+            let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger).withPushSetupStatus(self.globalDataStore.pushSetupStatus))
             self.contextPlugin.attributes = deviceAttributes
             // The SDK's value, not a custom one, so the push_enabled refresh keeps a custom value until the permission changes
             self.contextPlugin.attributes[DeviceAttributeKey.pushEnabled] = defaultDeviceAttributes[DeviceAttributeKey.pushEnabled]
