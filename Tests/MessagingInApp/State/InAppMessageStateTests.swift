@@ -2712,6 +2712,26 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(Set(state.inboxMessages.map(\.queueId)), ["keep-1", "fresh-1"])
     }
 
+    func test_retryFailedInboxDeletes_givenOkCachedWhileFirstDeleteInFlightThenNotModified_expectRetryKeptAndMessageHidden() async {
+        await inAppMessageManager.dispatchAsync(action: .initialize(siteId: .random, dataCenter: .random, environment: .production))
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await fetchQueue(statusCode: 200, queueIds: ["keep-1", "doomed-1"])
+        _ = await inAppMessageManager.waitForState { Set($0.inboxMessages.map(\.queueId)) == ["keep-1", "doomed-1"] }
+        await inAppMessageManager.dispatchAsync(action: .inboxAction(action: .deleteMessage(message: makeInboxMessage(queueId: "doomed-1"))))
+
+        await fetchQueue(statusCode: 200, queueIds: ["keep-1", "doomed-1", "fresh-1"])
+        _ = await inAppMessageManager.waitForState { Set($0.inboxMessages.map(\.queueId)) == ["keep-1", "fresh-1"] }
+        failInboxDelete(0)
+        _ = await inAppMessageManager.waitForState { $0.failedInboxDeletes["doomed-1"] != nil }
+
+        let stateAfterReplay = await fetchNotModified()
+        XCTAssertNotNil(stateAfterReplay.failedInboxDeletes["doomed-1"])
+        XCTAssertEqual(Set(stateAfterReplay.inboxMessages.map(\.queueId)), ["keep-1", "fresh-1"])
+
+        await inAppMessageManager.dispatchAsync(action: .retryFailedInboxDeletes)
+        XCTAssertEqual(inboxDeleteCompletions(queueId: "doomed-1").count, 2)
+    }
+
     func test_restoreInboxMessage_givenNewMessageThenNotModified_expectRestoredMessageStaysListed() async {
         await failDeleteThenCacheNewMessage()
         for retry in 1 ... 2 {
