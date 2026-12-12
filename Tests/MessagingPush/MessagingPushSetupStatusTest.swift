@@ -63,6 +63,7 @@ class MessagingPushSetupStatusTest: UnitTest {
 
         XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("SERVICE_NOT_AVAILABLE")))
         XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("INTERNAL_SERVER_ERROR")))
+        XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("InternalServerError")))
         XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("TIMEOUT")))
         XCTAssertFalse(MessagingPush.isTransientTokenError(serverError("AUTHENTICATION_FAILED")))
         XCTAssertFalse(MessagingPush.isTransientTokenError(serverError("Empty response.")))

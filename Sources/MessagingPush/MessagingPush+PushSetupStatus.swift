@@ -76,7 +76,7 @@ public extension MessagingPush {
         NSURLErrorInternationalRoamingOff,
         NSURLErrorDataNotAllowed
     ]
-    private static let transientFirebaseServerErrors: Set<String> = ["SERVICE_NOT_AVAILABLE", "INTERNAL_SERVER_ERROR", "TIMEOUT"]
+    private static let transientFirebaseServerErrors: Set<String> = ["SERVICE_NOT_AVAILABLE", "INTERNAL_SERVER_ERROR", "InternalServerError", "TIMEOUT"]
 }
 
 extension PushSetupStatus {
