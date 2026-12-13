@@ -21,10 +21,12 @@ public extension MessagingPush {
 }
 
 extension MessagingPush {
-    /// Registers the carousel category, which Apple asks apps to do for a content extension and which is harmless
-    /// without one, and marks the App Group so the carousel extension can check it names the app's.
+    /// In an app with the carousel extension, registers the carousel category, which Apple asks apps to do for a
+    /// content extension, and marks the App Group so the extension can check it names the app's. An app without the
+    /// extension is left as it is.
     @available(iOSApplicationExtension, unavailable)
     static func prepareForPushCarousels() {
+        guard DIGraphShared.shared.pushCarouselExtensionLookup.appHasCarouselExtension() else { return }
         let center = UNUserNotificationCenter.current()
         // Merged on the next main-queue turn, after the launch code that called initialize has set the app's own
         // categories. Read before that, the app's set would be missing from ours and ours would replace it.

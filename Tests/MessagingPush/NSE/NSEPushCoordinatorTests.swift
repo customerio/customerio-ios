@@ -443,6 +443,7 @@ class NSEPushCoordinatorTests: UnitTest {
     // MARK: - Carousel images
 
     func test_handle_givenCarouselFallbackImageTheSystemRefuses_expectNoCardImageTakesItsPlace() async throws {
+        try AppBundleFixture.useApp(withExtensions: ["PushCarousel": AppBundleFixture.carouselExtension], in: diGraphShared)
         let request = makeCIORequest(push: [
             "image": "https://cdn.example.com/fallback.png",
             "carousel": ["v": 1, "cards": [
@@ -472,6 +473,7 @@ class NSEPushCoordinatorTests: UnitTest {
     // MARK: - Expiry while images download
 
     func test_cancel_givenCarouselWithSomeImagesDownloaded_expectThoseImagesKept() async throws {
+        try AppBundleFixture.useApp(withExtensions: ["PushCarousel": AppBundleFixture.carouselExtension], in: diGraphShared)
         let request = makeCIORequest(push: [
             "image": "https://cdn.example.com/fallback.png",
             "carousel": ["v": 1, "cards": [
