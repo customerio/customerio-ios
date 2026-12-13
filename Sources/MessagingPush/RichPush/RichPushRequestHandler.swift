@@ -39,14 +39,14 @@ class RichPushRequestHandler {
     }
 
     /// The push's own image comes first, so the collapsed banner and any app without the carousel extension show the
-    /// marketer's fallback. A carousel's cards follow, for the carousel extension to show without downloading them.
-    /// Cards go only behind that image, so a push without one leaves them to the carousel extension.
+    /// marketer's fallback. In an app with the carousel extension, a carousel's cards follow, for the extension to show
+    /// without downloading them. Cards go only behind that image, so a push without one leaves them to the extension.
     private static func images(in push: PushNotification) -> [RichPushRequest.Image] {
         guard let fallbackImageText = push.cioImage, let fallbackImage = URL(string: fallbackImageText) else { return [] }
         var images: [RichPushRequest.Image] = [
             .init(attachmentIdentifier: "\(push.cioAttachmentsPrefix)\(String.random)", url: fallbackImage, fileType: .richPushImage)
         ]
-        if let carousel = PushCarousel(userInfo: push.data) {
+        if let carousel = PushCarousel(userInfo: push.data), DIGraphShared.shared.pushCarouselExtensionLookup.appHasCarouselExtension() {
             images += carousel.cards.indices.map {
                 .init(attachmentIdentifier: PushCarousel.attachmentIdentifier(forCard: $0), url: carousel.cards[$0].image, fileType: .pushCarouselCard)
             }

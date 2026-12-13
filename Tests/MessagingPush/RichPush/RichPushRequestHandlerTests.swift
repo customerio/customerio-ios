@@ -11,10 +11,11 @@ class RichPushRequestHandlerTests: UnitTest {
     private let card1Image = URL(string: "https://cdn.example.com/carousels/card-1.png")!
     private let card2Image = URL(string: "https://cdn.example.com/carousels/card-2.png")!
 
-    override func setUp() {
-        super.setUp()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
         httpClientMock = HttpClientMock()
         mockCollection.add(mocks: [httpClientMock])
+        try AppBundleFixture.useApp(withExtensions: ["PushCarousel": AppBundleFixture.carouselExtension], in: diGraphShared)
     }
 
     func test_startRequest_givenCarousel_expectFallbackImageFirstThenCardsInOrder() throws {
@@ -106,6 +107,22 @@ class RichPushRequestHandlerTests: UnitTest {
         let attachments = try XCTUnwrap(composed?.cioAttachments)
         XCTAssertEqual(attachments.map(\.localFileUrl), [localFile("card-1"), localFile("card-2")])
         XCTAssertEqual(attachments.last?.identifier, "cio_sdk_carousel_1")
+    }
+
+    func test_startRequest_givenAppWithoutCarouselExtension_expectOnlyFallbackImageDownloaded() throws {
+        try AppBundleFixture.useApp(withExtensions: ["NotificationService": AppBundleFixture.serviceExtension], in: diGraphShared)
+        httpClientMock.downloadFileClosure = { url, _, onComplete in
+            onComplete(self.localFile(url.deletingPathExtension().lastPathComponent))
+        }
+        var composed: PushNotification?
+
+        RichPushRequestHandler().startRequest(
+            push: carouselPush(payload: PushCarouselFixtures.payload("valid_two_cards_minimal")),
+            httpClient: httpClientMock
+        ) { composed = $0 }
+
+        XCTAssertEqual(httpClientMock.downloadFileReceivedInvocations.map(\.url), [fallbackImage])
+        XCTAssertEqual(composed?.cioAttachments.map(\.localFileUrl), [localFile("fallback")])
     }
 
     func test_startRequest_givenRefusedCarousel_expectOnlyFallbackImageDownloaded() {

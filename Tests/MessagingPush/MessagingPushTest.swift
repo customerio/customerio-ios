@@ -33,7 +33,8 @@ class MessagingPushTest: IntegrationTest {
         XCTAssertNotNil(MessagingPush.shared.installedNotificationCenterDelegate)
     }
 
-    func test_initialize_givenAppSetsItsCategoriesDuringLaunch_expectCarouselCategoryAddedToThem() {
+    func test_initialize_givenAppSetsItsCategoriesDuringLaunch_expectCarouselCategoryAddedToThem() throws {
+        try AppBundleFixture.useApp(withExtensions: ["PushCarousel": AppBundleFixture.carouselExtension], in: diGraphShared)
         let categories = categoriesAfterLaunch(appCategories: [
             UNNotificationCategory(identifier: "app.reply", actions: [], intentIdentifiers: [])
         ])
@@ -41,7 +42,8 @@ class MessagingPushTest: IntegrationTest {
         XCTAssertEqual(Set(categories.map(\.identifier)), ["app.reply", "io.customer.push.carousel.v1"])
     }
 
-    func test_initialize_givenAppSetsTheCarouselCategoryItself_expectAppsCategoryKept() {
+    func test_initialize_givenAppSetsTheCarouselCategoryItself_expectAppsCategoryKept() throws {
+        try AppBundleFixture.useApp(withExtensions: ["PushCarousel": AppBundleFixture.carouselExtension], in: diGraphShared)
         let categories = categoriesAfterLaunch(appCategories: [
             UNNotificationCategory(identifier: "io.customer.push.carousel.v1", actions: [], intentIdentifiers: [], options: .customDismissAction)
         ])
@@ -49,7 +51,8 @@ class MessagingPushTest: IntegrationTest {
         XCTAssertEqual(categories.map(\.options), [.customDismissAction])
     }
 
-    func test_initialize_expectAppGroupMarkedForTheCarouselExtension() {
+    func test_initialize_expectAppGroupMarkedForTheCarouselExtension() throws {
+        try AppBundleFixture.useApp(withExtensions: ["PushCarousel": AppBundleFixture.carouselExtension], in: diGraphShared)
         let appGroup = PushCarouselAppGroup(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         diGraphShared.override(value: appGroup, forType: PushCarouselAppGroup.self)
 
@@ -57,6 +60,22 @@ class MessagingPushTest: IntegrationTest {
 
         let marked = expectation(for: NSPredicate { _, _ in appGroup.isSharedWithApp }, evaluatedWith: nil)
         wait(for: [marked], timeout: 2)
+    }
+
+    func test_initialize_givenAppWithoutCarouselExtension_expectCategoriesAndAppGroupLeftAlone() throws {
+        try AppBundleFixture.useApp(withExtensions: ["NotificationService": AppBundleFixture.serviceExtension], in: diGraphShared)
+        let appGroup = PushCarouselAppGroup(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        diGraphShared.override(value: appGroup, forType: PushCarouselAppGroup.self)
+
+        let categories = categoriesAfterLaunch(appCategories: [
+            UNNotificationCategory(identifier: "app.reply", actions: [], intentIdentifiers: [])
+        ])
+        let utilityQueueDrained = expectation(description: "utility queue drained")
+        DispatchQueue.global(qos: .utility).async { utilityQueueDrained.fulfill() }
+        wait(for: [utilityQueueDrained], timeout: 1)
+
+        XCTAssertEqual(categories.map(\.identifier), ["app.reply"])
+        XCTAssertFalse(appGroup.isSharedWithApp)
     }
 
     func test_initialize_whenAutoTrackPushEventsIsFalse_thenNotificationDelegateIsNotInstalled() {
