@@ -51,6 +51,10 @@ enum ReservedActionUrl {
     /// The query keys reserved actions read. An escaped `&` (`%26`) right before one of them separates parameters.
     static let queryKeys = [nameParameter, propertiesParameter, valueParameter]
 
+    /// The full reserved URLs, as a marketer writes them in a message.
+    static var requestPushPermission: String { "\(scheme)://\(requestPushPermissionHost)" }
+    static var openNotificationSettings: String { "\(scheme)://\(openNotificationSettingsHost)" }
+
     /// The renderer's own scheme, and the action it uses to wrap a plain link.
     private static let gistLoadPagePrefix = "gist://loadpage?"
     private static let wrappedUrlParameter = "url"

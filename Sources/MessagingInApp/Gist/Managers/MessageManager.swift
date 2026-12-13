@@ -348,7 +348,11 @@ extension BaseMessageManager: EngineWebDelegate {
         // Only mark the message as loaded once
         if route == currentMessage.messageId, !isMessageLoaded {
             isMessageLoaded = true
-            if isMessageEmbed {
+            if !PushPrimerSkipRule.shouldDisplay(currentMessage, logger: logger) {
+                // The notification permission changed while the message loaded. Closed without a metric, so the
+                // message stays queued and the queue checks it again on the next permission change.
+                inAppMessageManager.dispatch(action: .dismissMessage(message: currentMessage, shouldLog: false, viaCloseAction: false))
+            } else if isMessageEmbed {
                 inAppMessageManager.dispatch(action: .displayMessage(message: currentMessage))
             } else if UIApplication.shared.applicationState == .active {
                 inAppMessageManager.dispatch(action: .displayMessage(message: currentMessage))

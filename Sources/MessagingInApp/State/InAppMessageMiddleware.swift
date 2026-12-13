@@ -199,9 +199,11 @@ func messageQueueProcessorMiddleware(logger: Logger) -> InAppMessageMiddleware {
             }
             .sorted { ($0.priority ?? Int.max) < ($1.priority ?? Int.max) }
 
-        // Split into modal and embedded messages
-        let modalMessages = notShownMessages.filter { !$0.isEmbedded }
-        let embeddedMessages = notShownMessages.filter(\.isEmbedded)
+        // Split into modal and embedded messages. A push primer the notification permission makes useless is held
+        // back here; it stays queued (dispatched below), so it is checked again when the permission changes.
+        let displayableMessages = notShownMessages.filter { PushPrimerSkipRule.shouldDisplay($0, logger: logger) }
+        let modalMessages = displayableMessages.filter { !$0.isEmbedded }
+        let embeddedMessages = displayableMessages.filter(\.isEmbedded)
 
         let isCurrentMessageLoading = state.modalMessageState.isLoading
         let isCurrentMessageDisplaying = state.modalMessageState.isDisplayed
