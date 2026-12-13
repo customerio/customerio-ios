@@ -14,8 +14,9 @@ struct PushCarouselExtensionLookup {
             : Bundle(url: processBundle)?.builtInPlugInsURL ?? processBundle.appendingPathComponent("PlugIns", isDirectory: true)
     }
 
-    /// Whether one of the app's extensions is a content extension for the carousel category. When the PlugIns folder
-    /// can't be read, the answer is yes, since an app with the extension would lose its carousel otherwise.
+    /// Whether one of the app's extensions is a content extension for the carousel category. Only a find counts, so a
+    /// PlugIns folder that can't be read means no: the extension downloads any card images the NSE didn't, and an app
+    /// can read its own bundle.
     func appHasCarouselExtension() -> Bool {
         let extensions: [URL]
         do {
@@ -23,8 +24,8 @@ struct PushCarouselExtensionLookup {
         } catch CocoaError.fileReadNoSuchFile {
             return false
         } catch {
-            DIGraphShared.shared.logger.error("Push carousel: couldn't look for the carousel extension, so carousels are handled as if the app has it.", nil, error)
-            return true
+            DIGraphShared.shared.logger.error("Push carousel: couldn't look for the carousel extension, so carousels are handled as if the app doesn't have it.", nil, error)
+            return false
         }
         return extensions.contains(where: Self.showsCarousels)
     }

@@ -45,12 +45,12 @@ class PushCarouselExtensionLookupTests: XCTestCase {
         XCTAssertTrue(PushCarouselExtensionLookup(processBundle: serviceExtension).appHasCarouselExtension())
     }
 
-    func test_appHasCarouselExtension_givenPlugInsFolderCannotBeRead_expectTrue() throws {
-        let app = try AppBundleFixture.make(extensions: ["NotificationService": AppBundleFixture.serviceExtension])
+    func test_appHasCarouselExtension_givenPlugInsFolderCannotBeRead_expectFalse() throws {
+        let app = try AppBundleFixture.make(extensions: ["PushCarousel": AppBundleFixture.carouselExtension])
         let plugIns = app.appendingPathComponent("PlugIns").path
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: plugIns)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: plugIns) }
 
-        XCTAssertTrue(PushCarouselExtensionLookup(processBundle: app).appHasCarouselExtension())
+        XCTAssertFalse(PushCarouselExtensionLookup(processBundle: app).appHasCarouselExtension())
     }
 }
