@@ -1,9 +1,10 @@
+// swiftlint:disable file_length
 import CioAnalytics
 import CioInternalCommon
 
 class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, BackgroundDeliveryCdpApiKeyProvider {
     let moduleConfig: DataPipelineConfigOptions
-    private let logger: Logger
+    let logger: Logger
     private let dataPipelinesLogger: DataPipelinesLogger
     let analytics: Analytics
     /// Every event and identity read goes through here, never `analytics` directly.
@@ -126,6 +127,8 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         eventBusHandler.addObserver(TrackInAppMetricEvent.self) { metric in
             DataPipelineLogTail.input("bus.inapp_metric", [("metric", metric.event), ("delivery", metric.deliveryID)]) { self.trackInAppMetric(deliveryID: metric.deliveryID, event: metric.event, metaData: metric.params) }
         }
+
+        subscribeToInAppActionEvents()
 
         eventBusHandler.addObserver(TrackGeofenceMetricEvent.self) { metric in
             DataPipelineLogTail.input("bus.geofence_transition", [("event", metric.trackEventName)]) { self.processGeofenceMetricEvent(metric) }

@@ -49,21 +49,7 @@ open class BaseMessageManager {
         self.engineWebProvider = diGraph.engineWebProvider
         self.logger = diGraph.logger
         self.deeplinkUtil = diGraph.deepLinkUtil
-        let inAppMessageManager = diGraph.inAppMessageManager
-        let logger = diGraph.logger
-        self.reservedActionRouter = ReservedActionRouter(
-            performer: ReservedActionPerformer(
-                pushPermissionActions: PushPermissionActions(
-                    system: DevicePushPermissionSystem(logger: logger),
-                    threadUtil: diGraph.threadUtil,
-                    logger: logger
-                )
-            ),
-            logger: logger,
-            dismiss: { message in
-                inAppMessageManager.dispatch(action: ReservedActionPolicy.dismissal(of: message))
-            }
-        )
+        self.reservedActionRouter = Self.makeReservedActionRouter(diGraph: diGraph)
 
         // Create engine
         let resolvedColorScheme = MessagingInAppImplementation.currentColorScheme.resolve(with: UITraitCollection.current)
@@ -98,6 +84,29 @@ open class BaseMessageManager {
         gistView.onTraitCollectionChange = { [weak self] traitCollection in
             self?.handleTraitCollectionChange(traitCollection)
         }
+    }
+
+    private static func makeReservedActionRouter(diGraph: DIGraphShared) -> ReservedActionRouter {
+        let inAppMessageManager = diGraph.inAppMessageManager
+        let logger = diGraph.logger
+        return ReservedActionRouter(
+            performer: ReservedActionPerformer(
+                pushPermissionActions: PushPermissionActions(
+                    system: DevicePushPermissionSystem(logger: logger),
+                    threadUtil: diGraph.threadUtil,
+                    logger: logger
+                ),
+                tapActions: TapActions(
+                    inAppMessageManager: inAppMessageManager,
+                    eventBusHandler: diGraph.eventBusHandler,
+                    logger: logger
+                )
+            ),
+            logger: logger,
+            dismiss: { message in
+                inAppMessageManager.dispatch(action: ReservedActionPolicy.dismissal(of: message))
+            }
+        )
     }
 
     private func subscribeToColorSchemeChanges() {

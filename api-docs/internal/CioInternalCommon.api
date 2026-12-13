@@ -653,6 +653,16 @@ public enum CioInternalCommon.SdkVersion {
 public extension CioInternalCommon.Seconds {
 	public fun func secondsFromDays(_ numberOfDays: Int) -> Seconds;
 }
+public final class CioInternalCommon.SetProfileAttributeInAppActionEvent {
+	public final val storageId: String;
+	public final val params: List<String : String>;
+	public final val timestamp: Date;
+	public final val userId: String;
+	public final val name: String;
+	public final val valueJson: String;
+	public var isPersistent: Boolean;
+	public fun init(storageId: String = UUID().uuidString, userId: String, name: String, valueJson: String, timestamp: Date = Date(), params: List<String: String> = List<:>);
+}
 public interface CioInternalCommon.SharedKeyValueStorage {
 	public fun func integer(_ key: KeyValueStorageKey) -> Int?;
 	public fun func setInt(_ value: Int?, forKey key: KeyValueStorageKey);
@@ -775,6 +785,16 @@ public final class CioInternalCommon.TrackGeofenceMetricEvent {
 	public final val visitDurationUncertaintySeconds: Int?;
 	public final val detectionSource: String?;
 	public fun init(storageId: String = UUID().uuidString, geofenceId: String, transition: GeofenceTransition, timestamp: Date = Date(), name: String?, transitionId: String, userId: String, geosetId: String? = nil, metadata: List<String: GeofenceMetadataValue>? = nil, params: List<String: String> = List<:>, visitId: String? = nil, enteredAt: Date? = nil, dwellThresholdSeconds: Int? = nil, dwellDurationSeconds: Int? = nil, visitDurationSeconds: Int? = nil, visitDurationUncertaintySeconds: Int? = nil, detectionSource: String? = nil);
+}
+public final class CioInternalCommon.TrackInAppActionEvent {
+	public final val storageId: String;
+	public final val params: List<String : String>;
+	public final val timestamp: Date;
+	public final val userId: String;
+	public final val name: String;
+	public final val propertiesJson: String?;
+	public var isPersistent: Boolean;
+	public fun init(storageId: String = UUID().uuidString, userId: String, name: String, propertiesJson: String?, timestamp: Date = Date(), params: List<String: String> = List<:>);
 }
 public final class CioInternalCommon.TrackInAppMetricEvent {
 	public final val storageId: String;

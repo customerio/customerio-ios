@@ -22,6 +22,7 @@ protocol ReservedActionPerforming {
 /// Runs each reserved action with its handler.
 struct ReservedActionPerformer: ReservedActionPerforming {
     let pushPermissionActions: PushPermissionActions
+    let tapActions: TapActions
 
     func perform(_ action: ReservedAction, message: Message) {
         switch action {
@@ -29,6 +30,10 @@ struct ReservedActionPerformer: ReservedActionPerforming {
             pushPermissionActions.requestPermission()
         case .openNotificationSettings:
             pushPermissionActions.openNotificationSettings()
+        case .trackEvent(let name, let properties):
+            tapActions.trackEvent(name: name, properties: properties)
+        case .setProfileAttribute(let name, let value):
+            tapActions.setProfileAttribute(name: name, value: value)
         }
     }
 }

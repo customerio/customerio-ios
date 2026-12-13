@@ -54,6 +54,8 @@ public enum EventTypesRegistry {
             ResetEvent.self,
             TrackMetricEvent.self,
             TrackInAppMetricEvent.self,
+            TrackInAppActionEvent.self,
+            SetProfileAttributeInAppActionEvent.self,
             TrackGeofenceMetricEvent.self,
             RegisterDeviceTokenEvent.self,
             DeleteDeviceTokenEvent.self,
@@ -160,6 +162,55 @@ public struct TrackInAppMetricEvent: EventRepresentable {
         self.deliveryID = deliveryID
         self.event = event
         self.timestamp = timestamp
+    }
+}
+
+/// An event an in-app message button asks DataPipeline to track (`customerio://track-event`).
+/// DataPipeline tracks it only while `userId` is still the identified profile. Not persisted: an event nobody
+/// handles right away is dropped rather than replayed later, possibly for another profile.
+public struct TrackInAppActionEvent: EventRepresentable {
+    public let storageId: String
+    public let params: [String: String]
+    public let timestamp: Date
+    /// The profile identified when the button was tapped.
+    public let userId: String
+    public let name: String
+    /// The event properties as a JSON object, or nil for none.
+    public let propertiesJson: String?
+
+    public var isPersistent: Bool { false }
+
+    public init(storageId: String = UUID().uuidString, userId: String, name: String, propertiesJson: String?, timestamp: Date = Date(), params: [String: String] = [:]) {
+        self.storageId = storageId
+        self.params = params
+        self.timestamp = timestamp
+        self.userId = userId
+        self.name = name
+        self.propertiesJson = propertiesJson
+    }
+}
+
+/// A profile attribute an in-app message button asks DataPipeline to set (`customerio://set-profile-attribute`).
+/// DataPipeline sets it only while `userId` is still the identified profile. Not persisted, like `TrackInAppActionEvent`.
+public struct SetProfileAttributeInAppActionEvent: EventRepresentable {
+    public let storageId: String
+    public let params: [String: String]
+    public let timestamp: Date
+    /// The profile identified when the button was tapped.
+    public let userId: String
+    public let name: String
+    /// The attribute value as a JSON literal: `true` stays a boolean, `42` a number, `"text"` a string.
+    public let valueJson: String
+
+    public var isPersistent: Bool { false }
+
+    public init(storageId: String = UUID().uuidString, userId: String, name: String, valueJson: String, timestamp: Date = Date(), params: [String: String] = [:]) {
+        self.storageId = storageId
+        self.params = params
+        self.timestamp = timestamp
+        self.userId = userId
+        self.name = name
+        self.valueJson = valueJson
     }
 }
 
