@@ -80,12 +80,11 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         buildCardView()
         buildArrows()
 
-        let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(showNextCard))
-        swipeLeft.direction = .left
-        let swipeRight = UISwipeGestureRecognizer(target: self, action: #selector(showPreviousCard))
-        swipeRight.direction = .right
-        view.addGestureRecognizer(swipeLeft)
-        view.addGestureRecognizer(swipeRight)
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(cardSwiped))
+            swipe.direction = direction
+            view.addGestureRecognizer(swipe)
+        }
         cardView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(openCurrentCard)))
 
         configureAccessibility()
@@ -146,6 +145,12 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
             }
         }
         extensionContext?.performNotificationDefaultAction()
+    }
+
+    /// A swipe toward the leading edge shows the next card, which in right-to-left languages is a swipe to the right.
+    @objc func cardSwiped(_ swipe: UISwipeGestureRecognizer) {
+        let towardLeadingEdge = (swipe.direction == .left) == (view.effectiveUserInterfaceLayoutDirection == .leftToRight)
+        if towardLeadingEdge { showNextCard() } else { showPreviousCard() }
     }
 
     @objc private func showNextCard() {
@@ -295,16 +300,6 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         view.setNeedsLayout()
         view.layoutIfNeeded()
     }
-
-    /// The card's size on screen: 2:1 across the view, inside its margins.
-    private var cardImageSize: CGSize {
-        let width = max(view.bounds.width, 320) - 24
-        return CGSize(width: width, height: width / 2)
-    }
-
-    private var screenScale: CGFloat {
-        view.window?.screen.scale ?? 3
-    }
 }
 
 // MARK: - Layout
@@ -373,8 +368,8 @@ private extension PushCarouselViewController {
 
     func buildArrows() {
         for (button, symbol, label, action) in [
-            (previousButton, "chevron.left", "Previous card", #selector(showPreviousCard)),
-            (nextButton, "chevron.right", "Next card", #selector(showNextCard))
+            (previousButton, "chevron.backward", "Previous card", #selector(showPreviousCard)),
+            (nextButton, "chevron.forward", "Next card", #selector(showNextCard))
         ] {
             button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)), for: .normal)
             button.tintColor = .white

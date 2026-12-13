@@ -2,6 +2,16 @@ import ImageIO
 import UIKit
 
 extension PushCarouselViewController {
+    /// The card's size on screen: 2:1 across the view, inside its margins.
+    var cardImageSize: CGSize {
+        let width = max(view.bounds.width, 320) - 24
+        return CGSize(width: width, height: width / 2)
+    }
+
+    var screenScale: CGFloat {
+        view.window?.screen.scale ?? 3
+    }
+
     /// The image at `file` drawn at the card's size, centre-cropped when it isn't 2:1, so each card costs the same
     /// memory whatever its source.
     static func cardImage(atFile file: URL, size: CGSize, scale: CGFloat) -> UIImage? {

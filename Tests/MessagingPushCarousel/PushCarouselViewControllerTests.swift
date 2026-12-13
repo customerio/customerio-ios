@@ -79,6 +79,29 @@ class PushCarouselViewControllerTests: XCTestCase {
         XCTAssertEqual(viewController.titleLabel.text, "Rain jackets")
     }
 
+    func test_swipe_givenLeftToRightLanguage_expectSwipeLeftShowsNextCard() throws {
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+
+        try swipe(.left)
+        XCTAssertEqual(viewController.titleLabel.text, "Rain jackets")
+
+        try swipe(.right)
+        try swipe(.right)
+        XCTAssertEqual(viewController.titleLabel.text, "Weekend bags")
+    }
+
+    func test_swipe_givenRightToLeftLanguage_expectSwipeLeftShowsPreviousCard() throws {
+        viewController.view.semanticContentAttribute = .forceRightToLeft
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+
+        try swipe(.left)
+        XCTAssertEqual(viewController.titleLabel.text, "Weekend bags")
+
+        try swipe(.right)
+        try swipe(.right)
+        XCTAssertEqual(viewController.titleLabel.text, "Rain jackets")
+    }
+
     func test_tapCard_expectAppSeesThatCardForThisNotification() {
         viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
         tap(viewController.nextButton)
@@ -275,6 +298,12 @@ class PushCarouselViewControllerTests: XCTestCase {
         let nothingExpected = expectation(description: "nothing expected")
         nothingExpected.isInverted = true
         wait(for: [nothingExpected], timeout: 0.5)
+    }
+
+    /// Runs the view's own recognizer for swipes toward `direction`.
+    private func swipe(_ direction: UISwipeGestureRecognizer.Direction) throws {
+        let swipes = viewController.view.gestureRecognizers?.compactMap { $0 as? UISwipeGestureRecognizer }
+        try viewController.cardSwiped(XCTUnwrap(swipes?.first { $0.direction == direction }))
     }
 
     private func imageFile(pixelWidth: Int, pixelHeight: Int) throws -> URL {
