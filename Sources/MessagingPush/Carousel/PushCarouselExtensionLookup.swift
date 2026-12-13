@@ -8,10 +8,10 @@ struct PushCarouselExtensionLookup {
 
     /// `processBundle` is this process's bundle: the app's own, or one of its extensions', which sit in its PlugIns folder.
     init(processBundle: URL) {
-        let appBundle = processBundle.pathExtension == "appex"
-            ? processBundle.deletingLastPathComponent().deletingLastPathComponent()
-            : processBundle
-        self.plugIns = appBundle.appendingPathComponent("PlugIns", isDirectory: true)
+        // Foundation knows where an app keeps its PlugIns folder, which a Mac Catalyst app keeps inside `Contents`.
+        self.plugIns = processBundle.pathExtension == "appex"
+            ? processBundle.deletingLastPathComponent()
+            : Bundle(url: processBundle)?.builtInPlugInsURL ?? processBundle.appendingPathComponent("PlugIns", isDirectory: true)
     }
 
     /// Whether one of the app's extensions is a content extension for the carousel category. When the PlugIns folder
