@@ -1,0 +1,71 @@
+import CioInternalCommon
+import Foundation
+
+/// Product defaults for reserved actions, each decided here only.
+enum ReservedActionPolicy {
+    /// The message closes once a reserved action has run.
+    static let dismissesMessageAfterAction = true
+}
+
+/// Runs a reserved action, or tells the caller the action is not one.
+protocol ReservedActionPerforming {
+    /// Runs `action`, tapped in `message`.
+    func perform(_ action: ReservedAction, message: Message)
+}
+
+/// Runs each reserved action with its handler.
+struct ReservedActionPerformer: ReservedActionPerforming {
+    let pushPermissionActions: PushPermissionActions
+
+    func perform(_ action: ReservedAction, message: Message) {
+        switch action {
+        case .requestPushPermission:
+            pushPermissionActions.requestPermission()
+        case .openNotificationSettings:
+            pushPermissionActions.openNotificationSettings()
+        }
+    }
+}
+
+/// Takes the reserved `customerio://` actions out of the in-app tap path and runs them in the SDK.
+///
+/// One router serves one message display (it lives as long as its message manager), so it runs the first reserved
+/// tap of that display and ignores the rest, which can arrive before the message has closed.
+final class ReservedActionRouter {
+    private let performer: ReservedActionPerforming
+    private let logger: Logger
+    private let dismiss: (Message) -> Void
+    private let hasHandledReservedAction = Synchronized(false)
+
+    init(performer: ReservedActionPerforming, logger: Logger, dismiss: @escaping (Message) -> Void) {
+        self.performer = performer
+        self.logger = logger
+        self.dismiss = dismiss
+    }
+
+    /// Handles `action` when it is a reserved URL and returns true; the caller then stops. Returns false for every
+    /// other action, which the caller handles as before.
+    ///
+    /// `recordTap` records the tap the same way a normal button tap is recorded (click metric, listener callback).
+    /// It runs for the first reserved tap only, so a repeat tap records nothing.
+    func route(action: String, message: Message, recordTap: () -> Void) -> Bool {
+        guard let reservedAction = ReservedAction(action: action) else { return false }
+
+        let isFirstTap = !hasHandledReservedAction.atomicSetAndFetch(true)
+        guard isFirstTap else {
+            logger.logWithModuleTag(
+                "Reserved action \(reservedAction) ignored: a reserved action already ran for message \(message.describeForLogs)",
+                level: .info
+            )
+            return true
+        }
+
+        logger.logWithModuleTag("Reserved action \(reservedAction) tapped in message \(message.describeForLogs)", level: .info)
+        recordTap()
+        performer.perform(reservedAction, message: message)
+        if ReservedActionPolicy.dismissesMessageAfterAction {
+            dismiss(message)
+        }
+        return true
+    }
+}
