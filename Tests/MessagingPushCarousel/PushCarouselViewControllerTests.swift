@@ -47,6 +47,27 @@ class PushCarouselViewControllerTests: XCTestCase {
         XCTAssertEqual(viewController.cardView.accessibilityValue, "Card 1 of 3")
     }
 
+    func test_show_givenCardWithoutText_expectVoiceOverReadsThePushTitleAndPosition() {
+        viewController.show(content(userInfo: carouselPayload(textlessCards: [1])), requestIdentifier: "request-1")
+
+        tap(viewController.nextButton)
+
+        XCTAssertEqual(viewController.cardView.accessibilityLabel, "This week's picks")
+        XCTAssertEqual(viewController.cardView.accessibilityValue, "Card 2 of 3")
+    }
+
+    func test_arrows_expectTouchTargetsOfAtLeast44Points() {
+        viewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+
+        viewController.view.layoutIfNeeded()
+
+        for arrow in [viewController.previousButton, viewController.nextButton] {
+            XCTAssertGreaterThanOrEqual(arrow.bounds.width, 44)
+            XCTAssertGreaterThanOrEqual(arrow.bounds.height, 44)
+        }
+    }
+
     func test_arrows_expectCardsWrapAroundAtBothEnds() {
         viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
 
@@ -262,9 +283,9 @@ class PushCarouselViewControllerTests: XCTestCase {
         viewController.appGroup = PushCarouselAppGroup(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     }
 
-    /// The carousel with the images of `brokenCards` (0-based) answered with an HTTP error, and those of `slowCards` never
-    /// answered.
-    private func carouselPayload(brokenCards: Set<Int> = [], slowCards: Set<Int> = []) -> [AnyHashable: Any] {
+    /// The carousel with the images of `brokenCards` (0-based) answered with an HTTP error, those of `slowCards` never
+    /// answered, and `textlessCards` without a title or subtitle.
+    private func carouselPayload(brokenCards: Set<Int> = [], slowCards: Set<Int> = [], textlessCards: Set<Int> = []) -> [AnyHashable: Any] {
         var payload = carouselPayload
         var push = (payload["CIO"] as? [String: Any])?["push"] as? [String: Any] ?? [:]
         var carousel = push["carousel"] as? [String: Any] ?? [:]
@@ -272,6 +293,10 @@ class PushCarouselViewControllerTests: XCTestCase {
             var card = card
             if brokenCards.contains(index) { card["image"] = "https://cdn.example.com/broken-\(index).png" }
             if slowCards.contains(index) { card["image"] = "https://cdn.example.com/slow-\(index).png" }
+            if textlessCards.contains(index) {
+                card["title"] = nil
+                card["subtitle"] = nil
+            }
             return card
         }
         carousel["cards"] = cards

@@ -183,7 +183,10 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         titleLabel.text = card.title ?? " "
         subtitleLabel.text = card.subtitle ?? " "
         cardBadge.text = "\(position + 1) / \(shownCards.count)"
-        cardView.accessibilityLabel = [card.title, card.subtitle].compactMap { $0 }.joined(separator: ", ")
+        // A card without text reads as the push it's in, so VoiceOver has more to say than its position.
+        let cardText = [card.title, card.subtitle].compactMap { $0 }
+        let pushText = [content?.title, content?.body].compactMap { $0 }.first { !$0.isEmpty }
+        cardView.accessibilityLabel = cardText.isEmpty ? pushText : cardText.joined(separator: ", ")
         cardView.accessibilityValue = "Card \(position + 1) of \(shownCards.count)"
 
         imageView.image = images[index]
@@ -376,14 +379,15 @@ private extension PushCarouselViewController {
             button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)), for: .normal)
             button.tintColor = .white
             button.backgroundColor = Self.overlayBackground
-            button.layer.cornerRadius = 20
+            button.layer.cornerRadius = 22
             button.accessibilityLabel = label
             button.addTarget(self, action: action, for: .touchUpInside)
             button.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(button)
             NSLayoutConstraint.activate([
-                button.widthAnchor.constraint(equalToConstant: 40),
-                button.heightAnchor.constraint(equalToConstant: 40),
+                // Apple's smallest touch target.
+                button.widthAnchor.constraint(equalToConstant: 44),
+                button.heightAnchor.constraint(equalToConstant: 44),
                 button.centerYAnchor.constraint(equalTo: imageView.centerYAnchor)
             ])
         }
