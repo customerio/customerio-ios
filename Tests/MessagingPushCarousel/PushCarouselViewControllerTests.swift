@@ -191,6 +191,17 @@ class PushCarouselViewControllerTests: XCTestCase {
         }
     }
 
+    func test_cardImage_givenVeryTallImage_expectDecodedNoLargerThanTwiceTheCard() throws {
+        let file = try imageFile(pixelWidth: 400, pixelHeight: 8000)
+        let card = CGSize(width: 320, height: 160)
+
+        let decoded = try XCTUnwrap(PushCarouselViewController.decodedCardImage(atFile: file, size: card, scale: 3))
+
+        XCTAssertLessThanOrEqual(max(decoded.width, decoded.height), 1920)
+        XCTAssertEqual(Double(decoded.height) / Double(decoded.width), 20, accuracy: 1)
+        XCTAssertEqual(PushCarouselViewController.cardImage(atFile: file, size: card, scale: 3)?.size, card)
+    }
+
     func test_show_givenAttachedCardImageThatDoesNotDecode_expectDownloadedImageShown() throws {
         let file = try pngImageFile(color: .red)
         let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_0", url: file)
@@ -264,6 +275,18 @@ class PushCarouselViewControllerTests: XCTestCase {
         let nothingExpected = expectation(description: "nothing expected")
         nothingExpected.isInverted = true
         wait(for: [nothingExpected], timeout: 0.5)
+    }
+
+    private func imageFile(pixelWidth: Int, pixelHeight: Int) throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let png = UIGraphicsImageRenderer(size: CGSize(width: pixelWidth, height: pixelHeight), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(context.format.bounds)
+        }.pngData()
+        try XCTUnwrap(png).write(to: file)
+        return file
     }
 
     /// A 40 × 40 image, green in its top and bottom 8 rows and red between, so a centre crop to 2:1 shows only red.
