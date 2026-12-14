@@ -340,6 +340,9 @@ private extension PushCarouselViewController {
         imageView.addSubview(spinner)
         [cardView, contentStack, cardBadge, spinner].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
 
+        // Below required, so the stack can collapse the image when the fallback has none.
+        let imageAspect = imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 0.5)
+        imageAspect.priority = .required - 1
         NSLayoutConstraint.activate([
             cardView.topAnchor.constraint(equalTo: view.topAnchor),
             cardView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -348,7 +351,7 @@ private extension PushCarouselViewController {
             contentStack.topAnchor.constraint(equalTo: cardView.topAnchor, constant: 12),
             contentStack.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 12),
             contentStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -12),
-            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 0.5),
+            imageAspect,
             cardBadge.topAnchor.constraint(equalTo: imageView.topAnchor, constant: 10),
             cardBadge.trailingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: -10),
             cardBadge.heightAnchor.constraint(equalToConstant: 20),

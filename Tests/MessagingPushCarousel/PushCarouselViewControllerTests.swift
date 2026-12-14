@@ -214,6 +214,24 @@ class PushCarouselViewControllerTests: XCTestCase {
         }
     }
 
+    func test_show_givenCarousel_expectImageAt2To1() {
+        viewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
+
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        viewController.view.layoutIfNeeded()
+
+        XCTAssertEqual(viewController.imageView.frame.height, viewController.imageView.frame.width / 2, accuracy: 0.5)
+    }
+
+    func test_show_givenFallbackWithoutImage_expectNoSpaceKeptForTheImage() {
+        viewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
+
+        viewController.show(content(userInfo: [:]), requestIdentifier: "request-1")
+        viewController.view.layoutIfNeeded()
+
+        XCTAssertEqual(viewController.imageView.frame.height, 0)
+    }
+
     func test_cardImage_givenVeryTallImage_expectDecodedNoLargerThanTwiceTheCard() throws {
         let file = try imageFile(pixelWidth: 400, pixelHeight: 8000)
         let card = CGSize(width: 320, height: 160)
