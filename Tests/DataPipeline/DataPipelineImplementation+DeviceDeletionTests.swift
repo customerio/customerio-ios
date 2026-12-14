@@ -129,7 +129,7 @@ class DataPipelineDeviceDeletionTests: IntegrationTest {
         XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.userId), [newProfile])
     }
 
-    func test_deviceUpdatesAndDeletes_givenManyThreads_expectNoDeadlock() {
+    func test_deviceUpdatesAndDeletes_givenManyThreads_expectNoDeadlockAndDeleteLast() {
         let loadsFinished = expectation(description: "attribute loads finished")
         loadsFinished.expectedFulfillmentCount = 100
         // Loads finish on another thread, as reading notification settings does in the app
@@ -144,15 +144,21 @@ class DataPipelineDeviceDeletionTests: IntegrationTest {
         let recorder = DeviceEventRecorder()
         _ = customerIO.add(plugin: recorder)
 
-        DispatchQueue.concurrentPerform(iterations: 200) { index in
-            if index.isMultiple(of: 2) {
-                customerIO.setDeviceAttributes(["index": index])
-            } else {
-                customerIO.deleteDeviceToken()
+        // Off the test thread, so a deadlock fails the wait instead of hanging the run
+        let callsFinished = expectation(description: "calls finished")
+        let customerIO: CustomerIO = customerIO
+        DispatchQueue.global().async {
+            DispatchQueue.concurrentPerform(iterations: 200) { index in
+                if index.isMultiple(of: 2) {
+                    customerIO.setDeviceAttributes(["index": index])
+                } else {
+                    customerIO.deleteDeviceToken()
+                }
             }
+            customerIO.deleteDeviceToken()
+            callsFinished.fulfill()
         }
-        customerIO.deleteDeviceToken()
-        wait(for: [loadsFinished], timeout: 10)
+        wait(for: [callsFinished, loadsFinished], timeout: 10)
 
         XCTAssertEqual(recorder.deviceEvents.wrappedValue.last, "Device Deleted")
     }
