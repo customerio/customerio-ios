@@ -36,10 +36,13 @@ extension PushCarouselViewController {
         }
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber).map({ CGFloat(truncating: $0) }),
-              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber).map({ CGFloat(truncating: $0) }),
-              width > 0, height > 0
+              let pixelWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber).map({ CGFloat(truncating: $0) }),
+              let pixelHeight = (properties[kCGImagePropertyPixelHeight] as? NSNumber).map({ CGFloat(truncating: $0) }),
+              pixelWidth > 0, pixelHeight > 0
         else { return nil }
+        // A photo stored sideways says so in its orientation (5 to 8), and the thumbnail below comes out turned upright.
+        let sideways = ((properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5
+        let (width, height) = sideways ? (pixelHeight, pixelWidth) : (pixelWidth, pixelHeight)
 
         let fill = min(max(size.width * scale / width, size.height * scale / height), 1)
         let longestEdge = min(max(width, height) * fill, 2 * max(size.width, size.height) * scale)

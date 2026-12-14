@@ -1,5 +1,6 @@
 @_spi(Internal) @testable import CioMessagingPush
 @testable import CioMessagingPushCarousel
+import ImageIO
 import SharedTests
 import UIKit
 import UserNotifications
@@ -232,6 +233,17 @@ class PushCarouselViewControllerTests: XCTestCase {
         XCTAssertEqual(viewController.imageView.frame.height, 0)
     }
 
+    func test_cardImage_givenSidewaysPhoto_expectDecodedWideEnoughToFillTheCard() throws {
+        // Stored 2000 × 1500 and marked to turn a quarter, so it shows 1500 wide and 2000 tall.
+        let file = try imageFile(pixelWidth: 2000, pixelHeight: 1500, orientation: .right)
+        let card = CGSize(width: 320, height: 160)
+
+        let decoded = try XCTUnwrap(PushCarouselViewController.decodedCardImage(atFile: file, size: card, scale: 3))
+
+        XCTAssertGreaterThanOrEqual(decoded.width, 960)
+        XCTAssertLessThan(decoded.width, decoded.height)
+    }
+
     func test_cardImage_givenVeryTallImage_expectDecodedNoLargerThanTwiceTheCard() throws {
         let file = try imageFile(pixelWidth: 400, pixelHeight: 8000)
         let card = CGSize(width: 320, height: 160)
@@ -324,15 +336,18 @@ class PushCarouselViewControllerTests: XCTestCase {
         try viewController.cardSwiped(XCTUnwrap(swipes?.first { $0.direction == direction }))
     }
 
-    private func imageFile(pixelWidth: Int, pixelHeight: Int) throws -> URL {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+    /// A red JPEG of that many pixels, with `orientation` in its metadata.
+    private func imageFile(pixelWidth: Int, pixelHeight: Int, orientation: CGImagePropertyOrientation = .up) throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let png = UIGraphicsImageRenderer(size: CGSize(width: pixelWidth, height: pixelHeight), format: format).image { context in
+        let image = UIGraphicsImageRenderer(size: CGSize(width: pixelWidth, height: pixelHeight), format: format).image { context in
             UIColor.red.setFill()
             context.fill(context.format.bounds)
-        }.pngData()
-        try XCTUnwrap(png).write(to: file)
+        }
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(file as CFURL, "public.jpeg" as CFString, 1, nil))
+        try CGImageDestinationAddImage(destination, XCTUnwrap(image.cgImage), [kCGImagePropertyOrientation: orientation.rawValue] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
         return file
     }
 
