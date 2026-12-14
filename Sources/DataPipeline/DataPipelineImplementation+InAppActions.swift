@@ -15,34 +15,48 @@ extension DataPipelineImplementation {
         }
     }
 
-    /// Tracks the event an in-app button asked for, if the profile that tapped it is still the identified one.
+    /// Tracks the event an in-app button asked for, for the profile that tapped it, if that profile is still the
+    /// identified one. The event is written pinned to that profile and the tap time, so a later identify can't move it.
     func trackInAppAction(_ event: TrackInAppActionEvent) {
-        guard registeredUserId == event.userId else {
-            logger.info("In-app action event \(event.name) ignored: the profile that tapped it is no longer identified")
-            return
-        }
-        var properties: [String: Any]?
+        guard isStillIdentified(event.userId, action: "event \(event.name)") else { return }
+        var properties: JSON?
         if let propertiesJson = event.propertiesJson {
-            guard let object = Self.jsonValue(propertiesJson) as? [String: Any] else {
+            guard let object = Self.jsonValue(propertiesJson) as? [String: Any], let json = try? JSON(object) else {
                 logger.error("In-app action event \(event.name) ignored: properties are not a JSON object")
                 return
             }
-            properties = object
+            properties = json
         }
-        track(name: event.name, properties: properties)
+        var trackEvent = TrackEvent(event: event.name, properties: properties)
+        trackEvent.userId = event.userId
+        trackEvent.timestamp = event.timestamp.string(format: .iso8601WithMilliseconds)
+        segment.process(event: trackEvent)
     }
 
-    /// Sets the profile attribute an in-app button asked for, if the profile that tapped it is still the identified one.
+    /// Sets the profile attribute an in-app button asked for, on the profile that tapped it, if that profile is still
+    /// the identified one. Written pinned to that profile and the tap time, like `trackInAppAction`.
     func setProfileAttributeFromInAppAction(_ event: SetProfileAttributeInAppActionEvent) {
-        guard registeredUserId == event.userId else {
-            logger.info("In-app action attribute \(event.name) ignored: the profile that tapped it is no longer identified")
-            return
-        }
-        guard let value = Self.jsonValue(event.valueJson) else {
+        guard isStillIdentified(event.userId, action: "attribute \(event.name)") else { return }
+        guard let value = Self.jsonValue(event.valueJson), let traits = try? JSON([event.name: value]) else {
             logger.error("In-app action attribute \(event.name) ignored: the value is not valid JSON")
             return
         }
-        setProfileAttributes([event.name: value])
+        var identifyEvent = IdentifyEvent(userId: event.userId, traits: traits)
+        identifyEvent.timestamp = event.timestamp.string(format: .iso8601WithMilliseconds)
+        segment.process(event: identifyEvent)
+    }
+
+    /// True when a user is identified and it is the one that tapped. False after a logout or a user switch.
+    private func isStillIdentified(_ tappingUserId: String, action: String) -> Bool {
+        guard let current = registeredUserId, !current.isEmpty else {
+            logger.info("In-app action \(action) ignored: no profile is identified now")
+            return false
+        }
+        guard current == tappingUserId else {
+            logger.info("In-app action \(action) ignored: another profile is identified now")
+            return false
+        }
+        return true
     }
 
     private static func jsonValue(_ json: String) -> Any? {

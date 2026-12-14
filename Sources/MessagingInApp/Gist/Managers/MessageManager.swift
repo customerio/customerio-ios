@@ -97,7 +97,7 @@ open class BaseMessageManager {
                     logger: logger
                 ),
                 tapActions: TapActions(
-                    inAppMessageManager: inAppMessageManager,
+                    identifiedUserId: { diGraph.getOptional(DataPipelineTracking.self)?.registeredUserId },
                     eventBusHandler: diGraph.eventBusHandler,
                     logger: logger
                 )

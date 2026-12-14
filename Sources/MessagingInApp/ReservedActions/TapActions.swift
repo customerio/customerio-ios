@@ -56,7 +56,8 @@ struct TapActionRejection: Error, Equatable {
 /// Runs `customerio://track-event` and `customerio://set-profile-attribute` by posting an event that DataPipeline
 /// handles, the same way in-app metrics reach it. Logs names only, never values.
 struct TapActions {
-    let inAppMessageManager: InAppMessageManager
+    /// The identified user's ID right now, nil when anonymous. Read synchronously when the button is tapped.
+    let identifiedUserId: () -> String?
     let eventBusHandler: EventBusHandler
     let logger: Logger
 
@@ -71,7 +72,7 @@ struct TapActions {
         case .failure(let rejection):
             return ignore("track-event \(name)", rejection.reason)
         }
-        withIdentifiedProfile("track-event \(name)") { [eventBusHandler] userId in
+        withIdentifiedProfile("track-event \(name)") { userId in
             eventBusHandler.postEvent(TrackInAppActionEvent(userId: userId, name: name, propertiesJson: propertiesJson))
         }
     }
@@ -83,22 +84,20 @@ struct TapActions {
         guard let valueJson = TapActionPolicy.valueJson(value) else {
             return ignore("set-profile-attribute \(name)", "the value is missing")
         }
-        withIdentifiedProfile("set-profile-attribute \(name)") { [eventBusHandler] userId in
+        withIdentifiedProfile("set-profile-attribute \(name)") { userId in
             eventBusHandler.postEvent(SetProfileAttributeInAppActionEvent(userId: userId, name: name, valueJson: valueJson))
         }
     }
 
-    private func withIdentifiedProfile(_ description: String, _ body: @escaping (String) -> Void) {
-        let logger = logger
-        inAppMessageManager.fetchState { state in
-            guard let userId = state.userId, !userId.isEmpty else {
-                guard TapActionPolicy.requiresIdentifiedProfile else { return }
-                logger.logWithModuleTag("Reserved action \(description) ignored: the profile is not identified", level: .info)
-                return
-            }
-            logger.logWithModuleTag("Reserved action \(description): sending to DataPipeline", level: .info)
-            body(userId)
+    /// Runs `body` with the user identified at the moment of the tap, so the action stays theirs even if another
+    /// profile is identified before it is delivered.
+    private func withIdentifiedProfile(_ description: String, _ body: (String) -> Void) {
+        guard let userId = identifiedUserId(), !userId.isEmpty else {
+            guard TapActionPolicy.requiresIdentifiedProfile else { return }
+            return ignore(description, "the profile is not identified")
         }
+        logger.logWithModuleTag("Reserved action \(description): sending to DataPipeline", level: .info)
+        body(userId)
     }
 
     private func ignore(_ description: String, _ reason: String) {

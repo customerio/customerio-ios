@@ -6,14 +6,23 @@ import SharedTests
 import XCTest
 
 class TapActionsTests: UnitTest {
-    private let inAppMessageManagerMock = InAppMessageManagerMock()
+    /// The identified user DataPipeline reports right now; tests change it to switch or log out.
+    private var identifiedUserId: String?
+    private var identityReadCount = 0
     private let eventBusHandlerMock = EventBusHandlerMock()
     private var actions: TapActions!
 
     override func setUp() {
         super.setUp()
         givenProfile(userId: "user-1")
-        actions = TapActions(inAppMessageManager: inAppMessageManagerMock, eventBusHandler: eventBusHandlerMock, logger: log)
+        actions = TapActions(
+            identifiedUserId: { [unowned self] in
+                identityReadCount += 1
+                return identifiedUserId
+            },
+            eventBusHandler: eventBusHandlerMock,
+            logger: log
+        )
     }
 
     // MARK: - ReservedAction parsing
@@ -142,11 +151,27 @@ class TapActionsTests: UnitTest {
         XCTAssertFalse(eventBusHandlerMock.postEventCalled)
     }
 
+    // The user is read when the button is tapped, and the event carries it, even if another user is identified (or
+    // the user logs out) right after, before the event is delivered.
+    func test_trackEvent_givenUserSwitchedRightAfterTap_expectEventPinnedToTappingUser() {
+        actions.trackEvent(name: "wishlist_added", properties: nil)
+        givenProfile(userId: "user-2")
+
+        XCTAssertEqual(postedEvent(TrackInAppActionEvent.self)?.userId, "user-1")
+    }
+
+    func test_setProfileAttribute_givenLogoutRightAfterTap_expectEventPinnedToTappingUser() {
+        actions.setProfileAttribute(name: "plan", value: "gold")
+        givenProfile(userId: nil)
+
+        XCTAssertEqual(postedEvent(SetProfileAttributeInAppActionEvent.self)?.userId, "user-1")
+    }
+
     func test_setProfileAttribute_givenReservedName_expectNothingPosted() {
         actions.setProfileAttribute(name: "email", value: #""blocked@example.com""#)
 
         XCTAssertFalse(eventBusHandlerMock.postEventCalled)
-        XCTAssertFalse(inAppMessageManagerMock.fetchStateCalled, "rejected before the profile is read")
+        XCTAssertEqual(identityReadCount, 0, "rejected before the profile is read")
     }
 
     func test_setProfileAttribute_givenMissingValue_expectNothingPosted() {
@@ -165,10 +190,7 @@ class TapActionsTests: UnitTest {
     // MARK: - Helpers
 
     private func givenProfile(userId: String?) {
-        inAppMessageManagerMock.fetchStateClosure = { completion in
-            completion(InAppMessageState(userId: userId, anonymousId: userId == nil ? "anonymous-1" : nil))
-            return Task { InAppMessageState() }
-        }
+        identifiedUserId = userId
     }
 
     private func postedEvent<E: EventRepresentable>(_ type: E.Type) -> E? {

@@ -216,6 +216,7 @@ public extension CioInternalCommon.DIGraphShared {
 }
 public interface CioInternalCommon.DataPipelineTracking {
 	public var isUserIdentified: Boolean;
+	public var registeredUserId: String?;
 	public var apiKey: String;
 	public var region: Region;
 	public fun func track(name: String, properties: List<String: Any>);

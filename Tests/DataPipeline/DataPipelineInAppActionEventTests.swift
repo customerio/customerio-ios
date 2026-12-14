@@ -100,6 +100,45 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
         XCTAssertTrue(outputReader.identifyEvents.isEmpty)
     }
 
+    func test_trackInAppActionEvent_givenLoggedOutBeforeDelivery_expectIgnored() async {
+        customerIO.identify(userId: "user-1")
+        customerIO.clearIdentify()
+        outputReader.resetPlugin()
+
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: nil))
+
+        XCTAssertNil(trackEvent(named: "wishlist_added"))
+    }
+
+    func test_setProfileAttributeInAppActionEvent_givenLoggedOutBeforeDelivery_expectIgnored() async {
+        customerIO.identify(userId: "user-1")
+        customerIO.clearIdentify()
+        outputReader.resetPlugin()
+
+        await eventBusHandler.postEventAndWait(SetProfileAttributeInAppActionEvent(userId: "user-1", name: "plan", valueJson: "1"))
+
+        XCTAssertTrue(outputReader.identifyEvents.isEmpty)
+    }
+
+    // The write is pinned to the tapping user and the tap time, not re-read from the current state when it is sent.
+    func test_inAppActionEvents_expectWrittenPinnedToTapTime() async throws {
+        customerIO.identify(userId: "user-1")
+        outputReader.resetPlugin()
+        let tapTime = Date(timeIntervalSince1970: 1700000000)
+        let expected = tapTime.string(format: .iso8601WithMilliseconds)
+
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: nil, timestamp: tapTime))
+        await eventBusHandler.postEventAndWait(SetProfileAttributeInAppActionEvent(userId: "user-1", name: "plan", valueJson: "1", timestamp: tapTime))
+
+        let trackEvent = try XCTUnwrap(trackEvent(named: "wishlist_added"))
+        XCTAssertEqual(trackEvent.userId, "user-1")
+        XCTAssertEqual(trackEvent.timestamp, expected)
+        let identifyEvent = try XCTUnwrap(outputReader.identifyEvents.last)
+        XCTAssertEqual(identifyEvent.userId, "user-1")
+        XCTAssertEqual(identifyEvent.timestamp, expected)
+        XCTAssertEqual(identifyEvent.traits?.dictionaryValue?["plan"] as? Int, 1)
+    }
+
     private func trackEvent(named name: String) -> TrackEvent? {
         outputReader.events.compactMap { $0 as? TrackEvent }.last { $0.event == name }
     }
