@@ -54,11 +54,11 @@ enum PushPrimerSkipRule {
     static func shouldDisplay(_ message: Message, logger: Logger) -> Bool {
         guard !message.isEmbedded, let role = isPrimer(message) else { return true }
 
-        let permission = PushPermissionCache.lastKnown
+        let permission = PushPermissionCache.current
         let display = shouldDisplay(role: role, permission: permission)
         if !display {
             logger.logWithModuleTag(
-                "Skipping push \(role) message \(message.describeForLogs): notification permission is \(permission.map { "\($0)" } ?? "not read yet")",
+                "Skipping push \(role) message \(message.describeForLogs): notification permission is \(permission.map { "\($0)" } ?? "being read")",
                 level: .info
             )
         }
@@ -69,7 +69,16 @@ enum PushPrimerSkipRule {
 /// The last notification permission read, for the queue processor, which can't wait for an async read.
 /// Refreshed by `PushPermissionMonitor`.
 enum PushPermissionCache {
+    /// The permission the last accepted read returned.
     @Atomic static var lastKnown: PushPermissionState?
+    /// True while a read has started and not come back. The user may have just changed the permission in Settings.
+    @Atomic static var isReading = false
+
+    /// The permission the skip rule decides with: nil, so primers and win-backs wait, until the first read and
+    /// while a newer read is in flight.
+    static var current: PushPermissionState? {
+        isReading ? nil : lastKnown
+    }
 }
 
 /// Decodes `encodedMessageHtml`: base64 of zlib- or gzip-wrapped DEFLATE, which the renderer inflates with pako.

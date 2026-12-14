@@ -249,3 +249,8 @@ private func gzipBase64(_ html: String) -> String {
     let trailer: [UInt8] = [0, 0, 0, 0, UInt8(size & 0xFF), UInt8(size >> 8 & 0xFF), UInt8(size >> 16 & 0xFF), UInt8(size >> 24 & 0xFF)]
     return Data(header + rawDeflate(html) + trailer).base64EncodedString()
 }
+
+/// A modal message whose HTML holds `link`, encoded the way the queue delivers it.
+func primerMessage(link: String, queueId: String) -> Message {
+    message(encodedHtml: zlibBase64(link), queueId: queueId)
+}

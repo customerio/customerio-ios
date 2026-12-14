@@ -13,6 +13,7 @@ final class PushPermissionMonitor {
     private let logger: Logger
     private let notificationCenter: NotificationCenter
     private var observer: NSObjectProtocol?
+    private let readGeneration = Synchronized(0)
 
     init(
         system: PushPermissionSystem,
@@ -44,20 +45,39 @@ final class PushPermissionMonitor {
         }
     }
 
+    /// Reads the permission. Primers and win-backs wait while the read is in flight, and only the newest read is
+    /// accepted, so a slow earlier read can't bring back a permission the user just changed in Settings.
     func refresh() {
-        system.fetchPermission { [logger, inAppMessageManager] permission in
+        let generation = readGeneration.mutating { value -> Int in
+            value += 1
+            PushPermissionCache.isReading = true
+            return value
+        }
+        system.fetchPermission { [weak self] permission in
+            self?.accept(permission, fromRead: generation)
+        }
+    }
+
+    private func accept(_ permission: PushPermissionState, fromRead generation: Int) {
+        let outcome: (accepted: Bool, previous: PushPermissionState?) = readGeneration.mutating { latest in
+            guard generation == latest else { return (false, nil) }
             let previous = PushPermissionCache.lastKnown
             PushPermissionCache.lastKnown = permission
-            guard previous != permission else { return }
-
+            PushPermissionCache.isReading = false
+            return (true, previous)
+        }
+        guard outcome.accepted else {
+            logger.logWithModuleTag("Notification permission read \(generation) ignored: a newer read is in flight", level: .debug)
+            return
+        }
+        let previous = outcome.previous
+        if previous != permission {
             logger.logWithModuleTag(
                 "Notification permission: \(previous.map { "\($0)" } ?? "not read") -> \(permission)",
                 level: .info
             )
-            inAppMessageManager.fetchState { state in
-                guard !state.messagesInQueue.isEmpty else { return }
-                inAppMessageManager.dispatch(action: .processMessageQueue(messages: Array(state.messagesInQueue)))
-            }
         }
+        // Primers and win-backs that arrived during the read were held back: check the queue as it is now.
+        inAppMessageManager.dispatch(action: .reprocessMessageQueue)
     }
 }

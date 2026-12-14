@@ -176,14 +176,28 @@ func messageMetricsMiddleware(logger: Logger, logManager: LogManager, anonymousM
     }
 }
 
+/// The messages a queue action asks to process, or nil when there is nothing to process.
+/// `reprocessMessageQueue` reads the queue as it is in this store turn, never an older snapshot.
+private func queueToProcess(_ action: InAppMessageAction, state: InAppMessageState) -> (messages: [Message], streamKey: QueueFetchKey?)? {
+    switch action {
+    // Skipped when it has no messages or is a previous identity's (the reducer drops it)
+    case .processMessageQueue(let messages, let streamKey) where !messages.isEmpty && !action.isFromPreviousIdentity(state):
+        return (messages, streamKey)
+    case .reprocessMessageQueue where !state.messagesInQueue.isEmpty:
+        return (Array(state.messagesInQueue), nil)
+    default:
+        return nil
+    }
+}
+
 func messageQueueProcessorMiddleware(logger: Logger) -> InAppMessageMiddleware {
     middleware { dispatch, getState, next, action in
-        // Continue to next middleware if action is not processMessageQueue, has no messages or is a previous identity's (the reducer drops it)
-        guard case .processMessageQueue(let messages, let streamKey) = action, !messages.isEmpty, !action.isFromPreviousIdentity(getState()) else {
+        let state = getState()
+        guard let queue = queueToProcess(action, state: state) else {
             return next(action)
         }
+        let (messages, streamKey) = (queue.messages, queue.streamKey)
 
-        let state = getState()
         // Filter out messages with valid queueId that have not been shown yet and sort by priority
         let notShownMessages = messages
             .filter { message in
