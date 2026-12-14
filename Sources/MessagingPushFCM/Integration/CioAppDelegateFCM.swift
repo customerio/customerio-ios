@@ -45,7 +45,10 @@ open class CioAppDelegate: CioProviderAgnosticAppDelegate, FirebaseServiceDelega
     ) {
         super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
 
-        guard config?().autoFetchDeviceToken ?? false else { return }
+        guard config?().autoFetchDeviceToken ?? false else {
+            MessagingPushFCM.shared.confirmStoredFirebaseToken()
+            return
+        }
 
         MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: deviceToken) { [weak self, messagingPushFCM] registration, tokenType in
             guard let self = self else { return }

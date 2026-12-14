@@ -412,6 +412,54 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
+    // MARK: - Auto-fetch off: Firebase doesn't send its cached token again once it has the APNs token
+
+    private func registerForRemoteNotificationsWithAutoFetchOff() {
+        let appDelegate = CioAppDelegate(
+            messagingPush: MessagingPush.shared,
+            config: { MessagingPushConfigBuilder().autoFetchDeviceToken(false).build() },
+            logger: DIGraphShared.shared.logger
+        )
+        appDelegate.application(UIApplication.shared, didRegisterForRemoteNotificationsWithDeviceToken: Data([0x01]))
+    }
+
+    func test_registerForRemoteNotifications_givenAutoFetchOffAndStoredTokenAndApnsToken_expectStatusOk() {
+        globalDataStoreMock.underlyingPushSetupStatus = .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+        globalDataStoreMock.underlyingPushDeviceToken = "cached-token"
+        globalDataStoreMock.underlyingPushDeviceTokenType = .token
+        // Set by the app or Firebase's own app delegate proxy, before the SDK's handler runs
+        firebaseService.apnsToken = Data([0x01])
+
+        registerForRemoteNotificationsWithAutoFetchOff()
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+        XCTAssertEqual(firebaseService.fetchTokenCallCount, 0)
+    }
+
+    func test_registerForRemoteNotifications_givenAutoFetchOffAndNoFirebaseApnsToken_expectFailureKept() {
+        let failure = PushSetupStatus.noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+        globalDataStoreMock.underlyingPushSetupStatus = failure
+        globalDataStoreMock.underlyingPushDeviceToken = "cached-token"
+        globalDataStoreMock.underlyingPushDeviceTokenType = .token
+
+        registerForRemoteNotificationsWithAutoFetchOff()
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, failure)
+        XCTAssertTrue(postedSetupStatusEvents.isEmpty)
+    }
+
+    func test_registerForRemoteNotifications_givenAutoFetchOffAndNoStoredToken_expectFailureKept() {
+        let failure = PushSetupStatus.noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000")
+        globalDataStoreMock.underlyingPushSetupStatus = failure
+        firebaseService.apnsToken = Data([0x01])
+
+        registerForRemoteNotificationsWithAutoFetchOff()
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, failure)
+        XCTAssertTrue(postedSetupStatusEvents.isEmpty)
+    }
+
     func test_registerDeviceToken_givenNilFcmToken_expectNothingReported() {
         globalDataStoreMock.underlyingPushSetupStatus = .ok
 
