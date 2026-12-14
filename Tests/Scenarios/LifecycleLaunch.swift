@@ -21,8 +21,9 @@ import UIKit
 enum LifecycleLaunch {
     static func finish(capture: HandOffCapture) {
         let analytics = DataPipeline.shared.analytics
-        analytics.add(plugin: LifecycleEventCapture(capture: capture))
-        LifecycleEventCapture.recordAtIssue(in: analytics)
+        let lifecycle = LifecycleEventCapture(capture: capture)
+        analytics.add(plugin: lifecycle)
+        LifecycleEventCapture.recordAtIssue(lifecycle, in: analytics)
         #if canImport(UIKit)
         NotificationCenter.default.post(name: UIApplication.didFinishLaunchingNotification, object: nil)
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -53,17 +54,18 @@ final class LifecycleEventCapture: EventPlugin {
     let type = PluginType.before
     weak var analytics: Analytics?
 
-    /// Segment's startup queue (a `before` plugin added when `Analytics` is built) holds every event
-    /// until Segment is running and then processes them again. Behind it, this plugin would record
-    /// Segment's launch events only on their second pass, after hand-offs the SDK made later (its
-    /// Application Foregrounded among them). Moving the queue behind this plugin records each event
-    /// on its first pass; the second pass of the same event (same message id) is skipped.
-    static func recordAtIssue(in analytics: Analytics) {
+    /// Segment's startup queue (the first `before` plugin, added when `Analytics` is built) holds every
+    /// event until Segment is running and then processes it again from the top. Behind it, this plugin
+    /// would record Segment's launch events only on their second pass, after hand-offs the SDK made
+    /// later (its Application Foregrounded among them). Only this plugin moves ahead of the queue: it
+    /// records each event on its first pass and skips the second (same message id), while the SDK's own
+    /// `before` plugins stay behind the queue and see each event once, as on a device.
+    static func recordAtIssue(_ capture: LifecycleEventCapture, in analytics: Analytics) {
         guard let before = analytics.timeline.plugins[.before] else { return }
-        for queue in before.plugins where queue is StartupQueue {
-            before.remove(plugin: queue)
-            before.add(plugin: queue)
-        }
+        // Segment keeps the array's storage private, so the rest are taken out and added back in order
+        let behind = before.plugins.filter { $0 !== capture }
+        behind.forEach { before.remove(plugin: $0) }
+        behind.forEach { before.add(plugin: $0) }
     }
 
     private let recorded = Synchronized(Set<String>())
