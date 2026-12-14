@@ -98,6 +98,7 @@ open class BaseMessageManager {
                 ),
                 tapActions: TapActions(
                     identifiedUserId: { diGraph.getOptional(DataPipelineTracking.self)?.registeredUserId },
+                    now: { diGraph.dateUtil.now },
                     eventBusHandler: diGraph.eventBusHandler,
                     logger: logger
                 )

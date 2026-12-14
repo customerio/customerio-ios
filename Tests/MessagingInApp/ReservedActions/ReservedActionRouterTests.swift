@@ -39,6 +39,20 @@ class ReservedActionRouterTests: UnitTest {
         XCTAssertEqual(dismissed, [message])
     }
 
+    // Recording the tap calls the app's action listener, which could change the identified profile, so the action
+    // reads what it needs first and runs after.
+    func test_route_givenReservedAction_expectPreparedBeforeTapRecordedAndRunAfter() {
+        var steps: [String] = []
+        performer.onPrepare = { _ in steps.append("prepare") }
+
+        _ = router.route(action: "customerio://request-push-permission", message: message) {
+            steps.append("recordTap(performed: \(self.performer.performed.count))")
+        }
+
+        XCTAssertEqual(steps, ["prepare", "recordTap(performed: 0)"])
+        XCTAssertEqual(performer.performed, [.requestPushPermission])
+    }
+
     func test_route_givenLoadPageWrappedReservedAction_expectRun() {
         let handled = router.route(action: "gist://loadPage?url=customerio://open-notification-settings", message: message) {}
 
@@ -100,9 +114,15 @@ final class ReservedActionPerformerSpy: ReservedActionPerforming {
         return _performed
     }
 
-    func perform(_ action: ReservedAction, message: Message) {
-        lock.lock()
-        _performed.append(action)
-        lock.unlock()
+    /// Called when an action is prepared, before the work it returns runs.
+    var onPrepare: (ReservedAction) -> Void = { _ in }
+
+    func prepare(_ action: ReservedAction, message: Message) -> () -> Void {
+        onPrepare(action)
+        return { [self] in
+            lock.lock()
+            _performed.append(action)
+            lock.unlock()
+        }
     }
 }

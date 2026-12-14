@@ -15,8 +15,9 @@ enum ReservedActionPolicy {
 
 /// Runs a reserved action, or tells the caller the action is not one.
 protocol ReservedActionPerforming {
-    /// Runs `action`, tapped in `message`.
-    func perform(_ action: ReservedAction, message: Message)
+    /// Reads what `action`, tapped in `message`, needs from the moment of the tap (such as the identified profile and
+    /// the time), and returns the work that runs it.
+    func prepare(_ action: ReservedAction, message: Message) -> () -> Void
 }
 
 /// Runs each reserved action with its handler.
@@ -24,16 +25,16 @@ struct ReservedActionPerformer: ReservedActionPerforming {
     let pushPermissionActions: PushPermissionActions
     let tapActions: TapActions
 
-    func perform(_ action: ReservedAction, message: Message) {
+    func prepare(_ action: ReservedAction, message: Message) -> () -> Void {
         switch action {
         case .requestPushPermission:
-            pushPermissionActions.requestPermission()
+            return { [pushPermissionActions] in pushPermissionActions.requestPermission() }
         case .openNotificationSettings:
-            pushPermissionActions.openNotificationSettings()
+            return { [pushPermissionActions] in pushPermissionActions.openNotificationSettings() }
         case .trackEvent(let name, let properties):
-            tapActions.trackEvent(name: name, properties: properties)
+            return tapActions.prepareTrackEvent(name: name, properties: properties)
         case .setProfileAttribute(let name, let value):
-            tapActions.setProfileAttribute(name: name, value: value)
+            return tapActions.prepareSetProfileAttribute(name: name, value: value)
         }
     }
 }
@@ -72,8 +73,10 @@ final class ReservedActionRouter {
         }
 
         logger.logWithModuleTag("Reserved action \(reservedAction.describeForLogs) tapped in message \(message.describeForLogs)", level: .info)
+        // Read before the tap is recorded: recording calls the app's listener, which could identify another profile.
+        let runAction = performer.prepare(reservedAction, message: message)
         recordTap()
-        performer.perform(reservedAction, message: message)
+        runAction()
         if ReservedActionPolicy.dismissesMessageAfterAction {
             dismiss(message)
         }

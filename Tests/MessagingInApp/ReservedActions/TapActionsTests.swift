@@ -9,6 +9,8 @@ class TapActionsTests: UnitTest {
     /// The identified user DataPipeline reports right now; tests change it to switch or log out.
     private var identifiedUserId: String?
     private var identityReadCount = 0
+    /// The time TapActions reads; tests move it to tell the tap time from a later time.
+    private var currentTime = Date(timeIntervalSince1970: 1700000000)
     private let eventBusHandlerMock = EventBusHandlerMock()
     private var actions: TapActions!
 
@@ -20,6 +22,7 @@ class TapActionsTests: UnitTest {
                 identityReadCount += 1
                 return identifiedUserId
             },
+            now: { [unowned self] in currentTime },
             eventBusHandler: eventBusHandlerMock,
             logger: log
         )
@@ -125,7 +128,7 @@ class TapActionsTests: UnitTest {
     // MARK: - TapActions
 
     func test_trackEvent_givenIdentifiedProfile_expectEventPostedWithUserId() {
-        actions.trackEvent(name: "wishlist_added", properties: #"{"category":"sneakers"}"#)
+        actions.prepareTrackEvent(name: "wishlist_added", properties: #"{"category":"sneakers"}"#)()
 
         let event = postedEvent(TrackInAppActionEvent.self)
         XCTAssertEqual(event?.userId, "user-1")
@@ -134,7 +137,7 @@ class TapActionsTests: UnitTest {
     }
 
     func test_setProfileAttribute_givenIdentifiedProfile_expectEventPostedWithJsonValue() {
-        actions.setProfileAttribute(name: "interest_sneakers", value: "true")
+        actions.prepareSetProfileAttribute(name: "interest_sneakers", value: "true")()
 
         let event = postedEvent(SetProfileAttributeInAppActionEvent.self)
         XCTAssertEqual(event?.userId, "user-1")
@@ -145,8 +148,8 @@ class TapActionsTests: UnitTest {
     func test_tapActions_givenAnonymousProfile_expectNothingPosted() {
         givenProfile(userId: nil)
 
-        actions.trackEvent(name: "wishlist_added", properties: nil)
-        actions.setProfileAttribute(name: "plan", value: "gold")
+        actions.prepareTrackEvent(name: "wishlist_added", properties: nil)()
+        actions.prepareSetProfileAttribute(name: "plan", value: "gold")()
 
         XCTAssertFalse(eventBusHandlerMock.postEventCalled)
     }
@@ -154,35 +157,75 @@ class TapActionsTests: UnitTest {
     // The user is read when the button is tapped, and the event carries it, even if another user is identified (or
     // the user logs out) right after, before the event is delivered.
     func test_trackEvent_givenUserSwitchedRightAfterTap_expectEventPinnedToTappingUser() {
-        actions.trackEvent(name: "wishlist_added", properties: nil)
+        actions.prepareTrackEvent(name: "wishlist_added", properties: nil)()
         givenProfile(userId: "user-2")
 
         XCTAssertEqual(postedEvent(TrackInAppActionEvent.self)?.userId, "user-1")
     }
 
     func test_setProfileAttribute_givenLogoutRightAfterTap_expectEventPinnedToTappingUser() {
-        actions.setProfileAttribute(name: "plan", value: "gold")
+        actions.prepareSetProfileAttribute(name: "plan", value: "gold")()
         givenProfile(userId: nil)
 
         XCTAssertEqual(postedEvent(SetProfileAttributeInAppActionEvent.self)?.userId, "user-1")
     }
 
+    // The profile and the time are read when the action is prepared, at the tap, not when the prepared work runs.
+    func test_prepare_givenUserSwitchedBeforeTheWorkRuns_expectTappingUserAndTapTime() {
+        let tapTime = currentTime
+        let trackEvent = actions.prepareTrackEvent(name: "wishlist_added", properties: nil)
+        let setAttribute = actions.prepareSetProfileAttribute(name: "plan", value: "gold")
+        givenProfile(userId: "user-2")
+        currentTime = tapTime.addingTimeInterval(60)
+
+        trackEvent()
+        setAttribute()
+
+        XCTAssertEqual(postedEvent(TrackInAppActionEvent.self)?.userId, "user-1")
+        XCTAssertEqual(postedEvent(TrackInAppActionEvent.self)?.timestamp, tapTime)
+        XCTAssertEqual(postedEvent(SetProfileAttributeInAppActionEvent.self)?.userId, "user-1")
+        XCTAssertEqual(postedEvent(SetProfileAttributeInAppActionEvent.self)?.timestamp, tapTime)
+    }
+
+    // Recording the tap calls the app's action listener, which could identify another profile (or log out). The
+    // action still belongs to the user who tapped, at the time they tapped.
+    func test_route_givenAppListenerIdentifiesAnotherProfile_expectEventPinnedToTappingUserAndTapTime() {
+        let tapTime = currentTime
+        let router = ReservedActionRouter(
+            performer: ReservedActionPerformer(
+                pushPermissionActions: PushPermissionActions(system: PushPermissionSystemFake(), threadUtil: threadUtilStub, logger: log),
+                tapActions: actions
+            ),
+            logger: log,
+            dismiss: { _ in }
+        )
+
+        let handled = router.route(action: "customerio://set-profile-attribute?name=plan&value=%22gold%22", message: Message(messageId: "message-1", queueId: "queue-1")) {
+            self.givenProfile(userId: "user-2")
+            self.currentTime = tapTime.addingTimeInterval(60)
+        }
+
+        XCTAssertTrue(handled)
+        XCTAssertEqual(postedEvent(SetProfileAttributeInAppActionEvent.self)?.userId, "user-1")
+        XCTAssertEqual(postedEvent(SetProfileAttributeInAppActionEvent.self)?.timestamp, tapTime)
+    }
+
     func test_setProfileAttribute_givenReservedName_expectNothingPosted() {
-        actions.setProfileAttribute(name: "email", value: #""blocked@example.com""#)
+        actions.prepareSetProfileAttribute(name: "email", value: #""blocked@example.com""#)()
 
         XCTAssertFalse(eventBusHandlerMock.postEventCalled)
         XCTAssertEqual(identityReadCount, 0, "rejected before the profile is read")
     }
 
     func test_setProfileAttribute_givenMissingValue_expectNothingPosted() {
-        actions.setProfileAttribute(name: "plan", value: nil)
+        actions.prepareSetProfileAttribute(name: "plan", value: nil)()
 
         XCTAssertFalse(eventBusHandlerMock.postEventCalled)
     }
 
     func test_trackEvent_givenEmptyNameOrInvalidProperties_expectNothingPosted() {
-        actions.trackEvent(name: "", properties: nil)
-        actions.trackEvent(name: "wishlist_added", properties: "[1, 2]")
+        actions.prepareTrackEvent(name: "", properties: nil)()
+        actions.prepareTrackEvent(name: "wishlist_added", properties: "[1, 2]")()
 
         XCTAssertFalse(eventBusHandlerMock.postEventCalled)
     }

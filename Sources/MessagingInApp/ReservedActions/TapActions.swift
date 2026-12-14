@@ -55,13 +55,19 @@ struct TapActionRejection: Error, Equatable {
 
 /// Runs `customerio://track-event` and `customerio://set-profile-attribute` by posting an event that DataPipeline
 /// handles, the same way in-app metrics reach it. Logs names only, never values.
+///
+/// Each `prepare` method checks the action and reads the tapping profile and the tap time right away, then returns
+/// the work that posts the event. The router calls it before the tap is recorded: recording the tap calls the app's
+/// listener, which could identify another profile.
 struct TapActions {
-    /// The identified user's ID right now, nil when anonymous. Read synchronously when the button is tapped.
+    /// The identified user's ID right now, nil when anonymous.
     let identifiedUserId: () -> String?
+    /// The time right now.
+    let now: () -> Date
     let eventBusHandler: EventBusHandler
     let logger: Logger
 
-    func trackEvent(name: String, properties: String?) {
+    func prepareTrackEvent(name: String, properties: String?) -> () -> Void {
         if let reason = TapActionPolicy.eventNameRejection(name) {
             return ignore("track-event", reason)
         }
@@ -72,35 +78,40 @@ struct TapActions {
         case .failure(let rejection):
             return ignore("track-event \(name)", rejection.reason)
         }
-        withIdentifiedProfile("track-event \(name)") { userId in
-            eventBusHandler.postEvent(TrackInAppActionEvent(userId: userId, name: name, propertiesJson: propertiesJson))
+        return whenIdentified("track-event \(name)") { [eventBusHandler] userId, tapTime in
+            eventBusHandler.postEvent(TrackInAppActionEvent(userId: userId, name: name, propertiesJson: propertiesJson, timestamp: tapTime))
         }
     }
 
-    func setProfileAttribute(name: String, value: String?) {
+    func prepareSetProfileAttribute(name: String, value: String?) -> () -> Void {
         if let reason = TapActionPolicy.attributeNameRejection(name) {
             return ignore("set-profile-attribute \(name)", reason)
         }
         guard let valueJson = TapActionPolicy.valueJson(value) else {
             return ignore("set-profile-attribute \(name)", "the value is missing")
         }
-        withIdentifiedProfile("set-profile-attribute \(name)") { userId in
-            eventBusHandler.postEvent(SetProfileAttributeInAppActionEvent(userId: userId, name: name, valueJson: valueJson))
+        return whenIdentified("set-profile-attribute \(name)") { [eventBusHandler] userId, tapTime in
+            eventBusHandler.postEvent(SetProfileAttributeInAppActionEvent(userId: userId, name: name, valueJson: valueJson, timestamp: tapTime))
         }
     }
 
-    /// Runs `body` with the user identified at the moment of the tap, so the action stays theirs even if another
-    /// profile is identified before it is delivered.
-    private func withIdentifiedProfile(_ description: String, _ body: (String) -> Void) {
+    /// Reads the user identified at the moment of the tap, and the tap time, and returns the work that runs `post`
+    /// with them, so the action stays that user's even if another profile is identified before it is delivered.
+    private func whenIdentified(_ description: String, _ post: @escaping (String, Date) -> Void) -> () -> Void {
+        let tapTime = now()
         guard let userId = identifiedUserId(), !userId.isEmpty else {
-            guard TapActionPolicy.requiresIdentifiedProfile else { return }
+            guard TapActionPolicy.requiresIdentifiedProfile else { return {} }
             return ignore(description, "the profile is not identified")
         }
-        logger.logWithModuleTag("Reserved action \(description): sending to DataPipeline", level: .info)
-        body(userId)
+        return { [logger] in
+            logger.logWithModuleTag("Reserved action \(description): sending to DataPipeline", level: .info)
+            post(userId, tapTime)
+        }
     }
 
-    private func ignore(_ description: String, _ reason: String) {
+    /// Logs why the action is ignored, and returns no work.
+    private func ignore(_ description: String, _ reason: String) -> () -> Void {
         logger.logWithModuleTag("Reserved action \(description) ignored: \(reason)", level: .info)
+        return {}
     }
 }

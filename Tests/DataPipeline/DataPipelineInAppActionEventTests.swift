@@ -139,6 +139,25 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
         XCTAssertEqual(identifyEvent.traits?.dictionaryValue?["plan"] as? Int, 1)
     }
 
+    // `process` adds neither, so each write sets its own: a message ID the server can drop a re-sent copy by, and the
+    // anonymous ID of the tapping user's session, read with the identity check.
+    func test_inAppActionEvents_expectOwnMessageIdAndCurrentAnonymousId() async throws {
+        customerIO.identify(userId: "user-1")
+        let anonymousId = analytics.anonymousId
+        outputReader.resetPlugin()
+
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: nil))
+        await eventBusHandler.postEventAndWait(SetProfileAttributeInAppActionEvent(userId: "user-1", name: "plan", valueJson: "1"))
+        await eventBusHandler.postEventAndWait(SetProfileAttributeInAppActionEvent(userId: "user-1", name: "plan", valueJson: "2"))
+
+        let events: [RawEvent] = try [XCTUnwrap(trackEvent(named: "wishlist_added"))] + outputReader.identifyEvents
+        XCTAssertEqual(events.count, 3)
+        let messageIds = events.compactMap(\.messageId)
+        XCTAssertEqual(messageIds.count, 3, "every write has a message ID")
+        XCTAssertEqual(Set(messageIds).count, 3, "message IDs are unique per write")
+        XCTAssertEqual(events.map(\.anonymousId), Array(repeating: anonymousId, count: 3))
+    }
+
     private func trackEvent(named name: String) -> TrackEvent? {
         outputReader.events.compactMap { $0 as? TrackEvent }.last { $0.event == name }
     }
