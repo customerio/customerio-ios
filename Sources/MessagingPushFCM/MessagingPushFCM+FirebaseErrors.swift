@@ -24,7 +24,11 @@ extension MessagingPushFCM {
             return installationsHTTPStatus(of: error).map { $0 == 429 || (500 ... 599).contains($0) } ?? false
         case firebaseMessagingErrorDomain:
             // Timeout, Network, OperationInProgress, or a server error Firebase passes through as code 0
-            return [3, 4, 5].contains(error.code) || (error.code == 0 && transientFirebaseServerErrors.contains(error.localizedFailureReason ?? ""))
+            guard error.code != 0 else {
+                return transientFirebaseServerErrors.contains(error.localizedFailureReason ?? "")
+                    || fidRegistrationHTTPStatus(of: error).map { $0 == 429 || (500 ... 599).contains($0) } ?? false
+            }
+            return [3, 4, 5].contains(error.code)
         default:
             return MessagingPush.isNetworkError(error)
         }
@@ -37,6 +41,14 @@ extension MessagingPushFCM {
         guard error.responds(to: selector) else { return nil }
 
         return (error.perform(selector)?.takeUnretainedValue() as? HTTPURLResponse)?.statusCode
+    }
+
+    /// The HTTP status of a failed FID registration, which FCM passes as "Server returned status code <status>: <body>".
+    fileprivate static func fidRegistrationHTTPStatus(of error: NSError) -> Int? {
+        let prefix = "Server returned status code "
+        guard let reason = error.localizedFailureReason, reason.hasPrefix(prefix) else { return nil }
+
+        return Int(reason.dropFirst(prefix.count).prefix(while: \.isNumber))
     }
 
     fileprivate static let firebaseInstallationsErrorDomain = "com.firebase.installations"
@@ -73,14 +85,15 @@ extension PushSetupStatus {
     }
 
     /// `domain:code`, plus the server's error code that FCM passes as the failure reason, as on Android,
-    /// or the HTTP status of an Installations server error.
+    /// or the HTTP status of a failed FID registration or Installations request.
     private static func firebaseDetail(for error: NSError) -> String {
         let detail = "\(error.domain):\(error.code)"
         guard error.code == 0 else { return detail }
 
         switch error.domain {
         case MessagingPushFCM.firebaseMessagingErrorDomain:
-            return serverErrorCode(of: error).map { "\(detail):\($0)" } ?? detail
+            let suffix = serverErrorCode(of: error) ?? MessagingPushFCM.fidRegistrationHTTPStatus(of: error).map(String.init)
+            return suffix.map { "\(detail):\($0)" } ?? detail
         case MessagingPushFCM.firebaseInstallationsErrorDomain:
             return MessagingPushFCM.installationsHTTPStatus(of: error).map { "\(detail):\($0)" } ?? detail
         default:

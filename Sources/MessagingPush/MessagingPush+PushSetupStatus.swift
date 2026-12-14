@@ -13,9 +13,12 @@ public extension MessagingPush {
         reportPushSetupFailure(PushSetupStatus(failure: error, fallback: .apnsRegistrationFailed))
     }
 
-    /// Saves a push setup failure and sends it if it changed.
+    /// Saves a push setup failure and sends it if it changed, except `service_unavailable` while a token is stored.
     @_spi(Internal)
     func reportPushSetupFailure(_ status: PushSetupStatus) {
+        // A stored token keeps working through an outage, e.g. an offline launch that must refresh a stale FCM cache
+        if case .noToken(reason: .serviceUnavailable, _) = status, globalDataStore.pushDeviceToken != nil { return }
+
         if savePushSetupStatus(status) {
             postPushSetupStatusChanged()
         }
@@ -46,11 +49,18 @@ public extension MessagingPush {
         // APNs and Firebase callbacks arrive on different threads
         Self.pushSetupStatusLock.withLock {
             let previous = globalDataStore.pushSetupStatus
-            guard previous != status else { return false }
+            guard previous != status, !Self.isOutageOverConfigFailure(status, previous: previous) else { return false }
 
             globalDataStore.pushSetupStatus = status
             return previous != nil || status != .ok
         }
+    }
+
+    /// A rejected Firebase config puts Firebase in a backoff that later fetches see as an outage, so an outage keeps the config failure.
+    private static func isOutageOverConfigFailure(_ status: PushSetupStatus, previous: PushSetupStatus?) -> Bool {
+        guard case .noToken(reason: .serviceUnavailable, _) = status, case .noToken(let previousReason, _)? = previous else { return false }
+
+        return previousReason == .firebaseBadConfig || previousReason == .firebaseNotConfigured
     }
 
     /// Asks DataPipeline to send the saved status, for a change that no token registration carries.

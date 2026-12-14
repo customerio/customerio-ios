@@ -126,6 +126,29 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .serviceUnavailable, detail: "com.google.fcm:0:InternalServerError"))
     }
 
+    // How FCM passes a failed FID registration, after its own retries for 5xx
+    private func fidRegistrationError(statusCode: Int) -> NSError {
+        let reason = "Server returned status code \(statusCode): {\"error\": {\"message\": \"user@example.com\"}}"
+        return NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: reason])
+    }
+
+    func test_didFailToGetPushToken_givenFidRegistrationServerError_expectServiceUnavailableWithStatusOnly() {
+        XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(fidRegistrationError(statusCode: 503)))
+        XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(fidRegistrationError(statusCode: 429)))
+
+        MessagingPushFCM.shared.didFailToGetPushToken(error: fidRegistrationError(statusCode: 503))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .serviceUnavailable, detail: "com.google.fcm:0:503"))
+    }
+
+    func test_didFailToGetPushToken_givenFidRegistrationClientError_expectTokenFetchFailedWithStatusOnly() {
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(fidRegistrationError(statusCode: 400)))
+
+        MessagingPushFCM.shared.didFailToGetPushToken(error: fidRegistrationError(statusCode: 400))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:0:400"))
+    }
+
     func test_fetchInstallationId_givenOfflineThenFid_expectRetriedAndNoStatusSaved() {
         firebaseService.mockIsInstallationIdEnabled = true
         MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
