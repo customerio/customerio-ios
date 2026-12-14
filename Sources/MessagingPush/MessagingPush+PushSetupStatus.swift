@@ -16,6 +16,9 @@ public extension MessagingPush {
     /// Saves a push setup failure and sends it if it changed.
     @_spi(Internal)
     func reportPushSetupFailure(_ status: PushSetupStatus) {
+        // A stored token keeps working through an outage, e.g. an offline launch that must refresh a stale FCM cache
+        if case .noToken(reason: .serviceUnavailable, _) = status, globalDataStore.pushDeviceToken != nil { return }
+
         if savePushSetupStatus(status) {
             postPushSetupStatusChanged()
         }

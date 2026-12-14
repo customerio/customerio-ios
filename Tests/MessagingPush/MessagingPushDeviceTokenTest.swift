@@ -144,6 +144,36 @@ class MessagingPushDeviceTokenTest: UnitTest {
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
+    func test_reportPushSetupFailure_givenStoredTokenAndServiceUnavailable_expectNothingSentAndOkKept() {
+        globalDataStoreMock.underlyingPushDeviceToken = "fcm-token"
+        globalDataStoreMock.underlyingPushSetupStatus = .ok
+
+        MessagingPush.shared.reportPushSetupFailure(.noToken(reason: .serviceUnavailable, detail: "NSURLErrorDomain:-1009"))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
+        XCTAssertTrue(postedSetupStatusEvents.isEmpty)
+    }
+
+    func test_reportPushSetupFailure_givenNoStoredTokenAndServiceUnavailable_expectStatusSent() {
+        let failure = PushSetupStatus.noToken(reason: .serviceUnavailable, detail: "NSURLErrorDomain:-1009")
+
+        MessagingPush.shared.reportPushSetupFailure(failure)
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, failure)
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
+    func test_reportPushSetupFailure_givenStoredTokenAndSetupFailure_expectStatusSent() {
+        globalDataStoreMock.underlyingPushDeviceToken = "fcm-token"
+        globalDataStoreMock.underlyingPushSetupStatus = .ok
+        let failure = PushSetupStatus.noToken(reason: .fcmAuthFailed, detail: "com.google.fcm:0:AUTHENTICATION_FAILED")
+
+        MessagingPush.shared.reportPushSetupFailure(failure)
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, failure)
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
     func test_didFailToRegister_givenNetworkErrors_expectStatusKeptAndNoEvent() {
         globalDataStoreMock.underlyingPushSetupStatus = .ok
         let transientErrors = [
