@@ -1,9 +1,10 @@
+// swiftlint:disable file_length
 import CioAnalytics
 import CioInternalCommon
 
 class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, BackgroundDeliveryCdpApiKeyProvider {
     let moduleConfig: DataPipelineConfigOptions
-    private let logger: Logger
+    let logger: Logger
     private let dataPipelinesLogger: DataPipelinesLogger
     let analytics: Analytics
     /// Every event and identity read goes through here, never `analytics` directly.
@@ -12,6 +13,11 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
 
     private var globalDataStore: GlobalDataStore
     let deviceTokenLock = Lock.unsafeInit()
+    /// Held while the identified profile changes (identify, clearIdentify) and while an in-app button's action is
+    /// checked against it and written, so the check and the write can't straddle a profile change.
+    let identityLock = Lock.unsafeInit()
+    /// Publishes identify, screen and reset to the other modules.
+    let publishedEvents: DataPipelinePublishedEvents
     private let deviceAttributesProvider: DeviceAttributesProvider
     private let dateUtil: DateUtil
     let deviceInfo: DeviceInfo
@@ -44,6 +50,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
 
         self.contextPlugin = Context(diGraph: diGraph)
         self.segment = diGraph.segmentFactory.makeGateway(analytics)
+        self.publishedEvents = DataPipelinePublishedEvents(diGraph: diGraph)
 
         initialize(diGraph: diGraph)
     }
@@ -76,7 +83,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         analytics.add(plugin: IdentifyContextPlugin(registry: diGraph.profileEnrichmentRegistry, logger: logger))
 
         // plugin to publish data pipeline events
-        analytics.add(plugin: DataPipelinePublishedEvents(diGraph: diGraph))
+        analytics.add(plugin: publishedEvents)
 
         // Add plugin to filter events based on SDK configuration
         analytics.add(plugin: ScreenFilterPlugin(screenViewUse: moduleConfig.screenViewUse))
@@ -126,6 +133,8 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         eventBusHandler.addObserver(TrackInAppMetricEvent.self) { metric in
             DataPipelineLogTail.input("bus.inapp_metric", [("metric", metric.event), ("delivery", metric.deliveryID)]) { self.trackInAppMetric(deliveryID: metric.deliveryID, event: metric.event, metaData: metric.params) }
         }
+
+        subscribeToInAppActionEvents()
 
         eventBusHandler.addObserver(TrackGeofenceMetricEvent.self) { metric in
             DataPipelineLogTail.input("bus.geofence_transition", [("event", metric.trackEventName)]) { self.processGeofenceMetricEvent(metric) }
@@ -206,6 +215,9 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     }
 
     func commonIdentifyProfile(userId: String, attributesDict: [String: Any]? = nil, attributesCodable: Codable? = nil) {
+        identityLock.lock()
+        defer { identityLock.unlock() }
+
         if userId.isBlankOrEmpty() {
             logger.error("profile cannot be identified: Identifier is empty. Please retry with a valid, non-empty identifier.")
             return
@@ -257,6 +269,9 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     }
 
     private func commonClearIdentify() {
+        identityLock.lock()
+        defer { identityLock.unlock() }
+
         let currentlyIdentifiedProfile = registeredUserId ?? "anonymous"
         logger.debug("deleting device info from \(currentlyIdentifiedProfile) to stop sending push to a profile that is no longer identified")
         deleteDeviceToken()

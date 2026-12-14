@@ -9,6 +9,10 @@ enum ReservedAction: Equatable {
     case requestPushPermission
     /// Opens the app's notification settings.
     case openNotificationSettings
+    /// Tracks an event for the identified profile. `properties` is the decoded `properties` query value, if any.
+    case trackEvent(name: String, properties: String?)
+    /// Sets a profile attribute. `value` is the decoded `value` query value, if any.
+    case setProfileAttribute(name: String, value: String?)
 
     /// Recognizes a reserved URL, ignoring the case of its scheme and host.
     ///
@@ -22,6 +26,10 @@ enum ReservedAction: Equatable {
             self = .requestPushPermission
         case ReservedActionUrl.openNotificationSettingsHost:
             self = .openNotificationSettings
+        case ReservedActionUrl.trackEventHost:
+            self = .trackEvent(name: url.query[ReservedActionUrl.nameParameter] ?? "", properties: url.query[ReservedActionUrl.propertiesParameter])
+        case ReservedActionUrl.setProfileAttributeHost:
+            self = .setProfileAttribute(name: url.query[ReservedActionUrl.nameParameter] ?? "", value: url.query[ReservedActionUrl.valueParameter])
         default:
             return nil
         }
@@ -34,6 +42,10 @@ enum ReservedAction: Equatable {
             return "requestPushPermission"
         case .openNotificationSettings:
             return "openNotificationSettings"
+        case .trackEvent(let name, _):
+            return "trackEvent(\(name))"
+        case .setProfileAttribute(let name, _):
+            return "setProfileAttribute(\(name))"
         }
     }
 }
@@ -45,6 +57,10 @@ enum ReservedActionUrl {
     static let requestPushPermissionHost = "request-push-permission"
     /// `customerio://open-notification-settings`
     static let openNotificationSettingsHost = "open-notification-settings"
+    /// `customerio://track-event?name=<event>&properties=<url-encoded JSON object, optional>`
+    static let trackEventHost = "track-event"
+    /// `customerio://set-profile-attribute?name=<attribute>&value=<url-encoded JSON literal>`
+    static let setProfileAttributeHost = "set-profile-attribute"
     static let nameParameter = "name"
     static let propertiesParameter = "properties"
     static let valueParameter = "value"
