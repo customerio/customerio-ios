@@ -68,9 +68,6 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
 
     var firebaseService: FirebaseService?
 
-    /// Counts tokens registered, from Firebase or the app, so a fetch retrying since before the latest one is dropped.
-    let registeredTokenCount = Synchronized(0)
-
     /// Counts fetch chains started, so only the newest one retries and reports.
     let fetchChainCount = Synchronized(0)
 
@@ -126,7 +123,6 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
-        if !deviceToken.isBlankOrEmpty() { registeredTokenCount.mutating { $0 += 1 } }
         MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: nil, confirmsPushSetup: hasApnsToken)
     }
 
@@ -140,7 +136,6 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
-        if !deviceToken.isBlankOrEmpty() { registeredTokenCount.mutating { $0 += 1 } }
         MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: tokenType, confirmsPushSetup: hasApnsToken)
     }
 

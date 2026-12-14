@@ -33,6 +33,7 @@ public final class CioMessagingPush.MessagingPush {
 }
 public extension CioMessagingPush.MessagingPush {
 	public var wrapperBackgroundPushHandler: ((CustomerIOBackgroundPush, @escaping (UIBackgroundFetchResult) -> ()) -> Boolean)?;
+	public final val registeredTokenCount: Synchronized<Int>;
 	public fun func handleBackgroundPush(userInfo: List<AnyHashable: Any>) -> CustomerIOBackgroundPushResult;
 	public fun func didFailToRegisterForRemoteNotifications(error: Error);
 	public fun func reportPushSetupFailure(_ status: PushSetupStatus);

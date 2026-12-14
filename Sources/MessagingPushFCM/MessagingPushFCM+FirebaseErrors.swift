@@ -10,20 +10,33 @@ extension MessagingPushFCM {
         MessagingPush.shared.reportPushSetupFailure(error.map(PushSetupStatus.init(firebaseFailure:)) ?? .noToken(reason: .tokenFetchFailed, detail: ""))
     }
 
-    /// Errors from not reaching the server or a busy client, which a later fetch can fix. Same cases as Android.
-    /// Firebase passes a network failure through as the URL error, or as Installations' server-unreachable code.
+    /// Errors from not reaching the server or a busy server, which a later fetch can fix. Same cases as Android.
     static func isTransientFirebaseError(_ error: Error) -> Bool {
         let error = error as NSError
         switch error.domain {
         case firebaseInstallationsErrorDomain:
-            // ServerUnreachable: network error or backoff
-            return error.code == 2
+            // ServerUnreachable is Installations' own backoff. Other failures come as Unknown, around the network error or HTTP response.
+            if error.code == 2 { return true }
+            guard error.code == 0 else { return false }
+            if let underlyingError = error.userInfo[NSUnderlyingErrorKey] as? Error, MessagingPush.isNetworkError(underlyingError) {
+                return true
+            }
+            return installationsHTTPStatus(of: error).map { $0 == 429 || (500 ... 599).contains($0) } ?? false
         case firebaseMessagingErrorDomain:
             // Timeout, Network, OperationInProgress, or a server error Firebase passes through as code 0
             return [3, 4, 5].contains(error.code) || (error.code == 0 && transientFirebaseServerErrors.contains(error.localizedFailureReason ?? ""))
         default:
             return MessagingPush.isNetworkError(error)
         }
+    }
+
+    /// The HTTP status of an Installations server error, read from the `HTTPResponse` property of Firebase's error class.
+    /// Checked with `responds(to:)` first, so a plain error is never asked for a property it doesn't have.
+    fileprivate static func installationsHTTPStatus(of error: NSError) -> Int? {
+        let selector = NSSelectorFromString("HTTPResponse")
+        guard error.responds(to: selector) else { return nil }
+
+        return (error.perform(selector)?.takeUnretainedValue() as? HTTPURLResponse)?.statusCode
     }
 
     fileprivate static let firebaseInstallationsErrorDomain = "com.firebase.installations"
@@ -35,18 +48,15 @@ extension PushSetupStatus {
     /// Status for a failed Firebase fetch. Errors Firebase doesn't own get the shared mapping.
     init(firebaseFailure: Error) {
         let error = firebaseFailure as NSError
-        guard let reason = Self.firebaseReason(for: error) else {
-            self = PushSetupStatus(failure: error, fallback: .tokenFetchFailed)
-            return
-        }
-
-        self = .noToken(reason: reason, detail: "\(error.domain):\(error.code)")
+        let sharedStatus = PushSetupStatus(failure: error, fallback: .tokenFetchFailed)
+        let reason = Self.firebaseReason(for: error) ?? Reason(rawValue: sharedStatus.reason) ?? .tokenFetchFailed
+        self = .noToken(reason: reason, detail: Self.firebaseDetail(for: error))
     }
 
     private static func firebaseReason(for error: NSError) -> Reason? {
         switch (error.domain, error.code) {
-        case (MessagingPushFCM.firebaseInstallationsErrorDomain, 3):
-            // InvalidConfiguration
+        case (MessagingPushFCM.firebaseInstallationsErrorDomain, 0) where MessagingPushFCM.installationsHTTPStatus(of: error).map([400, 403, 404].contains) == true:
+            // The server rejected the app's API key, project or app ID
             return .firebaseBadConfig
         case (MessagingPushFCM.firebaseMessagingErrorDomain, 505):
             // MissingDeviceToken: no APNs token yet
@@ -60,5 +70,24 @@ extension PushSetupStatus {
         default:
             return nil
         }
+    }
+
+    /// `domain:code`, plus the server's error code that FCM passes as the failure reason, as on Android.
+    private static func firebaseDetail(for error: NSError) -> String {
+        let detail = "\(error.domain):\(error.code)"
+        guard error.domain == MessagingPushFCM.firebaseMessagingErrorDomain, error.code == 0, let serverErrorCode = serverErrorCode(of: error) else {
+            return detail
+        }
+
+        return "\(detail):\(serverErrorCode)"
+    }
+
+    /// A failure reason that is a server error code, such as `SERVICE_NOT_AVAILABLE`. Free text never leaves the device.
+    private static func serverErrorCode(of error: NSError) -> String? {
+        guard let reason = error.localizedFailureReason,
+              reason == "InternalServerError" || reason.range(of: "^[A-Z][A-Z_]{2,63}$", options: .regularExpression) != nil
+        else { return nil }
+
+        return reason
     }
 }

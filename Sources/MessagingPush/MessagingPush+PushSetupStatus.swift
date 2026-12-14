@@ -28,6 +28,18 @@ public extension MessagingPush {
         return error.domain == NSURLErrorDomain && networkErrorCodes.contains(error.code)
     }
 
+    /// Counts tokens registered from any path, so a Firebase fetch retrying since before the latest one stops.
+    @_spi(Internal)
+    static let registeredTokenCount = Synchronized(0)
+
+    /// Counts a non-blank token and saves `ok` if the token shows push works. Returns whether to send the status.
+    internal func recordRegisteredToken(_ deviceToken: String, confirmsPushSetup: Bool) -> Bool {
+        guard !deviceToken.isBlankOrEmpty() else { return false }
+
+        Self.registeredTokenCount.mutating { $0 += 1 }
+        return confirmsPushSetup && savePushSetupStatus(.ok)
+    }
+
     /// Saves the result of the latest push registration. Returns whether to send it: any change, except a first `ok`,
     /// which the next device update carries, as the SDK sends one on every launch.
     internal func savePushSetupStatus(_ status: PushSetupStatus) -> Bool {

@@ -16,6 +16,33 @@ private class AppDelegateWithDidFailToRegister: NSObject, UIApplicationDelegate 
     }
 }
 
+// Shaped like Firebase's FIRInstallationsHTTPError: Installations' Unknown code, with the response as a property.
+private class InstallationsHTTPError: NSError {
+    @objc let HTTPResponse: HTTPURLResponse? // swiftlint:disable:this identifier_name
+
+    init(statusCode: Int) {
+        self.HTTPResponse = HTTPURLResponse(url: URL(string: "https://firebaseinstallations.googleapis.com")!, statusCode: statusCode, httpVersion: nil, headerFields: nil)
+        super.init(domain: "com.firebase.installations", code: 0, userInfo: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+}
+
+// An error class with a property of another name, which must not be read as the response
+private class OtherPropertyError: NSError {
+    @objc let response = "not a response"
+
+    init() {
+        super.init(domain: "com.firebase.installations", code: 0, userInfo: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+}
+
 class MessagingPushFCMPushSetupStatusTests: XCTestCase {
     private let globalDataStoreMock = GlobalDataStoreMock()
     private let eventBusHandlerMock = EventBusHandlerMock()
@@ -23,6 +50,8 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
     private var retryDelays: [TimeInterval] = []
     private let defaultScheduleRetry = MessagingPushFCM.shared.scheduleRetry
     private let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+    // How Installations passes a network failure: Unknown, with the URL error underneath
+    private lazy var installationsOffline = NSError(domain: "com.firebase.installations", code: 0, userInfo: [NSUnderlyingErrorKey: offline])
 
     override func setUp() {
         super.setUp()
@@ -72,13 +101,54 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
     func test_didFailToGetPushToken_givenServerAuthError_expectFcmAuthFailed() {
         MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("AUTHENTICATION_FAILED"))
 
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .fcmAuthFailed, detail: "com.google.fcm:0"))
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .fcmAuthFailed, detail: "com.google.fcm:0:AUTHENTICATION_FAILED"))
     }
 
     func test_didFailToGetPushToken_givenOtherServerError_expectTokenFetchFailed() {
         MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("Empty response."))
 
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:0"))
+    }
+
+    func test_didFailToGetPushToken_givenInstallationsErrorWithoutResponseOrCause_expectTokenFetchFailed() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: "com.firebase.installations", code: 0))
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.firebase.installations:0"))
+
+        MessagingPushFCM.shared.didFailToGetPushToken(error: OtherPropertyError())
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.firebase.installations:0"))
+    }
+
+    func test_didFailToGetPushToken_givenUnmappedServerErrorCode_expectCodeInDetail() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("PHONE_REGISTRATION_ERROR"))
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:0:PHONE_REGISTRATION_ERROR"))
+
+        MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("InternalServerError"))
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .serviceUnavailable, detail: "com.google.fcm:0:InternalServerError"))
+    }
+
+    func test_fetchInstallationId_givenOfflineThenFid_expectRetriedAndNoStatusSaved() {
+        firebaseService.mockIsInstallationIdEnabled = true
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+
+        firebaseService.simulateInstallationIdError(installationsOffline)
+        firebaseService.simulateInstallationIdSuccess("fid-value")
+
+        XCTAssertEqual(firebaseService.fetchInstallationIdCallCount, 2)
+        XCTAssertEqual(retryDelays, [30])
+        XCTAssertNil(globalDataStoreMock.underlyingPushSetupStatus)
+    }
+
+    func test_fetchToken_givenAppRegistersTokenThroughMessagingPushWhileRetryPending_expectRetryDroppedAndOkKept() {
+        var pendingRetries: [() -> Void] = []
+        MessagingPushFCM.shared.scheduleRetry = { _, retry in pendingRetries.append(retry) }
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+        firebaseService.mockTokenCompletion?(nil, offline)
+
+        MessagingPush.shared.registerDeviceToken("app-token")
+        pendingRetries.forEach { $0() }
+
+        XCTAssertEqual(firebaseService.fetchTokenCallCount, 1)
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
     }
 
     func test_didFailToGetPushToken_givenUnmappedError_expectTokenFetchFailedWithDetail() {
@@ -111,6 +181,9 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         let transientErrors = [
             offline,
             NSError(domain: "com.firebase.installations", code: 2),
+            installationsOffline,
+            InstallationsHTTPError(statusCode: 429),
+            InstallationsHTTPError(statusCode: 503),
             NSError(domain: "com.google.fcm", code: 3),
             NSError(domain: "com.google.fcm", code: 4),
             NSError(domain: "com.google.fcm", code: 5),
@@ -128,15 +201,21 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
     }
 
     func test_didFailToGetPushToken_givenSetupErrorInTransientDomain_expectFirebaseBadConfig() {
-        MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: "com.firebase.installations", code: 3))
+        for statusCode in [400, 403, 404] {
+            MessagingPushFCM.shared.didFailToGetPushToken(error: InstallationsHTTPError(statusCode: statusCode))
 
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:3"))
+            XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:0"), "\(statusCode)")
+        }
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
     func test_isTransientFirebaseError_givenTransientErrors_expectTrue() {
         XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(offline))
         XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.firebase.installations", code: 2)))
+        XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(installationsOffline))
+        for statusCode in [429, 500, 503, 599] {
+            XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(InstallationsHTTPError(statusCode: statusCode)), "\(statusCode)")
+        }
         for code in [3, 4, 5] {
             XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.google.fcm", code: code)), "\(code)")
         }
@@ -148,7 +227,12 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
     func test_isTransientFirebaseError_givenSetupOrUnknownErrors_expectFalse() {
         XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(serverError("AUTHENTICATION_FAILED")))
         XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(serverError("Empty response.")))
-        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.firebase.installations", code: 3)))
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.firebase.installations", code: 0)))
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(OtherPropertyError()))
+        for statusCode in [400, 401, 403, 404] {
+            XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(InstallationsHTTPError(statusCode: statusCode)), "\(statusCode)")
+        }
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.firebase.installations", code: 0, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted)])))
         XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.google.fcm", code: 505)))
         XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted)))
     }
@@ -295,9 +379,9 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         firebaseService.mockIsInstallationIdEnabled = true
         MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
 
-        firebaseService.simulateInstallationIdError(NSError(domain: "com.firebase.installations", code: 3))
+        firebaseService.simulateInstallationIdError(InstallationsHTTPError(statusCode: 400))
 
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:3"))
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:0"))
         XCTAssertTrue(retryDelays.isEmpty)
     }
 

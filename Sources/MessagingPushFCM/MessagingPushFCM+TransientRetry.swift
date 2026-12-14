@@ -22,7 +22,7 @@ extension MessagingPushFCM {
             count += 1
             return count
         }
-        let registeredTokenCountAtStart = registeredTokenCountAtStart ?? registeredTokenCount.wrappedValue
+        let registeredTokenCountAtStart = registeredTokenCountAtStart ?? MessagingPush.registeredTokenCount.wrappedValue
         fetch { [weak self] value, error in
             if let value {
                 onFetched(value)
@@ -51,6 +51,6 @@ extension MessagingPushFCM {
     }
 
     private func isStale(chain: Int, registeredTokenCountAtStart: Int) -> Bool {
-        fetchChainCount.wrappedValue != chain || registeredTokenCount.wrappedValue != registeredTokenCountAtStart
+        fetchChainCount.wrappedValue != chain || MessagingPush.registeredTokenCount.wrappedValue != registeredTokenCountAtStart
     }
 }
