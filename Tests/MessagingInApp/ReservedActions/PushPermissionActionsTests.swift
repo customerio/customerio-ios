@@ -87,9 +87,22 @@ final class PushPermissionSystemFake: PushPermissionSystem {
     private(set) var requestCount = 0
     private(set) var openSettingsCount = 0
 
+    /// When true, reads complete only when a test calls `completeRead(_:with:)`, in any order.
+    var defersReads = false
+    private var pendingReads: [(PushPermissionState) -> Void] = []
+
     func fetchPermission(completion: @escaping (PushPermissionState) -> Void) {
         fetchCount += 1
-        completion(state)
+        if defersReads {
+            pendingReads.append(completion)
+        } else {
+            completion(state)
+        }
+    }
+
+    /// Completes the deferred read at `index` (0 is the first read started) with `state`.
+    func completeRead(_ index: Int, with state: PushPermissionState) {
+        pendingReads[index](state)
     }
 
     func requestPermission(completion: @escaping (Bool) -> Void) {

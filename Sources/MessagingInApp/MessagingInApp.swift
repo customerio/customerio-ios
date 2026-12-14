@@ -75,7 +75,11 @@ public class MessagingInApp: ModuleTopLevelObject<MessagingInAppInstance>, Messa
     @discardableResult
     public static func initialize(withConfig config: MessagingInAppConfigOptions) -> MessagingInAppInstance {
         shared.initializeModuleIfNotAlready {
-            MessagingInAppImplementation(diGraph: DIGraphShared.shared, moduleConfig: config)
+            let implementation = MessagingInAppImplementation(diGraph: DIGraphShared.shared, moduleConfig: config)
+            // Started here rather than in the initializer, so unit tests that build the implementation directly
+            // never reach `UNUserNotificationCenter`.
+            implementation.startPushPermissionMonitor()
+            return implementation
         }
 
         return shared
