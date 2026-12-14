@@ -38,6 +38,7 @@ public extension CioMessagingPush.MessagingPush {
 	public fun func didFailToRegisterForRemoteNotifications(error: Error);
 	public fun func reportPushSetupFailure(_ status: PushSetupStatus);
 	public fun func isNetworkError(_ error: Error) -> Boolean;
+	public fun func confirmPushSetupForStoredToken();
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Unit) -> Boolean;
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) -> CustomerIOParsedPushPayload?;
 }
