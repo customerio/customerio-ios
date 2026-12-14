@@ -324,6 +324,23 @@ class DataPipelineEventBustTests: IntegrationTest {
         XCTAssertEqual(deviceEvents().last, "Device Created or Updated token-push", "\(deviceEvents())")
     }
 
+    // A late tagged event for an older direct registration can overwrite a push-module token in Live Activities before
+    // DataPipeline has stored it. Announcing the token once it is stored lets observers converge on the stored value.
+    func testRegisterDeviceToken_givenPushModuleToken_expectStoredTokenAnnouncedToObservers() async {
+        deviceAttributesMock.getDefaultDeviceAttributesClosure = { $0([:]) }
+        let announced = expectation(description: "stored token announced")
+        announced.assertForOverFulfill = false
+        eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { event in
+            if event.token == "token-push", event.isStoredByDataPipeline { announced.fulfill() }
+        }
+
+        await eventBusHandler.postEventAndWait(RegisterDeviceTokenEvent(token: "token-push"))
+
+        await fulfillment(of: [announced], timeout: 2)
+        XCTAssertEqual(globalDataStoreMock.pushDeviceToken, "token-push")
+        XCTAssertEqual(deviceEvents(), ["Device Created or Updated token-push"], "the announcement must not register again")
+    }
+
     func testSetDeviceAttributes_givenFidRegisteredBetweenCheckAndTrack_expectEventsKeepTheirOwnTokenAndType() async {
         deviceAttributesMock.getDefaultDeviceAttributesClosure = { $0([:]) }
         await eventBusHandler.postEventAndWait(RegisterDeviceTokenEvent(token: "token-a", tokenType: .token))

@@ -90,6 +90,19 @@ struct LiveActivitiesDeviceTokenTests {
         #expect(wiring.identity.deviceToken == "token-b")
     }
 
+    @Test func lateDirectEventOverwritesPushModuleToken_untilDataPipelineAnnouncesItsStoredToken() {
+        let wiring = Wiring()
+        wiring.stored = "token-b" // registered directly; its event is still on the bus
+        wiring.deliver(RegisterDeviceTokenEvent(token: "token-c")) // push module token, not stored yet
+        wiring.deliver(directEvent("token-b")) // the late event resolves to the stale stored token
+
+        wiring.stored = "token-c" // DataPipeline stores the push module token, then announces it
+        wiring.deliver(directEvent("token-c"))
+
+        #expect(wiring.identity.deviceToken == "token-c")
+        #expect(wiring.store.signatures["t"] == nil || wiring.store.signatures["t"] == "token-c|01|user")
+    }
+
     @Test func deletedToken_isNotUsedWhileItStaysStored() {
         let wiring = Wiring()
         wiring.stored = "token-a"

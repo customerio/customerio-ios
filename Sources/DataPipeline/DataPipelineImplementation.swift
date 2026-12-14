@@ -139,8 +139,10 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
                 defer { self.deviceTokenLock.unlock() }
                 guard !event.isStoredByDataPipeline,
                       !self.globalDataStore.isPushDeviceTokenStored(event.token, type: event.tokenType) else { return }
-                // Not posted again: every observer already has this event
-                self.storeAndRegisterDeviceToken(event.token, tokenType: event.tokenType)
+                guard self.storeAndRegisterDeviceToken(event.token, tokenType: event.tokenType) else { return }
+                // Live Activities can apply a late direct-registration event before this token is stored and keep the
+                // older one. Announcing the stored token ends that: the last announcement reads the final stored value.
+                self.eventBusHandler.postEvent(RegisterDeviceTokenEvent(token: event.token, tokenType: event.tokenType, params: RegisterDeviceTokenEvent.storedByDataPipeline))
             }
         }
     }
