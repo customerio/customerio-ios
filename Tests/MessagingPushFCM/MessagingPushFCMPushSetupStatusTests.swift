@@ -188,12 +188,6 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
-    func test_didFailToGetPushToken_givenNonFirebaseSetupError_expectSharedMapping() {
-        MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: NSCocoaErrorDomain, code: 3000))
-
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
-    }
-
     func test_didFailToGetPushToken_givenUntrustedCertificate_expectTokenFetchFailed() {
         MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted))
 

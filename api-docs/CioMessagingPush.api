@@ -1,9 +1,6 @@
 public extension CioInternalCommon.DIGraphShared {
 	public var messagingPushInstance: any MessagingPushInstance;
 }
-public extension CioInternalCommon.PushSetupStatus {
-	public fun init(failure: Error, fallback: Reason);
-}
 public enum CioMessagingPush.AppDelegateSwizzler {
 	public fun func swizzleDidRegisterForRemoteNotifications(of appDelegate: UIApplicationDelegate?, handler: @escaping (UIApplication, Data) -> Unit);
 	public fun func swizzleDidFailToRegisterForRemoteNotifications(of appDelegate: UIApplicationDelegate?, handler: @escaping (UIApplication, Error) -> Unit);

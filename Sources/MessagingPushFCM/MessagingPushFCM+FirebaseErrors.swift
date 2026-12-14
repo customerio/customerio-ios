@@ -57,15 +57,13 @@ extension MessagingPushFCM {
 }
 
 extension PushSetupStatus {
-    /// Status for a failed Firebase fetch. Errors Firebase doesn't own get the shared mapping.
+    /// Status for a failed Firebase fetch.
     init(firebaseFailure: Error) {
         let error = firebaseFailure as NSError
-        let sharedStatus = PushSetupStatus(failure: error, fallback: .tokenFetchFailed)
-        let reason = Self.firebaseReason(for: error) ?? Reason(rawValue: sharedStatus.reason) ?? .tokenFetchFailed
-        self = .noToken(reason: reason, detail: Self.firebaseDetail(for: error))
+        self = .noToken(reason: Self.firebaseReason(for: error), detail: Self.firebaseDetail(for: error))
     }
 
-    private static func firebaseReason(for error: NSError) -> Reason? {
+    private static func firebaseReason(for error: NSError) -> Reason {
         switch (error.domain, error.code) {
         case (MessagingPushFCM.firebaseInstallationsErrorDomain, 0) where MessagingPushFCM.installationsHTTPStatus(of: error).map([400, 403, 404].contains) == true:
             // The server rejected the app's API key, project or app ID
@@ -80,7 +78,7 @@ extension PushSetupStatus {
             // Reported only after every retry failed
             return .serviceUnavailable
         default:
-            return nil
+            return .tokenFetchFailed
         }
     }
 

@@ -93,9 +93,8 @@ public extension MessagingPush {
     ]
 }
 
-public extension PushSetupStatus {
-    /// Status for a failed token registration or fetch. `fallback` is the reason for an error with no better match.
-    @_spi(Internal)
+extension PushSetupStatus {
+    /// Status for a failed APNs registration. `fallback` is the reason for an error with no better match.
     init(failure: Error, fallback: Reason) {
         let error = failure as NSError
         self = .noToken(reason: Self.reason(for: error, fallback: fallback), detail: "\(error.domain):\(error.code)")
