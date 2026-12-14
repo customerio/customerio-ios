@@ -194,11 +194,13 @@ class MessagingPushDeviceTokenTest: UnitTest {
 
         MessagingPush.shared.reportPushSetupFailure(otherFailure)
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, otherFailure)
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
 
         globalDataStoreMock.underlyingPushSetupStatus = configFailure
         globalDataStoreMock.underlyingPushDeviceToken = "fcm-token"
         MessagingPush.shared.registerDeviceToken("fcm-token")
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
+        XCTAssertEqual(postedSetupStatusEvents.count, 2)
     }
 
     func test_reportPushSetupFailure_givenOtherFailureThenOutage_expectOutageSent() {

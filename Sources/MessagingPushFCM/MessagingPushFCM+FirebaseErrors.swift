@@ -26,7 +26,7 @@ extension MessagingPushFCM {
             // Timeout, Network, OperationInProgress, or a server error Firebase passes through as code 0
             guard error.code != 0 else {
                 return transientFirebaseServerErrors.contains(error.localizedFailureReason ?? "")
-                    || fidRegistrationHTTPStatus(of: error).map { (500 ... 599).contains($0) } ?? false
+                    || fidRegistrationHTTPStatus(of: error).map { $0 == 429 || (500 ... 599).contains($0) } ?? false
             }
             return [3, 4, 5].contains(error.code)
         default:

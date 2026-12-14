@@ -13,7 +13,7 @@ public extension MessagingPush {
         reportPushSetupFailure(PushSetupStatus(failure: error, fallback: .apnsRegistrationFailed))
     }
 
-    /// Saves a push setup failure and sends it if it changed.
+    /// Saves a push setup failure and sends it if it changed, except `service_unavailable` while a token is stored.
     @_spi(Internal)
     func reportPushSetupFailure(_ status: PushSetupStatus) {
         // A stored token keeps working through an outage, e.g. an offline launch that must refresh a stale FCM cache

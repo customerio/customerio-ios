@@ -134,6 +134,7 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
 
     func test_didFailToGetPushToken_givenFidRegistrationServerError_expectServiceUnavailableWithStatusOnly() {
         XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(fidRegistrationError(statusCode: 503)))
+        XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(fidRegistrationError(statusCode: 429)))
 
         MessagingPushFCM.shared.didFailToGetPushToken(error: fidRegistrationError(statusCode: 503))
 
