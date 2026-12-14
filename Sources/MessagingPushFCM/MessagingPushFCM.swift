@@ -71,12 +71,12 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
     /// Counts tokens registered, from Firebase or the app, so a fetch retrying since before the latest one is dropped.
     let registeredTokenCount = Synchronized(0)
 
-    /// Runs a retry after a delay. Replaced in tests.
+    /// Counts fetch chains started, so only the newest one retries and reports.
+    let fetchChainCount = Synchronized(0)
+
+    /// Runs a retry after a delay, on main like the first fetch. Replaced in tests.
     var scheduleRetry: (TimeInterval, @escaping () -> Void) -> Void = { delay, retry in
-        Task {
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1000000000))
-            retry()
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: retry)
     }
 
     func firebaseMessaging() -> FirebaseService? {

@@ -206,6 +206,46 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertTrue(postedSetupStatusEvents.isEmpty)
     }
 
+    func test_fetchToken_givenNewerFetchWhileRetryPending_expectOnlyNewerRetried() {
+        var pendingRetries: [() -> Void] = []
+        MessagingPushFCM.shared.scheduleRetry = { _, retry in pendingRetries.append(retry) }
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+        firebaseService.mockTokenCompletion?(nil, offline)
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+        firebaseService.mockTokenCompletion?(nil, offline)
+
+        pendingRetries.forEach { $0() }
+
+        XCTAssertEqual(firebaseService.fetchTokenCallCount, 3)
+    }
+
+    func test_fetchToken_givenOlderFetchFailsAfterNewerStarts_expectOnlyNewerReported() {
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+        let olderCompletion = firebaseService.mockTokenCompletion
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+
+        olderCompletion?(nil, NSError(domain: "com.google.fcm", code: 501))
+        XCTAssertNil(globalDataStoreMock.underlyingPushSetupStatus)
+
+        firebaseService.mockTokenCompletion?(nil, NSError(domain: "com.google.fcm", code: 502))
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:502"))
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
+    func test_scheduleRetry_givenDefault_expectRetryOnMain() {
+        let retried = expectation(description: "retried")
+        let scheduleRetry = MessagingPushFCM().scheduleRetry
+
+        DispatchQueue.global().async {
+            scheduleRetry(0.01) {
+                XCTAssertTrue(Thread.isMainThread)
+                retried.fulfill()
+            }
+        }
+
+        wait(for: [retried], timeout: 2)
+    }
+
     func test_fetchToken_givenAppRegistersTokenWhileRetryPending_expectRetryDropped() {
         var pendingRetries: [() -> Void] = []
         MessagingPushFCM.shared.scheduleRetry = { _, retry in pendingRetries.append(retry) }

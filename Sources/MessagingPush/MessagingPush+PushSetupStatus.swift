@@ -28,14 +28,16 @@ public extension MessagingPush {
         return error.domain == NSURLErrorDomain && networkErrorCodes.contains(error.code)
     }
 
-    /// Saves the result of the latest push registration. Returns whether it differs from the saved one.
+    /// Saves the result of the latest push registration. Returns whether to send it: any change, except a first `ok`,
+    /// which the next device update carries, as the SDK sends one on every launch.
     internal func savePushSetupStatus(_ status: PushSetupStatus) -> Bool {
         // APNs and Firebase callbacks arrive on different threads
         Self.pushSetupStatusLock.withLock {
-            guard globalDataStore.pushSetupStatus != status else { return false }
+            let previous = globalDataStore.pushSetupStatus
+            guard previous != status else { return false }
 
             globalDataStore.pushSetupStatus = status
-            return true
+            return previous != nil || status != .ok
         }
     }
 

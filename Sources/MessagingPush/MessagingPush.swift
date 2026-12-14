@@ -213,11 +213,11 @@ public class MessagingPush: ModuleTopLevelObject<MessagingPushInstance>, Messagi
     @_spi(Internal)
     public func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?, confirmsPushSetup: Bool = true) {
         // Saved before the token is registered, so the token's device update carries it. DataPipeline drops a blank token.
-        let isSetupStatusChanged = confirmsPushSetup && !deviceToken.isBlankOrEmpty() && savePushSetupStatus(.ok)
+        let isSetupStatusToSend = confirmsPushSetup && !deviceToken.isBlankOrEmpty() && savePushSetupStatus(.ok)
         // Skip tokens already registered, as registerDeviceToken is already called on SDK initialization.
         guard !globalDataStore.isPushDeviceTokenStored(deviceToken, type: tokenType) else {
             // No device update follows, so a changed status goes on its own
-            if isSetupStatusChanged { postPushSetupStatusChanged() }
+            if isSetupStatusToSend { postPushSetupStatusChanged() }
             return
         }
 
