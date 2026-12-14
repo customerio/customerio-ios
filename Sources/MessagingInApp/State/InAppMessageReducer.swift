@@ -53,7 +53,7 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .processMessageQueue(let messages, _):
         return state.copy(messagesInQueue: Set(messages))
 
-    case .processInboxMessages(let messages, _, let expectedSseRevision):
+    case .processInboxMessages(let messages, _, let expectedSseRevision, let fromCache):
         // A queue response requested before the latest SSE inbox snapshot is older than it, a 204 included.
         if let expectedSseRevision, expectedSseRevision != state.sseInboxRevision { return state }
         // Already deduplicated/sorted by middleware.
@@ -71,11 +71,20 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         let incomingIds = Set(messages.map(\.queueId))
         let hiddenIds = state.deletedInboxMessageIds.union(state.failedInboxDeletes.keys)
         let filteredMessages = messages.filter { !hiddenIds.contains($0.queueId) }
-        let prunedTombstones = incomingIds.isEmpty
-            ? hiddenIds
-            : state.deletedInboxMessageIds.intersection(incomingIds)
-        // Empty list: nothing left to retry or restore; failed ids become tombstones above
-        let failedDeletes: [String: FailedInboxDelete] = incomingIds.isEmpty ? [:] : state.failedInboxDeletes.filter { incomingIds.contains($0.key) }
+        let prunedTombstones: Set<String>
+        let failedDeletes: [String: FailedInboxDelete]
+        if fromCache {
+            // The replayed body leaves out deletes the server accepted, so it can't prune any delete
+            prunedTombstones = state.deletedInboxMessageIds
+            failedDeletes = state.failedInboxDeletes
+        } else if incomingIds.isEmpty {
+            // Empty list: nothing left to retry or restore; failed ids become tombstones
+            prunedTombstones = hiddenIds
+            failedDeletes = [:]
+        } else {
+            prunedTombstones = state.deletedInboxMessageIds.intersection(incomingIds)
+            failedDeletes = state.failedInboxDeletes.filter { incomingIds.contains($0.key) }
+        }
         return state.copy(
             inboxMessages: filteredMessages,
             deletedInboxMessageIds: prunedTombstones,

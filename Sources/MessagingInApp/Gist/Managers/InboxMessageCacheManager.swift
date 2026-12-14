@@ -7,6 +7,8 @@ class InboxMessageCacheManager {
     private let keyValueStore: SharedKeyValueStorage
     private let logger: Logger
     private let lock = NSLock()
+    /// Inbox deletes the server accepted. A pending or failed one can still be retried or undone, so its message stays cached.
+    private let confirmedDeleteIds = Synchronized<Set<String>>([])
 
     init(keyValueStore: SharedKeyValueStorage, logger: Logger) {
         self.keyValueStore = keyValueStore
@@ -54,6 +56,18 @@ class InboxMessageCacheManager {
         defer { lock.unlock() }
 
         keyValueStore.setData(nil, forKey: .inboxMessagesOpenedStatus)
+    }
+
+    func confirmDelete(queueId: String) {
+        confirmedDeleteIds.mutating { _ = $0.insert(queueId) }
+    }
+
+    var confirmedDeletes: Set<String> {
+        confirmedDeleteIds.wrappedValue
+    }
+
+    func clearConfirmedDeletes() {
+        confirmedDeleteIds.wrappedValue = []
     }
 
     /// Drops a viewed or deleted message from the cached queue body, so a 304 doesn't replay it.
@@ -219,7 +233,7 @@ extension QueueManager {
 
     /// Messages deleted or viewed in this process stay out of later snapshots, as they do in memory.
     private func withoutRemoved(_ responseBody: Data, state: InAppMessageState) -> Data {
-        guard !state.deletedInboxMessageIds.isEmpty || !state.shownMessageQueueIds.isEmpty,
+        guard !inboxMessageCache.confirmedDeletes.isEmpty || !state.shownMessageQueueIds.isEmpty,
               var body = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any]
         else { return responseBody }
 
@@ -232,7 +246,7 @@ extension QueueManager {
     }
 
     func withoutRemoved(_ messages: [Any], _ list: QueueMessageList, state: InAppMessageState) -> [Any] {
-        let removed = list == .inbox ? state.deletedInboxMessageIds : state.shownMessageQueueIds
+        let removed = list == .inbox ? inboxMessageCache.confirmedDeletes : state.shownMessageQueueIds
         guard !removed.isEmpty else { return messages }
         return messages.filter { entry in
             guard let queueId = (entry as? [String: Any])?["queueId"] as? String, removed.contains(queueId) else { return true }

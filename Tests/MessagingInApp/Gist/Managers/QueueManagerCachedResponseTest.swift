@@ -461,6 +461,44 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-b"])
     }
 
+    // A delete the server hasn't accepted can still be retried or undone, so the cached body keeps its message.
+    func test_fetchUserQueue_givenInboxDeleteNotAcceptedThenOlderResponse_expectMessageReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        let afterDelete = inAppMessageReducer(logger: log)(.inboxAction(action: .deleteMessage(message: inboxMessage("q-a"))), user)
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#.utf8))
+        _ = await fetchUserQueue(state: afterDelete)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: afterDelete)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-a", "q-b"])
+    }
+
+    func test_fetchUserQueue_givenInboxDeleteNotAcceptedThenOlderSseSnapshot_expectMessageReplayed() async {
+        let user = InAppMessageState(userId: "user-a")
+        let afterDelete = inAppMessageReducer(logger: log)(.inboxAction(action: .deleteMessage(message: inboxMessage("q-a"))), user)
+        cacheSse(.inbox, "[\(inboxJson("q-a")),\(inboxJson("q-b"))]", user: afterDelete)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: afterDelete)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-a", "q-b"])
+    }
+
+    // A retry the server accepts is tombstoned again only once the store applies it; the cache doesn't wait for that.
+    func test_fetchUserQueue_givenInboxDeleteRetryAcceptedThenOlderResponse_expectDeletedMessageNotReplayed() async {
+        let failed = InAppMessageState(userId: "user-a").copy(failedInboxDeletes: ["q-a": FailedInboxDelete(message: inboxMessage("q-a"), retries: 1)])
+        stubResponse(statusCode: 200, body: Data())
+        await markInboxMessageDeleted("q-a", state: failed)
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#.utf8))
+        _ = await fetchUserQueue(state: failed)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: failed)
+
+        XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-b"])
+    }
+
     func test_fetchUserQueue_givenInAppMessageViewedThenOlderSseSnapshot_expectViewedMessageNotReplayed() async {
         let user = InAppMessageState(userId: "user-a")
         stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(inAppJson("q-m"))],"inboxMessages":[]}"#.utf8))
@@ -608,7 +646,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Message counts of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxMessageCounts: [Int] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages, _, _) = invocation.action { return messages.count }
+            if case .processInboxMessages(let messages, _, _, _) = invocation.action { return messages.count }
             return nil
         }
     }
@@ -616,7 +654,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// Queue ids of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxQueueIds: [[String]] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages, _, _) = invocation.action { return messages.map(\.queueId) }
+            if case .processInboxMessages(let messages, _, _, _) = invocation.action { return messages.map(\.queueId) }
             return nil
         }
     }
@@ -624,7 +662,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// The `opened` flags of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxOpened: [[Bool]] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(let messages, _, _) = invocation.action { return messages.map(\.opened) }
+            if case .processInboxMessages(let messages, _, _, _) = invocation.action { return messages.map(\.opened) }
             return nil
         }
     }
@@ -632,7 +670,7 @@ class QueueManagerCachedResponseTest: UnitTest {
     /// The `expectedSseRevision` of every `processInboxMessages` dispatched so far, in order.
     private var dispatchedInboxRevisions: [Int] {
         inAppMessageManagerMock.dispatchReceivedInvocations.compactMap { invocation in
-            if case .processInboxMessages(_, _, let expectedSseRevision) = invocation.action { return expectedSseRevision }
+            if case .processInboxMessages(_, _, let expectedSseRevision, _) = invocation.action { return expectedSseRevision }
             return nil
         }
     }

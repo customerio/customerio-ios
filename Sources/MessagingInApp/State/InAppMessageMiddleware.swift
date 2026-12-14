@@ -366,10 +366,10 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
             return next(action)
         }
 
-        if case .processInboxMessages(let messages, let streamKey, let expectedSseRevision) = action {
+        if case .processInboxMessages(let messages, let streamKey, let expectedSseRevision, let fromCache) = action {
             guard !messages.isEmpty else { return next(action) }
             let sortedMessages = deduplicateAndSortInboxMessages(messages)
-            return next(.processInboxMessages(messages: sortedMessages, streamKey: streamKey, expectedSseRevision: expectedSseRevision))
+            return next(.processInboxMessages(messages: sortedMessages, streamKey: streamKey, expectedSseRevision: expectedSseRevision, fromCache: fromCache))
         }
 
         if case .retryFailedInboxDeletes = action {
