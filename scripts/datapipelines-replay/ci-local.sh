@@ -64,7 +64,8 @@ done
   [ -f "$out/public.log" ] && cat "$out/public.log"
   case "$code" in
     3) echo "::error::The SDK did not build, or its tests could not run." ;;
-    2) grep -q '^::error::Replay stopped' "$out/run.log" && grep '^::error::Segment is pinned' "$out/run.log" ;;
+    # A stop other than the pin check (the gate's exit 2) adds no line here, and must not drop the log
+    2) grep -q '^::error::Replay stopped' "$out/run.log" && grep -E '^::error::(Segment is pinned|no Segment pin found)' "$out/run.log" || true ;;
     1) grep -q 'replay or self-test cases failed' "$out/run.log" && echo "::error::Replay test cases failed: a harness problem, not a grade. Details stay out of this public log." ;;
   esac
 } > "$out/public.log.tmp" && mv "$out/public.log.tmp" "$out/public.log"
