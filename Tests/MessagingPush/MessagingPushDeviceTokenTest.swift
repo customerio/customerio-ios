@@ -134,28 +134,12 @@ class MessagingPushDeviceTokenTest: UnitTest {
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
-    func test_didFailToGetPushToken_givenUnmappedError_expectTokenFetchFailedWithDetail() {
-        MessagingPush.shared.didFailToGetPushToken(error: NSError(domain: "com.google.fcm", code: 501))
-
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:501"))
-        XCTAssertEqual(postedSetupStatusEvents.count, 1)
-    }
-
-    func test_didFailToGetPushToken_givenNoError_expectTokenFetchFailedWithoutDetail() {
-        MessagingPush.shared.didFailToGetPushToken(error: nil)
-
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: ""))
-        XCTAssertEqual(postedSetupStatusEvents.count, 1)
-    }
-
-    func test_didFailToRegister_givenTransientErrors_expectStatusKeptAndNoEvent() {
+    func test_didFailToRegister_givenNetworkErrors_expectStatusKeptAndNoEvent() {
         globalDataStoreMock.underlyingPushSetupStatus = .ok
         let transientErrors = [
             NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet),
-            NSError(domain: "com.firebase.installations", code: 2),
-            NSError(domain: "com.google.fcm", code: 3),
-            NSError(domain: "com.google.fcm", code: 4),
-            NSError(domain: "com.google.fcm", code: 5)
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut),
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost)
         ]
 
         for error in transientErrors {
@@ -164,18 +148,5 @@ class MessagingPushDeviceTokenTest: UnitTest {
 
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
         XCTAssertTrue(postedSetupStatusEvents.isEmpty)
-    }
-
-    func test_didFailToGetPushToken_givenTransientErrorAfterRetries_expectServiceUnavailable() {
-        MessagingPush.shared.didFailToGetPushToken(error: NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet))
-
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .serviceUnavailable, detail: "NSURLErrorDomain:-1009"))
-    }
-
-    func test_didFailToGetPushToken_givenSetupErrorInTransientDomain_expectFirebaseBadConfig() {
-        MessagingPush.shared.didFailToGetPushToken(error: NSError(domain: "com.firebase.installations", code: 3))
-
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:3"))
-        XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 }

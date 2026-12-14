@@ -56,6 +56,103 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         eventBusHandlerMock.postEventReceivedInvocations.compactMap { $0 as? PushSetupStatusChangedEvent }
     }
 
+    // MARK: - Firebase errors
+
+    private func serverError(_ reason: String) -> NSError {
+        NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: reason])
+    }
+
+    func test_didFailToGetPushToken_givenMissingApnsToken_expectApnsTokenMissing() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: "com.google.fcm", code: 505))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .apnsTokenMissing, detail: "com.google.fcm:505"))
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
+    func test_didFailToGetPushToken_givenServerAuthError_expectFcmAuthFailed() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("AUTHENTICATION_FAILED"))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .fcmAuthFailed, detail: "com.google.fcm:0"))
+    }
+
+    func test_didFailToGetPushToken_givenOtherServerError_expectTokenFetchFailed() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("Empty response."))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:0"))
+    }
+
+    func test_didFailToGetPushToken_givenUnmappedError_expectTokenFetchFailedWithDetail() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: "com.google.fcm", code: 501))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:501"))
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
+    func test_didFailToGetPushToken_givenNoError_expectTokenFetchFailedWithoutDetail() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: nil)
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: ""))
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
+    func test_didFailToGetPushToken_givenNonFirebaseSetupError_expectSharedMapping() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: NSCocoaErrorDomain, code: 3000))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .missingPushEntitlement, detail: "NSCocoaErrorDomain:3000"))
+    }
+
+    func test_didFailToGetPushToken_givenUntrustedCertificate_expectTokenFetchFailed() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "NSURLErrorDomain:-1202"))
+    }
+
+    func test_didFailToGetPushToken_givenTransientErrorsAfterRetries_expectServiceUnavailable() {
+        let transientErrors = [
+            offline,
+            NSError(domain: "com.firebase.installations", code: 2),
+            NSError(domain: "com.google.fcm", code: 3),
+            NSError(domain: "com.google.fcm", code: 4),
+            NSError(domain: "com.google.fcm", code: 5),
+            serverError("SERVICE_NOT_AVAILABLE"),
+            serverError("INTERNAL_SERVER_ERROR"),
+            serverError("InternalServerError"),
+            serverError("TIMEOUT")
+        ]
+
+        for error in transientErrors {
+            MessagingPushFCM.shared.didFailToGetPushToken(error: error)
+
+            XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus?.reason, "service_unavailable", "\(error)")
+        }
+    }
+
+    func test_didFailToGetPushToken_givenSetupErrorInTransientDomain_expectFirebaseBadConfig() {
+        MessagingPushFCM.shared.didFailToGetPushToken(error: NSError(domain: "com.firebase.installations", code: 3))
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:3"))
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
+    func test_isTransientFirebaseError_givenTransientErrors_expectTrue() {
+        XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(offline))
+        XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.firebase.installations", code: 2)))
+        for code in [3, 4, 5] {
+            XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.google.fcm", code: code)), "\(code)")
+        }
+        for reason in ["SERVICE_NOT_AVAILABLE", "INTERNAL_SERVER_ERROR", "InternalServerError", "TIMEOUT"] {
+            XCTAssertTrue(MessagingPushFCM.isTransientFirebaseError(serverError(reason)), reason)
+        }
+    }
+
+    func test_isTransientFirebaseError_givenSetupOrUnknownErrors_expectFalse() {
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(serverError("AUTHENTICATION_FAILED")))
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(serverError("Empty response.")))
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.firebase.installations", code: 3)))
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(NSError(domain: "com.google.fcm", code: 505)))
+        XCTAssertFalse(MessagingPushFCM.isTransientFirebaseError(NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted)))
+    }
+
     func test_fetchToken_givenFirebaseError_expectTokenFetchFailedWithDetail() {
         MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
 

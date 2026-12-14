@@ -98,18 +98,18 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             if Self.isInstallationIdEnabledInInfoPlist {
                 logger.error("CIO: FirebaseMessagingInstallationIdEnabled is set, but FID registration isn't available. Registering FCM token instead. Update FirebaseMessaging and CioFirebaseWrapper to use FIDs.")
             }
-            fetchRetryingTransientErrors(fetch: firebaseService.fetchToken) { error in
+            fetchRetryingTransientErrors(fetch: firebaseService.fetchToken) { [weak self] error in
                 logger.error("CIO: Failed to fetch FCM token: \(error?.localizedDescription ?? "unknown error")")
-                MessagingPush.shared.didFailToGetPushToken(error: error)
+                self?.didFailToGetPushToken(error: error)
             } onFetched: { token in
                 onFetched(token, .token)
             }
             return
         }
 
-        fetchRetryingTransientErrors(fetch: firebaseService.fetchInstallationId) { error in
+        fetchRetryingTransientErrors(fetch: firebaseService.fetchInstallationId) { [weak self] error in
             logger.error("CIO: Failed to register Firebase Installation ID: \(error?.localizedDescription ?? "unknown error")")
-            MessagingPush.shared.didFailToGetPushToken(error: error)
+            self?.didFailToGetPushToken(error: error)
         } onFetched: { fid in
             onFetched(fid, .fid)
         }

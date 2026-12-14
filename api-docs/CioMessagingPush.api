@@ -1,6 +1,9 @@
 public extension CioInternalCommon.DIGraphShared {
 	public var messagingPushInstance: any MessagingPushInstance;
 }
+public extension CioInternalCommon.PushSetupStatus {
+	public fun init(failure: Error, fallback: Reason);
+}
 public enum CioMessagingPush.AppDelegateSwizzler {
 	public fun func swizzleDidRegisterForRemoteNotifications(of appDelegate: UIApplicationDelegate?, handler: @escaping (UIApplication, Data) -> Unit);
 	public fun func swizzleDidFailToRegisterForRemoteNotifications(of appDelegate: UIApplicationDelegate?, handler: @escaping (UIApplication, Error) -> Unit);
@@ -32,8 +35,8 @@ public extension CioMessagingPush.MessagingPush {
 	public var wrapperBackgroundPushHandler: ((CustomerIOBackgroundPush, @escaping (UIBackgroundFetchResult) -> ()) -> Boolean)?;
 	public fun func handleBackgroundPush(userInfo: List<AnyHashable: Any>) -> CustomerIOBackgroundPushResult;
 	public fun func didFailToRegisterForRemoteNotifications(error: Error);
-	public fun func didFailToGetPushToken(error: Error?);
-	public fun func isTransientTokenError(_ error: Error) -> Boolean;
+	public fun func reportPushSetupFailure(_ status: PushSetupStatus);
+	public fun func isNetworkError(_ error: Error) -> Boolean;
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Unit) -> Boolean;
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) -> CustomerIOParsedPushPayload?;
 }

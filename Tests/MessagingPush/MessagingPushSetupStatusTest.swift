@@ -34,53 +34,10 @@ class MessagingPushSetupStatusTest: UnitTest {
         XCTAssertEqual(savedStatus, .noToken(reason: .apnsRegistrationFailed, detail: "NSCocoaErrorDomain:3010"))
     }
 
-    func test_didFailToGetPushToken_givenMissingApnsToken_expectApnsTokenMissing() {
-        MessagingPush.shared.didFailToGetPushToken(error: NSError(domain: "com.google.fcm", code: 505))
+    func test_didFailToRegister_givenNonNetworkUrlError_expectApnsRegistrationFailed() {
+        MessagingPush.shared.didFailToRegisterForRemoteNotifications(error: NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted))
 
-        XCTAssertEqual(savedStatus, .noToken(reason: .apnsTokenMissing, detail: "com.google.fcm:505"))
-    }
-
-    func test_didFailToGetPushToken_givenServerAuthError_expectFcmAuthFailed() {
-        let error = NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: "AUTHENTICATION_FAILED"])
-
-        MessagingPush.shared.didFailToGetPushToken(error: error)
-
-        XCTAssertEqual(savedStatus, .noToken(reason: .fcmAuthFailed, detail: "com.google.fcm:0"))
-    }
-
-    func test_didFailToGetPushToken_givenOtherServerError_expectTokenFetchFailed() {
-        let error = NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: "Empty response."])
-
-        MessagingPush.shared.didFailToGetPushToken(error: error)
-
-        XCTAssertEqual(savedStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:0"))
-    }
-
-    func test_isTransientTokenError_givenFirebaseServerErrors_expectOnlyServiceErrorsTransient() {
-        func serverError(_ reason: String) -> NSError {
-            NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: reason])
-        }
-
-        XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("SERVICE_NOT_AVAILABLE")))
-        XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("INTERNAL_SERVER_ERROR")))
-        XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("InternalServerError")))
-        XCTAssertTrue(MessagingPush.isTransientTokenError(serverError("TIMEOUT")))
-        XCTAssertFalse(MessagingPush.isTransientTokenError(serverError("AUTHENTICATION_FAILED")))
-        XCTAssertFalse(MessagingPush.isTransientTokenError(serverError("Empty response.")))
-    }
-
-    func test_didFailToGetPushToken_givenUntrustedCertificate_expectTokenFetchFailed() {
-        MessagingPush.shared.didFailToGetPushToken(error: NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted))
-
-        XCTAssertEqual(savedStatus, .noToken(reason: .tokenFetchFailed, detail: "NSURLErrorDomain:-1202"))
-    }
-
-    func test_didFailToGetPushToken_givenServerErrorAfterRetries_expectServiceUnavailable() {
-        let error = NSError(domain: "com.google.fcm", code: 0, userInfo: [NSLocalizedFailureReasonErrorKey: "SERVICE_NOT_AVAILABLE"])
-
-        MessagingPush.shared.didFailToGetPushToken(error: error)
-
-        XCTAssertEqual(savedStatus, .noToken(reason: .serviceUnavailable, detail: "com.google.fcm:0"))
+        XCTAssertEqual(savedStatus, .noToken(reason: .apnsRegistrationFailed, detail: "NSURLErrorDomain:-1202"))
     }
 
     // MARK: - Concurrency

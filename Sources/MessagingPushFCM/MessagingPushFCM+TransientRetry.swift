@@ -24,7 +24,7 @@ extension MessagingPushFCM {
                 return
             }
             guard let self, !self.isTokenRegistered(since: registeredTokenCountAtStart) else { return }
-            guard let error, let delay = retryDelays.first, MessagingPush.isTransientTokenError(error) else {
+            guard let error, let delay = retryDelays.first, Self.isTransientFirebaseError(error) else {
                 onFailure(error)
                 return
             }
