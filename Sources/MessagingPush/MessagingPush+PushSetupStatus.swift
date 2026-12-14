@@ -28,7 +28,7 @@ public extension MessagingPush {
         return error.domain == NSURLErrorDomain && networkErrorCodes.contains(error.code)
     }
 
-    /// Counts tokens registered from any path, so a Firebase fetch retrying since before the latest one stops.
+    /// Counts tokens registered through MessagingPush, so a Firebase fetch retrying since before the latest one stops.
     @_spi(Internal)
     static let registeredTokenCount = Synchronized(0)
 
@@ -41,7 +41,7 @@ public extension MessagingPush {
     }
 
     /// Saves the result of the latest push registration. Returns whether to send it: any change, except a first `ok`,
-    /// which the next device update carries, as the SDK sends one on every launch.
+    /// which the next device update carries. At the latest, that's the one the SDK sends on the next launch.
     internal func savePushSetupStatus(_ status: PushSetupStatus) -> Bool {
         // APNs and Firebase callbacks arrive on different threads
         Self.pushSetupStatusLock.withLock {

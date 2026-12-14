@@ -119,8 +119,8 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
     }
 
     func test_didFailToGetPushToken_givenUnmappedServerErrorCode_expectCodeInDetail() {
-        MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("PHONE_REGISTRATION_ERROR"))
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:0:PHONE_REGISTRATION_ERROR"))
+        MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("TOO_MANY_REGISTRATIONS"))
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:0:TOO_MANY_REGISTRATIONS"))
 
         MessagingPushFCM.shared.didFailToGetPushToken(error: serverError("InternalServerError"))
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .serviceUnavailable, detail: "com.google.fcm:0:InternalServerError"))
@@ -204,9 +204,10 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         for statusCode in [400, 403, 404] {
             MessagingPushFCM.shared.didFailToGetPushToken(error: InstallationsHTTPError(statusCode: statusCode))
 
-            XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:0"), "\(statusCode)")
+            XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:0:\(statusCode)"), "\(statusCode)")
         }
-        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+        // Each status differs in its detail, so each is sent once
+        XCTAssertEqual(postedSetupStatusEvents.count, 3)
     }
 
     func test_isTransientFirebaseError_givenTransientErrors_expectTrue() {
@@ -381,7 +382,7 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
 
         firebaseService.simulateInstallationIdError(InstallationsHTTPError(statusCode: 400))
 
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:0"))
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:0:400"))
         XCTAssertTrue(retryDelays.isEmpty)
     }
 

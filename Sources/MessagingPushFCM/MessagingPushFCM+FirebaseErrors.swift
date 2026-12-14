@@ -72,14 +72,20 @@ extension PushSetupStatus {
         }
     }
 
-    /// `domain:code`, plus the server's error code that FCM passes as the failure reason, as on Android.
+    /// `domain:code`, plus the server's error code that FCM passes as the failure reason, as on Android,
+    /// or the HTTP status of an Installations server error.
     private static func firebaseDetail(for error: NSError) -> String {
         let detail = "\(error.domain):\(error.code)"
-        guard error.domain == MessagingPushFCM.firebaseMessagingErrorDomain, error.code == 0, let serverErrorCode = serverErrorCode(of: error) else {
+        guard error.code == 0 else { return detail }
+
+        switch error.domain {
+        case MessagingPushFCM.firebaseMessagingErrorDomain:
+            return serverErrorCode(of: error).map { "\(detail):\($0)" } ?? detail
+        case MessagingPushFCM.firebaseInstallationsErrorDomain:
+            return MessagingPushFCM.installationsHTTPStatus(of: error).map { "\(detail):\($0)" } ?? detail
+        default:
             return detail
         }
-
-        return "\(detail):\(serverErrorCode)"
     }
 
     /// A failure reason that is a server error code, such as `SERVICE_NOT_AVAILABLE`. Free text never leaves the device.

@@ -216,7 +216,7 @@ public class MessagingPush: ModuleTopLevelObject<MessagingPushInstance>, Messagi
         let isSetupStatusToSend = recordRegisteredToken(deviceToken, confirmsPushSetup: confirmsPushSetup)
         // Skip tokens already registered, as registerDeviceToken is already called on SDK initialization.
         guard !globalDataStore.isPushDeviceTokenStored(deviceToken, type: tokenType) else {
-            // No device update follows, so a changed status goes on its own
+            // No device update follows, so a status to send goes on its own; a first ok waits for the next one
             if isSetupStatusToSend { postPushSetupStatusChanged() }
             return
         }

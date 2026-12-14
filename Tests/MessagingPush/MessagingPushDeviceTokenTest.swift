@@ -95,7 +95,7 @@ class MessagingPushDeviceTokenTest: UnitTest {
     }
 
     func test_registerDeviceToken_givenStoredTokenAndNoStatus_expectOkSavedForNextDeviceUpdate() {
-        // e.g. the first launch after an upgrade; the device update sent on every launch carries it
+        // e.g. the first launch after an upgrade; the next device update carries it, at the latest the next launch's
         globalDataStoreMock.underlyingPushDeviceToken = "apns-token"
 
         MessagingPush.shared.registerDeviceToken("apns-token")
