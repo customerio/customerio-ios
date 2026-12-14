@@ -6,6 +6,20 @@ import Foundation
 @testable import SharedTests
 import XCTest
 
+// Records device event names from many threads; OutputReaderPlugin isn't thread-safe
+private class DeviceEventRecorder: Plugin {
+    let type = PluginType.after
+    var analytics: Analytics?
+    let deviceEvents = Synchronized<[String]>([])
+
+    func execute<T>(event: T?) -> T? where T: RawEvent {
+        if let name = (event as? TrackEvent)?.event, name.hasPrefix("Device ") {
+            deviceEvents.mutating { $0.append(name) }
+        }
+        return event
+    }
+}
+
 class DataPipelineDeviceDeletionTests: IntegrationTest {
     private var outputReader: OutputReaderPlugin!
 
@@ -91,6 +105,56 @@ class DataPipelineDeviceDeletionTests: IntegrationTest {
 
         XCTAssertEqual(outputReader.deviceDeleteEvents.count, 1)
         XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.userId), [newProfile])
+    }
+
+    func test_registerDeviceToken_givenNewTokenAfterLogout_expectDeviceUpdateSent() {
+        defersDeviceAttributes.wrappedValue = false
+        customerIO.clearIdentify()
+        let newToken = String.random
+        outputReader.resetPlugin()
+
+        customerIO.registerDeviceToken(newToken)
+
+        XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.deviceToken), [newToken])
+    }
+
+    func test_identify_givenTokenAfterLogout_expectDeviceUpdateForNewProfile() {
+        defersDeviceAttributes.wrappedValue = false
+        customerIO.clearIdentify()
+        let newProfile = String.random
+        outputReader.resetPlugin()
+
+        customerIO.identify(userId: newProfile)
+
+        XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.userId), [newProfile])
+    }
+
+    func test_deviceUpdatesAndDeletes_givenManyThreads_expectNoDeadlock() {
+        let loadsFinished = expectation(description: "attribute loads finished")
+        loadsFinished.expectedFulfillmentCount = 100
+        // Loads finish on another thread, as reading notification settings does in the app
+        deviceAttributesMock.getDefaultDeviceAttributesClosure = { onComplete in
+            DispatchQueue.global().async {
+                onComplete(["push_enabled": "true"])
+                loadsFinished.fulfill()
+            }
+        }
+        defersDeviceAttributes.wrappedValue = false
+        customerIO.remove(plugin: outputReader)
+        let recorder = DeviceEventRecorder()
+        _ = customerIO.add(plugin: recorder)
+
+        DispatchQueue.concurrentPerform(iterations: 200) { index in
+            if index.isMultiple(of: 2) {
+                customerIO.setDeviceAttributes(["index": index])
+            } else {
+                customerIO.deleteDeviceToken()
+            }
+        }
+        customerIO.deleteDeviceToken()
+        wait(for: [loadsFinished], timeout: 10)
+
+        XCTAssertEqual(recorder.deviceEvents.wrappedValue.last, "Device Deleted")
     }
 
     func test_deleteDeviceToken_givenDeviceUpdateStartedAfter_expectUpdateSent() {
