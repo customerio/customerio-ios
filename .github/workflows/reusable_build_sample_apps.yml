@@ -33,10 +33,10 @@ on:
         required: true
         description: "Secret for the FCM sample app's CDP API key in Customer.io."
       CUSTOMERIO_APN_WORKSPACE_NAME:
-        required: false
+        required: true
         description: "Secret for the APN sample app's workspace name, shown in the app's settings screen."
       CUSTOMERIO_FCM_WORKSPACE_NAME:
-        required: false
+        required: true
         description: "Secret for the FCM sample app's workspace name, shown in the app's settings screen."
       SAMPLE_APPS_APN_FIREBASE_APP_ID:
         required: true
@@ -221,6 +221,15 @@ jobs:
             echo "CUSTOMERIO_SDK_VERSION=${LATEST_TAG}" >> $GITHUB_ENV
           else
             echo "CUSTOMERIO_SDK_VERSION=" >> $GITHUB_ENV
+          fi
+
+      - name: Check workspace name secret
+        env:
+          WORKSPACE_NAME: ${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_NAME', env.APN_OR_FCM)] }}
+        run: |
+          if [[ -z "$WORKSPACE_NAME" ]]; then
+            echo "::error::Secret CUSTOMERIO_${APN_OR_FCM}_WORKSPACE_NAME is empty or not set."
+            exit 1
           fi
 
       - name: Build sample app
