@@ -174,4 +174,14 @@ class GistDelegateImplTests: UnitTest {
         XCTAssertFalse(mockEventListener.errorWithMessageAndErrorCalled, "No event listener methods should be called")
         XCTAssertFalse(mockEventListener.messageActionTakenCalled, "No event listener methods should be called")
     }
+
+    func test_action_givenReservedActionWithValue_expectValueNotLogged() {
+        let message = Message(messageId: "message-1", queueId: "queue-1")
+
+        gistDelegate.action(message: message, currentRoute: "", action: "customerio://request-push-permission?source=secret-value", name: "Allow")
+
+        let logged = mockLogger.debugReceivedInvocations.map(\.message) + mockLogger.infoReceivedInvocations.map(\.message)
+        XCTAssertFalse(logged.isEmpty)
+        XCTAssertFalse(logged.contains { $0.contains("secret-value") }, "\(logged)")
+    }
 }

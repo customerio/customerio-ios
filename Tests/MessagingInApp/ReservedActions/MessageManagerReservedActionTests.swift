@@ -9,12 +9,14 @@ import XCTest
 class MessageManagerReservedActionTests: UnitTest {
     private let inAppMessageManagerMock = InAppMessageManagerMock()
     private let deepLinkUtilMock = DeepLinkUtilMock()
+    private let loggerMock = LoggerMock()
     private var performer: ReservedActionPerformerSpy!
     private var manager: ModalMessageManager!
 
     override func setUpDependencies() {
         super.setUpDependencies()
-        mockCollection.add(mocks: [inAppMessageManagerMock, deepLinkUtilMock])
+        mockCollection.add(mocks: [inAppMessageManagerMock, deepLinkUtilMock, loggerMock])
+        diGraphShared.override(value: loggerMock, forType: Logger.self)
         inAppMessageManagerMock.dispatchReturnValue = Task {}
         inAppMessageManagerMock.subscribeReturnValue = Task {}
         inAppMessageManagerMock.underlyingState = InAppMessageState()
@@ -39,6 +41,16 @@ class MessageManagerReservedActionTests: UnitTest {
     override func tearDown() {
         manager = nil
         super.tearDown()
+    }
+
+    func test_tap_givenReservedActionWithValues_expectNoValueOrLinkInLogs() {
+        let action = "gist://loadPage?url=customerio://request-push-permission?source=secret-value"
+
+        manager.tap(name: "customerio://request-push-permission?source=secret-value", action: action, system: false)
+
+        let logged = loggerMock.infoReceivedInvocations.map(\.message) + loggerMock.debugReceivedInvocations.map(\.message)
+        XCTAssertTrue(logged.contains { $0.contains("Action triggered: reserved requestPushPermission") }, "\(logged)")
+        XCTAssertFalse(logged.contains { $0.contains("secret-value") }, "\(logged)")
     }
 
     func test_tap_givenReservedDeepLink_expectRunInSdkNotPassedToHost() {

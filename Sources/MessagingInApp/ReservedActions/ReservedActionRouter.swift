@@ -5,6 +5,12 @@ import Foundation
 enum ReservedActionPolicy {
     /// The message closes once a reserved action has run.
     static let dismissesMessageAfterAction = true
+
+    /// How the message closes after a reserved action: like its close button, so a persistent message is recorded
+    /// as shown and an anonymous broadcast as dismissed, and neither comes back.
+    static func dismissal(of message: Message) -> InAppMessageAction {
+        .dismissMessage(message: message, shouldLog: true, viaCloseAction: true)
+    }
 }
 
 /// Runs a reserved action, or tells the caller the action is not one.
@@ -54,13 +60,13 @@ final class ReservedActionRouter {
         let isFirstTap = !hasHandledReservedAction.atomicSetAndFetch(true)
         guard isFirstTap else {
             logger.logWithModuleTag(
-                "Reserved action \(reservedAction) ignored: a reserved action already ran for message \(message.describeForLogs)",
+                "Reserved action \(reservedAction.describeForLogs) ignored: a reserved action already ran for message \(message.describeForLogs)",
                 level: .info
             )
             return true
         }
 
-        logger.logWithModuleTag("Reserved action \(reservedAction) tapped in message \(message.describeForLogs)", level: .info)
+        logger.logWithModuleTag("Reserved action \(reservedAction.describeForLogs) tapped in message \(message.describeForLogs)", level: .info)
         recordTap()
         performer.perform(reservedAction, message: message)
         if ReservedActionPolicy.dismissesMessageAfterAction {

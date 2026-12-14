@@ -75,6 +75,20 @@ class ReservedActionRouterTests: UnitTest {
     func test_policy_expectMessageDismissedAfterReservedAction() {
         XCTAssertTrue(ReservedActionPolicy.dismissesMessageAfterAction)
     }
+
+    func test_policyDismissal_expectCloseSemanticsSoPersistentMessageIsRecordedAsShown() {
+        let persistent = Message(messageId: "primer", queueId: "primer-queue", properties: ["gist": ["persistent": true]])
+
+        let dismissal = ReservedActionPolicy.dismissal(of: persistent)
+
+        guard case .dismissMessage(let message, let shouldLog, let viaCloseAction) = dismissal else {
+            return XCTFail("expected dismissMessage, got \(dismissal)")
+        }
+        XCTAssertEqual(message.queueId, "primer-queue")
+        XCTAssertTrue(shouldLog, "logged like the close button, so an anonymous broadcast is marked dismissed")
+        XCTAssertTrue(viaCloseAction)
+        XCTAssertTrue(dismissal.shouldMarkMessageAsShown, "a persistent primer is marked shown and does not come back")
+    }
 }
 
 final class ReservedActionPerformerSpy: ReservedActionPerforming {

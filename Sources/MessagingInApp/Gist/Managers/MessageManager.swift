@@ -61,8 +61,7 @@ open class BaseMessageManager {
             ),
             logger: logger,
             dismiss: { message in
-                // Closed the same way as a deep link button, which also leaves the app's flow.
-                inAppMessageManager.dispatch(action: .dismissMessage(message: message, shouldLog: false))
+                inAppMessageManager.dispatch(action: ReservedActionPolicy.dismissal(of: message))
             }
         )
 
@@ -187,7 +186,13 @@ extension BaseMessageManager: EngineWebDelegate {
     }
 
     public func tap(name: String, action: String, system: Bool) {
-        logger.logWithModuleTag("Action triggered: \(action) with name: \(name)", level: .info)
+        // A reserved action can carry profile values (an attribute value, event properties), so only its kind and
+        // name are logged; the renderer also passes the link itself as `name`.
+        if let reservedAction = ReservedAction(action: action) {
+            logger.logWithModuleTag("Action triggered: reserved \(reservedAction.describeForLogs)", level: .info)
+        } else {
+            logger.logWithModuleTag("Action triggered: \(action) with name: \(name)", level: .info)
+        }
 
         // Reserved `customerio://` actions run in the SDK, before any host-app deep link handling.
         if reservedActionRouter.route(action: action, message: currentMessage, recordTap: { recordTap(name: name, action: action) }) {
