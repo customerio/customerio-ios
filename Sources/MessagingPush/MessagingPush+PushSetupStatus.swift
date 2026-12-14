@@ -49,11 +49,18 @@ public extension MessagingPush {
         // APNs and Firebase callbacks arrive on different threads
         Self.pushSetupStatusLock.withLock {
             let previous = globalDataStore.pushSetupStatus
-            guard previous != status else { return false }
+            guard previous != status, !Self.isOutageOverConfigFailure(status, previous: previous) else { return false }
 
             globalDataStore.pushSetupStatus = status
             return previous != nil || status != .ok
         }
+    }
+
+    /// A rejected Firebase config puts Firebase in a backoff that later fetches see as an outage, so an outage keeps the config failure.
+    private static func isOutageOverConfigFailure(_ status: PushSetupStatus, previous: PushSetupStatus?) -> Bool {
+        guard case .noToken(reason: .serviceUnavailable, _) = status, case .noToken(let previousReason, _)? = previous else { return false }
+
+        return previousReason == .firebaseBadConfig || previousReason == .firebaseNotConfigured
     }
 
     /// Asks DataPipeline to send the saved status, for a change that no token registration carries.

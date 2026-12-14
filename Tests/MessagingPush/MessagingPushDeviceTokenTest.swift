@@ -174,6 +174,43 @@ class MessagingPushDeviceTokenTest: UnitTest {
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
+    func test_reportPushSetupFailure_givenConfigFailureThenOutage_expectConfigFailureKeptAndNothingSent() {
+        for configFailure in [PushSetupStatus.noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:0:400"), .noToken(reason: .firebaseNotConfigured, detail: "")] {
+            globalDataStoreMock.underlyingPushSetupStatus = configFailure
+            eventBusHandlerMock.resetMock()
+
+            // e.g. Firebase's backoff after rejecting the config
+            MessagingPush.shared.reportPushSetupFailure(.noToken(reason: .serviceUnavailable, detail: "com.firebase.installations:2"))
+
+            XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, configFailure)
+            XCTAssertTrue(postedSetupStatusEvents.isEmpty)
+        }
+    }
+
+    func test_reportPushSetupFailure_givenConfigFailureThenOtherFailureOrOk_expectReplaced() {
+        let configFailure = PushSetupStatus.noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:0:400")
+        globalDataStoreMock.underlyingPushSetupStatus = configFailure
+        let otherFailure = PushSetupStatus.noToken(reason: .fcmAuthFailed, detail: "com.google.fcm:0:AUTHENTICATION_FAILED")
+
+        MessagingPush.shared.reportPushSetupFailure(otherFailure)
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, otherFailure)
+
+        globalDataStoreMock.underlyingPushSetupStatus = configFailure
+        globalDataStoreMock.underlyingPushDeviceToken = "fcm-token"
+        MessagingPush.shared.registerDeviceToken("fcm-token")
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
+    }
+
+    func test_reportPushSetupFailure_givenOtherFailureThenOutage_expectOutageSent() {
+        globalDataStoreMock.underlyingPushSetupStatus = .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:501")
+        let outage = PushSetupStatus.noToken(reason: .serviceUnavailable, detail: "NSURLErrorDomain:-1009")
+
+        MessagingPush.shared.reportPushSetupFailure(outage)
+
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, outage)
+        XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
     func test_didFailToRegister_givenNetworkErrors_expectStatusKeptAndNoEvent() {
         globalDataStoreMock.underlyingPushSetupStatus = .ok
         let transientErrors = [
