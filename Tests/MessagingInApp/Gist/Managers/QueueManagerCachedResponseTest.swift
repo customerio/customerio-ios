@@ -499,6 +499,55 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(dispatchedInboxQueueIds.last, ["q-b"])
     }
 
+    func test_fetchUserQueue_givenDeletedMessageListedAgainAfterTombstonePruned_expectMessageReplayed() async {
+        let reducer = inAppMessageReducer(logger: log)
+        let afterDelete = reducer(.inboxAction(action: .deleteMessage(message: inboxMessage("q-a"))), InAppMessageState(userId: "user-a"))
+        stubResponse(statusCode: 200, body: Data())
+        await markInboxMessageDeleted("q-a", state: afterDelete)
+        let pruned = reducer(.processInboxMessages(messages: [inboxMessage("q-b")]), afterDelete)
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#.utf8))
+        _ = await fetchUserQueue(state: pruned)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: pruned)
+
+        XCTAssertEqual(dispatchedInboxQueueIds, [["q-a", "q-b"], ["q-a", "q-b"]])
+    }
+
+    func test_fetchUserQueue_givenRelistedMessageDeletedAgainNotAccepted_expectMessageReplayed() async {
+        let reducer = inAppMessageReducer(logger: log)
+        let afterDelete = reducer(.inboxAction(action: .deleteMessage(message: inboxMessage("q-a"))), InAppMessageState(userId: "user-a"))
+        stubResponse(statusCode: 200, body: Data())
+        await markInboxMessageDeleted("q-a", state: afterDelete)
+        let pruned = reducer(.processInboxMessages(messages: [inboxMessage("q-b")]), afterDelete)
+        let bothMessages = Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#.utf8)
+        stubResponse(statusCode: 200, body: bothMessages)
+        _ = await fetchUserQueue(state: pruned)
+
+        let deletedAgain = reducer(.inboxAction(action: .deleteMessage(message: inboxMessage("q-a"))), pruned)
+        stubResponse(statusCode: 200, body: bothMessages)
+        _ = await fetchUserQueue(state: deletedAgain)
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: pruned)
+
+        XCTAssertEqual(dispatchedInboxQueueIds, [["q-a", "q-b"], ["q-a", "q-b"], ["q-a", "q-b"]])
+    }
+
+    func test_fetchUserQueue_givenInboxDeleteAcceptedAfterLogout_expectMessageReplayedAfterNextLogin() async {
+        let user = InAppMessageState(userId: "user-a")
+        let afterDelete = inAppMessageReducer(logger: log)(.inboxAction(action: .deleteMessage(message: inboxMessage("q-a"))), user)
+        queueManager.clearCachedUserQueue()
+        stubResponse(statusCode: 200, body: Data())
+        await markInboxMessageDeleted("q-a", state: afterDelete)
+        stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[],"inboxMessages":[\#(inboxJson("q-a")),\#(inboxJson("q-b"))]}"#.utf8))
+        _ = await fetchUserQueue(state: user)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxQueueIds, [["q-a", "q-b"], ["q-a", "q-b"]])
+    }
+
     func test_fetchUserQueue_givenInAppMessageViewedThenOlderSseSnapshot_expectViewedMessageNotReplayed() async {
         let user = InAppMessageState(userId: "user-a")
         stubResponse(statusCode: 200, body: Data(#"{"inAppMessages":[\#(inAppJson("q-m"))],"inboxMessages":[]}"#.utf8))

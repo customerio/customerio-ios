@@ -66,6 +66,13 @@ class InboxMessageCacheManager {
         confirmedDeleteIds.wrappedValue
     }
 
+    func retainConfirmedDeletes(_ hidden: Set<String>) -> Set<String> {
+        confirmedDeleteIds.mutating { ids in
+            ids.formIntersection(hidden)
+            return ids
+        }
+    }
+
     func clearConfirmedDeletes() {
         confirmedDeleteIds.wrappedValue = []
     }
@@ -231,7 +238,7 @@ extension QueueManager {
         return (try? JSONSerialization.data(withJSONObject: body)) ?? responseBody
     }
 
-    /// Messages deleted or viewed in this process stay out of later snapshots, as they do in memory.
+    /// Viewed messages, and accepted inbox deletes still hidden in memory, stay out of later snapshots.
     private func withoutRemoved(_ responseBody: Data, state: InAppMessageState) -> Data {
         guard !inboxMessageCache.confirmedDeletes.isEmpty || !state.shownMessageQueueIds.isEmpty,
               var body = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any]
@@ -246,12 +253,17 @@ extension QueueManager {
     }
 
     func withoutRemoved(_ messages: [Any], _ list: QueueMessageList, state: InAppMessageState) -> [Any] {
-        let removed = list == .inbox ? inboxMessageCache.confirmedDeletes : state.shownMessageQueueIds
+        let removed = list == .inbox ? pruneConfirmedDeletes(toHiddenIn: state) : state.shownMessageQueueIds
         guard !removed.isEmpty else { return messages }
         return messages.filter { entry in
             guard let queueId = (entry as? [String: Any])?["queueId"] as? String, removed.contains(queueId) else { return true }
             return list == .inApp && isBroadcast(entry)
         }
+    }
+
+    // A confirmed id no longer hidden had its tombstone pruned or predates a logout, so it's dropped and the server's list wins.
+    private func pruneConfirmedDeletes(toHiddenIn state: InAppMessageState) -> Set<String> {
+        inboxMessageCache.retainConfirmedDeletes(state.deletedInboxMessageIds.union(state.failedInboxDeletes.keys))
     }
 
     private func isBroadcast(_ entry: Any) -> Bool {
