@@ -161,6 +161,24 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         XCTAssertTrue(store.loadAll().isEmpty)
     }
 
+    func test_drainStartsThroughTheSpawnerAtUtilityPriorityAndStillSends() async {
+        let store = makeStore()
+        let client = BackgroundDeliveryHttpClientMock()
+        client.sendTrackEventClosure = { _, done in done(.success(())) }
+        let spawner = RecordingSpawner()
+        let sender = BackgroundPushReceiptSender(
+            store: store, httpClient: client, taskRunner: NoBackgroundTaskRunner(), logger: LoggerMock(), taskSpawner: spawner
+        )
+        sender.start(autoTrackPushEvents: true)
+
+        sender.enqueue(deliveryID: "delivery", deviceToken: "target", receivedAt: Date())
+        await sender.waitUntilIdle()
+
+        XCTAssertEqual(spawner.priorities.wrappedValue, [.utility])
+        XCTAssertEqual(client.sendTrackEventCallsCount, 1)
+        XCTAssertTrue(store.loadAll().isEmpty)
+    }
+
     func test_receiptsSavedBeforeStart_waitForStartAndAreSent() async {
         let store = makeStore()
         let client = BackgroundDeliveryHttpClientMock()
@@ -307,5 +325,65 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         await sender.waitUntilIdle()
         XCTAssertEqual(sent.wrappedValue, Set((0 ..< 100).map(String.init)))
         XCTAssertEqual(store.read(), .rows([]))
+    }
+}
+
+/// Starts each detached task as the live spawner does, and records its priority.
+private final class RecordingSpawner: TaskSpawning, @unchecked Sendable {
+    let priorities = Synchronized<[TaskPriority?]>([])
+
+    func spawn<Success: Sendable>(
+        @_inheritActorContext @_implicitSelfCapture _ operation: sending @escaping @isolated(any) () async -> Success
+    ) -> Task<Success, Never> {
+        Task(operation: operation)
+    }
+
+    func spawnDetached<Success: Sendable>(
+        priority: TaskPriority?,
+        _ operation: sending @escaping @isolated(any) () async -> Success
+    ) -> Task<Success, Never> {
+        priorities.mutating { $0.append(priority) }
+        return Task.detached(priority: priority, operation: operation)
+    }
+}
+
+/// Runs the work inline, as `NoBackgroundTaskRunner` does, and counts the calls.
+private final class CountingBackgroundTaskRunner: BackgroundTaskRunner, @unchecked Sendable {
+    let calls = Synchronized(0)
+
+    func withBackgroundTime(_ work: @Sendable () async -> Void) async {
+        calls.mutating { $0 += 1 }
+        await work()
+    }
+}
+
+/// The sender `MessagingPush` creates on first use, built from the shared graph.
+final class BackgroundPushReceiptSenderFactoryTest: UnitTest {
+    private func removeDefaultReceiptsFile() {
+        guard let file = BackgroundPushReceiptSender.defaultFileURL() else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    func test_senderCreatedOnFirstUse_sendsThroughTheGraphsSpawnerRunnerAndClient() async {
+        removeDefaultReceiptsFile()
+        addTeardownBlock { [weak self] in self?.removeDefaultReceiptsFile() }
+        let spawner = RecordingSpawner()
+        let runner = CountingBackgroundTaskRunner()
+        let client = BackgroundDeliveryHttpClientMock()
+        client.sendTrackEventClosure = { _, done in done(.success(())) }
+        diGraphShared.override(value: spawner as TaskSpawning, forType: TaskSpawning.self)
+        diGraphShared.override(value: runner as BackgroundTaskRunner, forType: BackgroundTaskRunner.self)
+        diGraphShared.override(value: client as BackgroundDeliveryHttpClient, forType: BackgroundDeliveryHttpClient.self)
+        MessagingPush.backgroundPushReceiptSender.wrappedValue = nil
+
+        let sender = MessagingPush.backgroundPushReceiptSenderCreatingIfNeeded()
+        sender.start(autoTrackPushEvents: true)
+        sender.enqueue(deliveryID: "delivery", deviceToken: "target", receivedAt: Date())
+        await sender.waitUntilIdle()
+
+        XCTAssertEqual(spawner.priorities.wrappedValue, [.utility])
+        XCTAssertEqual(runner.calls.wrappedValue, 1)
+        XCTAssertEqual(client.sendTrackEventCallsCount, 1)
+        XCTAssertEqual(client.sendTrackEventReceivedArguments?.request.anonymousId, "delivery")
     }
 }

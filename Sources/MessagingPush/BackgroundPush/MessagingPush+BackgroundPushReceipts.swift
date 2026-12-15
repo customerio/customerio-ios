@@ -9,12 +9,15 @@ extension MessagingPush {
         backgroundPushReceiptSender.mutating { existing in
             if let existing { return existing }
             let graph = DIGraphShared.shared
-            let taskRunner: BackgroundTaskRunner = graph.getOverriddenInstance() ?? UIKitBackgroundTaskRunner(name: "io.customer.background-push-receipt")
+            // Bound first: with `??` inline, Swift infers the lookup's type as the concrete UIKit runner,
+            // so a test's override registered for the protocol would never be found.
+            let overriddenTaskRunner: BackgroundTaskRunner? = graph.getOverriddenInstance()
             let created = BackgroundPushReceiptSender(
                 store: CioAppGroupPendingPushDeliveryStore(privateFileURL: BackgroundPushReceiptSender.defaultFileURL(), logger: graph.logger),
                 httpClient: graph.backgroundDeliveryHttpClient,
-                taskRunner: taskRunner,
-                logger: graph.logger
+                taskRunner: overriddenTaskRunner ?? UIKitBackgroundTaskRunner(name: "io.customer.background-push-receipt"),
+                logger: graph.logger,
+                taskSpawner: graph.taskSpawning
             )
             existing = created
             return created
