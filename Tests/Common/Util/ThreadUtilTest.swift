@@ -31,15 +31,30 @@ class ThreadUtilTest: UnitTest {
         wait(for: [blockExecuted], timeout: queueSchedulingTimeout)
     }
 
-    func test_runUtility_expectBlockRunsOffMainThread() {
-        let blockExecuted = expectation(description: "utility block executed")
+    func test_runUtility_expectBlockDispatchedToUtilityQueue() {
+        var dispatched: [(qos: DispatchQoS.QoSClass, block: () -> Void)] = []
+        var blockExecuted = false
+        let threadUtil = CioThreadUtil(dispatchToGlobalQueue: { dispatched.append(($0, $1)) })
 
-        CioThreadUtil().runUtility {
-            XCTAssertFalse(Thread.isMainThread)
-            blockExecuted.fulfill()
-        }
+        threadUtil.runUtility { blockExecuted = true }
 
-        wait(for: [blockExecuted], timeout: queueSchedulingTimeout)
+        XCTAssertEqual(dispatched.map(\.qos), [.utility])
+        XCTAssertFalse(blockExecuted)
+        dispatched.forEach { $0.block() }
+        XCTAssertTrue(blockExecuted)
+    }
+
+    func test_runBackground_expectBlockDispatchedToBackgroundQueue() {
+        var dispatched: [(qos: DispatchQoS.QoSClass, block: () -> Void)] = []
+        var blockExecuted = false
+        let threadUtil = CioThreadUtil(dispatchToGlobalQueue: { dispatched.append(($0, $1)) })
+
+        threadUtil.runBackground { blockExecuted = true }
+
+        XCTAssertEqual(dispatched.map(\.qos), [.background])
+        XCTAssertFalse(blockExecuted)
+        dispatched.forEach { $0.block() }
+        XCTAssertTrue(blockExecuted)
     }
 
     func test_defaultScheduling_givenLegacyConformer_expectNewSeamsRemainUsable() {
