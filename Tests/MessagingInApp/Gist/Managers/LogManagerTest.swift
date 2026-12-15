@@ -230,6 +230,50 @@ class LogManagerTest: UnitTest {
         XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), false)
     }
 
+    func test_updateInboxMessageOpened_givenFetchClearsStatusesWhileInFlightAndRequestFails_expectNoCachedStatus() {
+        inboxMessageCache.saveOpenedStatus(queueId: "queue-1", opened: true)
+        holdUpdates([false])
+        inboxMessageCache.clearAll()
+
+        answerUpdate(succeeded: false)
+
+        XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "queue-1"))
+    }
+
+    func test_updateInboxMessageOpened_givenFetchClearsStatusesAndAnotherRequestStarts_expectNoCachedStatusOnceBothFail() {
+        inboxMessageCache.saveOpenedStatus(queueId: "queue-1", opened: true)
+        holdUpdates([false])
+        inboxMessageCache.clearAll()
+        holdUpdates([true])
+
+        answerUpdate(succeeded: false)
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), true)
+        answerUpdate(succeeded: false)
+        XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "queue-1"))
+    }
+
+    func test_updateInboxMessageOpened_givenFetchClearsStatusesThenOlderSucceedsAndNewestFails_expectOlderSuccess() {
+        inboxMessageCache.saveOpenedStatus(queueId: "queue-1", opened: true)
+        holdUpdates([false, true])
+        inboxMessageCache.clearAll()
+
+        answerUpdate(succeeded: true)
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), true)
+        answerUpdate(succeeded: false)
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), false)
+    }
+
+    func test_updateInboxMessageOpened_givenMessageDeletedWhileInFlightAndRequestFails_expectNoCachedStatus() {
+        inboxMessageCache.saveOpenedStatus(queueId: "queue-1", opened: true)
+        holdUpdates([false])
+        logManager.markInboxMessageDeleted(state: state, queueId: "queue-1") { _ in }
+
+        answerUpdate(succeeded: true, skipping: 1)
+        answerUpdate(succeeded: false)
+
+        XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "queue-1"))
+    }
+
     // Opens succeed and unopens fail, so the message ends opened whatever order the requests start and finish in.
     func test_updateInboxMessageOpened_givenManyRequestsFromSeveralThreads_expectOpenedOnceSettled() {
         let requestCount = 1000
