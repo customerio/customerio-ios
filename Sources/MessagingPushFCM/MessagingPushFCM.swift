@@ -119,24 +119,28 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
     }
 
     public func registerDeviceToken(fcmToken: String?) {
-        guard let deviceToken = fcmToken else {
-            // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
-            return
-        }
-        MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: nil, confirmsPushSetup: hasApnsToken)
+        registerFirebaseDeviceToken(fcmToken, tokenType: nil)
     }
 
     public func messaging(_ messaging: Any, didReceiveRegistrationToken fcmToken: String?) {
         registerFirebaseDeviceToken(fcmToken, tokenType: .token)
     }
 
-    /// Registers a value received from Firebase, along with its type.
-    func registerFirebaseDeviceToken(_ deviceToken: String?, tokenType: DeviceTokenType) {
+    /// Registers a value received from Firebase, along with its type when known.
+    func registerFirebaseDeviceToken(_ deviceToken: String?, tokenType: DeviceTokenType?) {
         guard let deviceToken = deviceToken else {
             // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
         MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: tokenType, confirmsPushSetup: hasApnsToken)
+    }
+
+    /// Confirms push setup for the stored token once Firebase has the APNs token.
+    /// Used when auto-fetch is off: Firebase may send its cached token before it has the APNs token, and doesn't send it again.
+    func confirmStoredFirebaseToken() {
+        guard hasApnsToken else { return }
+
+        MessagingPush.shared.confirmPushSetupForStoredToken()
     }
 
     /// Firebase re-sends its cached token on every launch, even when the app couldn't register for remote notifications.

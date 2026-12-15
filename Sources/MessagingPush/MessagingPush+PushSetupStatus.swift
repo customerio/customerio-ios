@@ -43,6 +43,17 @@ public extension MessagingPush {
         return confirmsPushSetup && savePushSetupStatus(.ok)
     }
 
+    /// Confirms push setup for the stored token without registering it again.
+    /// Registering would race a newer token whose save is still on its way to DataPipeline.
+    @_spi(Internal)
+    func confirmPushSetupForStoredToken() {
+        guard let token = globalDataStore.pushDeviceToken, !token.isBlankOrEmpty() else { return }
+
+        if savePushSetupStatus(.ok) {
+            postPushSetupStatusChanged()
+        }
+    }
+
     /// Saves the result of the latest push registration. Returns whether to send it: any change, except a first `ok`,
     /// which the next device update carries. At the latest, that's the one the SDK sends on the next launch.
     internal func savePushSetupStatus(_ status: PushSetupStatus) -> Bool {
@@ -82,9 +93,8 @@ public extension MessagingPush {
     ]
 }
 
-public extension PushSetupStatus {
-    /// Status for a failed token registration or fetch. `fallback` is the reason for an error with no better match.
-    @_spi(Internal)
+extension PushSetupStatus {
+    /// Status for a failed APNs registration. `fallback` is the reason for an error with no better match.
     init(failure: Error, fallback: Reason) {
         let error = failure as NSError
         self = .noToken(reason: Self.reason(for: error, fallback: fallback), detail: "\(error.domain):\(error.code)")
