@@ -7,7 +7,7 @@ extension MessagingPushFCM {
     static let transientRetryDelays: [TimeInterval] = [30, 60, 120]
 
     /// Runs `fetch`, retrying a transient failure after each of `retryDelays`; `onFailure` gets any other or lasting failure.
-    /// A token registered meanwhile drops any result; a newer fetch drops retries and failures. The next launch fetches again.
+    /// A newer fetch or a token registered meanwhile drops retries and failures, not a success. The next launch fetches again.
     func fetchRetryingTransientErrors(
         retryDelays: [TimeInterval] = MessagingPushFCM.transientRetryDelays,
         chain: Int? = nil,
@@ -23,8 +23,8 @@ extension MessagingPushFCM {
         let registeredTokenCountAtStart = registeredTokenCountAtStart ?? MessagingPush.registeredTokenCount.wrappedValue
         fetch { [weak self] value, error in
             if let value {
-                // A token was registered since this fetch started, so keep it
-                if MessagingPush.registeredTokenCount.wrappedValue == registeredTokenCountAtStart { onFetched(value) }
+                // Firebase makes a fetched token current before calling back, so the last fetch to finish has the newest
+                onFetched(value)
                 return
             }
             guard let self, !self.isStale(chain: chain, registeredTokenCountAtStart: registeredTokenCountAtStart) else { return }

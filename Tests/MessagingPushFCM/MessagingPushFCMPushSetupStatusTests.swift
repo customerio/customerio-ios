@@ -295,23 +295,46 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
-    func test_fetchToken_givenTokenRegisteredWhileFetchInFlight_expectLateTokenNotRegistered() {
-        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { token, type in
+    // Firebase makes a fetched token its current one before calling back, so the last fetch to finish has the current token.
+    // Fetches only return different tokens when the APNs token changed between them.
+    private func startRegisteringFetch(apnsToken: Data = Data([0x01])) -> ((String?, Error?) -> Void)? {
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: apnsToken) { token, type in
             MessagingPushFCM.shared.registerFirebaseDeviceToken(token, tokenType: type)
         }
-        let olderFetchCompletion = firebaseService.mockTokenCompletion
+        return firebaseService.mockTokenCompletion
+    }
 
-        MessagingPushFCM.shared.messaging("", didReceiveRegistrationToken: "newer-token")
-        olderFetchCompletion?("older-token", nil)
+    func test_fetchToken_givenOlderThenNewerFetchSucceeds_expectNewerTokenRegisteredLast() {
+        let olderFetch = startRegisteringFetch(apnsToken: Data([0x01]))
+        let newerFetch = startRegisteringFetch(apnsToken: Data([0x02]))
 
-        XCTAssertEqual(messagingPushInstanceMock.registerDeviceTokenReceivedInvocations, ["newer-token"])
+        olderFetch?("first-token", nil)
+        newerFetch?("current-token", nil)
+
+        XCTAssertEqual(messagingPushInstanceMock.registerDeviceTokenReceivedInvocations.last, "current-token")
+    }
+
+    func test_fetchToken_givenNewerThenOlderFetchSucceeds_expectLastFinishedTokenRegisteredLast() {
+        let olderFetch = startRegisteringFetch(apnsToken: Data([0x01]))
+        let newerFetch = startRegisteringFetch(apnsToken: Data([0x02]))
+
+        newerFetch?("first-token", nil)
+        olderFetch?("current-token", nil)
+
+        XCTAssertEqual(messagingPushInstanceMock.registerDeviceTokenReceivedInvocations.last, "current-token")
+    }
+
+    func test_fetchToken_givenDelegateTokenWhileFetchInFlight_expectFetchedTokenRegisteredLast() {
+        let fetch = startRegisteringFetch()
+
+        MessagingPushFCM.shared.messaging("", didReceiveRegistrationToken: "first-token")
+        fetch?("current-token", nil)
+
+        XCTAssertEqual(messagingPushInstanceMock.registerDeviceTokenReceivedInvocations.last, "current-token")
     }
 
     func test_fetchToken_givenNewerFetchFailedWhileOlderInFlight_expectOlderTokenRegistered() {
-        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { token, type in
-            MessagingPushFCM.shared.registerFirebaseDeviceToken(token, tokenType: type)
-        }
-        let olderFetchCompletion = firebaseService.mockTokenCompletion
+        let olderFetchCompletion = startRegisteringFetch()
         MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
         firebaseService.mockTokenCompletion?(nil, NSError(domain: "com.google.fcm", code: 501))
 
