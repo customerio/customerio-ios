@@ -53,7 +53,7 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .processMessageQueue(let messages, _):
         return state.copy(messagesInQueue: Set(messages))
 
-    case .processInboxMessages(let messages, _, let expectedSseRevision):
+    case .processInboxMessages(let messages, _, let expectedSseRevision, let fromCache):
         // A queue response requested before the latest SSE inbox snapshot is older than it, a 204 included.
         if let expectedSseRevision, expectedSseRevision != state.sseInboxRevision { return state }
         // Already deduplicated/sorted by middleware.
@@ -61,7 +61,7 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         // Dismiss-resurrection guard: a poll's `/queue` response can still contain a message the user
         // just deleted (eventual consistency / cached queue). Replacing the whole list with the server
         // response would resurrect that row and keep the overlay chrome visible. So:
-        //  1. Filter incoming to exclude any tombstoned id (don't resurrect a deleted message).
+        //  1. Filter incoming to exclude any tombstoned or failed-delete id (don't resurrect a deleted message).
         //  2. Prune any tombstone whose id is NOT in the incoming list — the server has caught up, so
         //     the tombstone is no longer needed (and a later, genuinely-new message reusing the id
         //     wouldn't be wrongly suppressed).
@@ -69,15 +69,59 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         //  response carries no "server forgot this id" signal, so keep all tombstones then —
         //  otherwise a later poll re-echoing a dismissed id would resurrect it.
         let incomingIds = Set(messages.map(\.queueId))
-        let filteredMessages = messages.filter { !state.deletedInboxMessageIds.contains($0.queueId) }
-        let prunedTombstones = incomingIds.isEmpty
-            ? state.deletedInboxMessageIds
-            : state.deletedInboxMessageIds.intersection(incomingIds)
+        let hiddenIds = state.deletedInboxMessageIds.union(state.failedInboxDeletes.keys)
+        let filteredMessages = messages.filter { !hiddenIds.contains($0.queueId) }
+        let prunedTombstones: Set<String>
+        let failedDeletes: [String: FailedInboxDelete]
+        if fromCache {
+            // The replayed body leaves out deletes the server accepted, so it can't prune any delete
+            prunedTombstones = state.deletedInboxMessageIds
+            failedDeletes = state.failedInboxDeletes
+        } else if incomingIds.isEmpty {
+            // Empty list: nothing left to retry or restore; failed ids become tombstones
+            prunedTombstones = hiddenIds
+            failedDeletes = [:]
+        } else {
+            prunedTombstones = state.deletedInboxMessageIds.intersection(incomingIds)
+            failedDeletes = state.failedInboxDeletes.filter { incomingIds.contains($0.key) }
+        }
         return state.copy(
             inboxMessages: filteredMessages,
             deletedInboxMessageIds: prunedTombstones,
+            failedInboxDeletes: failedDeletes,
             sseInboxRevision: expectedSseRevision == nil ? state.sseInboxRevision + 1 : nil
         )
+
+    case .restoreInboxMessage(let message):
+        // Undo a delete the server rejected, unless a reset or a newer poll already dropped it
+        guard state.failedInboxDeletes[message.queueId] != nil else { return state }
+        let restoredMessages = (state.inboxMessages + [message]).sorted { $0.sentAt > $1.sentAt }
+        var failedDeletes = state.failedInboxDeletes
+        failedDeletes[message.queueId] = nil
+        return state.copy(
+            inboxMessages: restoredMessages,
+            deletedInboxMessageIds: state.deletedInboxMessageIds.subtracting([message.queueId]),
+            failedInboxDeletes: failedDeletes
+        )
+
+    case .recordFailedInboxDelete(let failedDelete):
+        let queueId = failedDelete.message.queueId
+        let isPending = failedDelete.retries == 0 ? state.deletedInboxMessageIds.contains(queueId) : state.failedInboxDeletes[queueId] != nil
+        guard isPending else { return state }
+        var failedDeletes = state.failedInboxDeletes
+        failedDeletes[queueId] = failedDelete
+        // Out of the tombstones so the cached queue body keeps it for a 304; still hidden above
+        return state.copy(deletedInboxMessageIds: state.deletedInboxMessageIds.subtracting([queueId]), failedInboxDeletes: failedDeletes)
+
+    case .retryFailedInboxDeletes:
+        return state.copy(failedInboxDeletes: state.failedInboxDeletes.mapValues { FailedInboxDelete(message: $0.message, retries: $0.retries, inFlight: true) })
+
+    case .inboxDeleteRetrySucceeded(let queueId):
+        // Ends as a first-try delete does: a tombstone, unless a reset or a newer poll already dropped it
+        guard state.failedInboxDeletes[queueId] != nil else { return state }
+        var failedDeletes = state.failedInboxDeletes
+        failedDeletes[queueId] = nil
+        return state.copy(deletedInboxMessageIds: state.deletedInboxMessageIds.union([queueId]), failedInboxDeletes: failedDeletes)
 
     case .embedMessages(let messages):
         var newEmbeddedMessages = state.embeddedMessagesState
@@ -181,6 +225,10 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .reportError:
         return state
 
+    case .markInboxMessagesOpened:
+        // Applied by the inbox middleware, which dispatches `updateOpened` for each message.
+        return state
+
     case .resetState:
         return InAppMessageState(
             siteId: state.siteId,
@@ -195,3 +243,21 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
 }
 
 // swiftlint:enable cyclomatic_complexity function_body_length
+
+extension InAppMessageState {
+    func updateEmbeddedMessage(
+        queueId: String,
+        newState: InlineMessageState,
+        shownMessageQueueIds: Set<String>,
+        messagesInQueue: Set<Message>? = nil
+    ) -> InAppMessageState {
+        var updatedEmbeddedMessages = embeddedMessagesState
+        updatedEmbeddedMessages.updateState(forQueueId: queueId, to: newState)
+
+        return copy(
+            embeddedMessagesState: updatedEmbeddedMessages,
+            messagesInQueue: messagesInQueue ?? self.messagesInQueue,
+            shownMessageQueueIds: shownMessageQueueIds
+        )
+    }
+}

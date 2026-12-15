@@ -260,6 +260,10 @@ public interface CioMessagingInApp.NotificationInbox {
 	public fun func notifyMessageActionTaken(message: InboxMessage, actionValue: String, actionName: String) -> Boolean;
 	public fun func notifyMessageShown(message: InboxMessage);
 	public fun func messages(topic: String?) -> AsyncStream<List<InboxMessage>>;
+	public fun func getTotalCount(topic: String?) async -> Int;
+	public fun func getUnopenedCount(topic: String?) async -> Int;
+	public fun func unopenedCount(topic: String?) -> AsyncStream<Int>;
+	public fun func markAllMessagesOpened(topic: String?) async;
 }
 public extension CioMessagingInApp.NotificationInbox {
 	public fun func setInboxEventListener(_: InboxEventListener?);
@@ -270,6 +274,14 @@ public extension CioMessagingInApp.NotificationInbox {
 	public fun func trackMessageClicked(message: InboxMessage);
 	public fun func trackMessageClicked(message: InboxMessage, actionName: String?, actionValue: String?);
 	public fun func messages() -> AsyncStream<List<InboxMessage>>;
+	public fun func getTotalCount(topic: String?) async -> Int;
+	public fun func getUnopenedCount(topic: String?) async -> Int;
+	public fun func unopenedCount(topic: String?) -> AsyncStream<Int>;
+	public fun func markAllMessagesOpened(topic: String?) async;
+	public fun func getTotalCount() async -> Int;
+	public fun func getUnopenedCount() async -> Int;
+	public fun func unopenedCount() -> AsyncStream<Int>;
+	public fun func markAllMessagesOpened() async;
 }
 public final class CioMessagingInApp.NotificationInboxAccessibilityLabels {
 	public final val bell: String?;

@@ -159,6 +159,9 @@ let package = Package(
         .testTarget(name: "MessagingPushAPNTests",
                     dependencies: ["CioMessagingPushAPN", "SharedTests", "CioInternalCommonMocks", "CioMessagingPushMocks", "CioMessagingPushAPNMocks"],
                     path: "Tests/MessagingPushAPN"),
+        .testTarget(name: "ScenarioTests",
+                    dependencies: ["CioDataPipelines", "CioMessagingPushAPN", "CioMessagingPush", "CioInternalCommon", "SharedTests"],
+                    path: "Tests/Scenarios"),
         // FCM 
         .target(name: "CioMessagingPushFCM",
                 dependencies: ["CioMessagingPush"],

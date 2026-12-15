@@ -105,6 +105,54 @@ public protocol NotificationInbox: Sendable {
     ///                    If nil, all messages are emitted. Topic matching is case-insensitive.
     /// - Returns: AsyncStream of inbox messages that emits current state immediately, then on each change
     func messages(topic: String?) -> AsyncStream<[InboxMessage]>
+
+    /// Returns how many inbox messages the current user has.
+    ///
+    /// Counts the messages ``getMessages(topic:)`` returns for the same topic, leaving out any whose
+    /// `expiry` has passed. Reads local state only; it never calls the network.
+    ///
+    /// - Parameter topic: Optional topic filter, matched the same way as ``getMessages(topic:)``
+    ///                    (case-insensitive). If nil, all messages are counted.
+    /// - Returns: The number of inbox messages, or 0 when there is no profile.
+    func getTotalCount(topic: String?) async -> Int
+
+    /// Returns how many inbox messages the current user has not opened yet, for an app-icon or tab badge.
+    ///
+    /// Counts the messages ``getMessages(topic:)`` returns for the same topic whose `opened` is `false`,
+    /// leaving out any whose `expiry` has passed. Reads local state only; it never calls the network.
+    ///
+    /// - Parameter topic: Optional topic filter, matched the same way as ``getMessages(topic:)``
+    ///                    (case-insensitive). If nil, all messages are counted.
+    /// - Returns: The number of unopened inbox messages, or 0 when there is no profile.
+    func getUnopenedCount(topic: String?) async -> Int
+
+    /// Observes the unopened count, for keeping an app-icon or tab badge current.
+    ///
+    /// Emits the current count as soon as it is iterated, then again only when the count changes.
+    /// Counts the same messages as ``getUnopenedCount(topic:)``, so expired messages are left out.
+    /// A message expiring is not an inbox change on its own: the count catches up at the next change,
+    /// so call ``unopenedCount(topic:)`` again (for example when the app comes to the foreground) and
+    /// iterate the new stream for a fresh value.
+    /// Drops to 0 when the user logs out or the profile is reset. Stops when the iterating task is
+    /// cancelled or the loop ends.
+    ///
+    /// - Parameter topic: Optional topic filter, matched the same way as ``getMessages(topic:)``
+    ///                    (case-insensitive). If nil, all messages are counted.
+    /// - Returns: AsyncStream of the unopened count, emitted on subscribe and on every change.
+    func unopenedCount(topic: String?) -> AsyncStream<Int>
+
+    /// Marks every message that is unopened right now as opened, for a "mark all as read" action.
+    ///
+    /// Acts on the current user's unopened messages at the moment of the call, the same ones
+    /// ``getUnopenedCount(topic:)`` counts, so expired messages are left as they are; messages that arrive
+    /// while it runs are left unopened. Each message goes through ``markMessageOpened(message:)``'s
+    /// path, so each one syncs with the server and reports its opened metric as usual. Returns once
+    /// local state shows them opened, so a count read right after reflects the change. The SDK's
+    /// inbox marks nothing if the user changes or logs out before the marks are applied.
+    ///
+    /// - Parameter topic: Optional topic filter, matched the same way as ``getMessages(topic:)``
+    ///                    (case-insensitive). If nil, all messages are marked.
+    func markAllMessagesOpened(topic: String?) async
 }
 
 // MARK: - Protocol Extension for Default Parameters
@@ -175,6 +223,76 @@ public extension NotificationInbox {
     func messages() -> AsyncStream<[InboxMessage]> {
         messages(topic: nil)
     }
+
+    // MARK: - Counts (defaults keep existing external conformers compiling)
+
+    /// Default implementation: counts what ``getMessages(topic:)`` returns, without expired messages.
+    func getTotalCount(topic: String?) async -> Int {
+        await getMessages(topic: topic).notExpired().count
+    }
+
+    /// Default implementation: counts the unopened messages ``getMessages(topic:)`` returns, without expired ones.
+    func getUnopenedCount(topic: String?) async -> Int {
+        await getMessages(topic: topic).notExpired().unopenedCount
+    }
+
+    /// Default implementation: derives the count from ``messages(topic:)``, emitting only when it changes.
+    func unopenedCount(topic: String?) -> AsyncStream<Int> {
+        let source = messages(topic: topic)
+        return AsyncStream { continuation in
+            let task = Task {
+                var lastCount: Int?
+                for await messages in source {
+                    let count = messages.notExpired().unopenedCount
+                    guard count != lastCount else { continue }
+                    lastCount = count
+                    continuation.yield(count)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
+        }
+    }
+
+    /// Default implementation: marks each currently unopened message with ``markMessageOpened(message:)``,
+    /// checking expiry again right before each one. Unlike the SDK's own inbox, it cannot wait for local
+    /// state to apply the marks, and it does not stop when the user changes.
+    func markAllMessagesOpened(topic: String?) async {
+        await markAllMessagesOpened(topic: topic, now: { Date() })
+    }
+
+    /// Returns how many inbox messages the current user has, across all topics.
+    func getTotalCount() async -> Int {
+        await getTotalCount(topic: nil)
+    }
+
+    /// Returns how many inbox messages the current user has not opened yet, across all topics.
+    func getUnopenedCount() async -> Int {
+        await getUnopenedCount(topic: nil)
+    }
+
+    /// Observes the unopened count across all topics. See ``unopenedCount(topic:)``.
+    func unopenedCount() -> AsyncStream<Int> {
+        unopenedCount(topic: nil)
+    }
+
+    /// Marks every message that is unopened right now as opened, across all topics.
+    /// See ``markAllMessagesOpened(topic:)``.
+    func markAllMessagesOpened() async {
+        await markAllMessagesOpened(topic: nil)
+    }
+}
+
+extension Array where Element == InboxMessage {
+    /// The messages whose `expiry` has not passed at `now`: the ones the counts and mark all act on.
+    func notExpired(at now: Date = Date()) -> [InboxMessage] {
+        filter { !VisualInboxSelector.isExpired($0, now: now) }
+    }
+
+    /// Number of messages not opened yet.
+    var unopenedCount: Int {
+        lazy.filter { !$0.opened }.count
+    }
 }
 
 /// Listener dispatch that belongs to the visual inbox alone, kept off ``NotificationInbox`` so it is
@@ -197,4 +315,14 @@ protocol VisualInboxEventDispatching: Sendable {
     /// Marks the message deleted, waits for the store to apply it, then notifies the registered
     /// `InboxEventListener`. Ordered for the same reason as ``markOpenedAndNotify(message:)``.
     func markDismissedAndNotify(message: InboxMessage) async
+}
+
+extension NotificationInbox {
+    /// The default mark all, with the clock passed in so tests can expire a message without waiting.
+    func markAllMessagesOpened(topic: String?, now: () -> Date) async {
+        for message in await getMessages(topic: topic)
+            where !message.opened && !VisualInboxSelector.isExpired(message, now: now()) {
+            markMessageOpened(message: message)
+        }
+    }
 }

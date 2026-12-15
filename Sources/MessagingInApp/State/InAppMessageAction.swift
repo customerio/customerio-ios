@@ -14,7 +14,12 @@ enum InAppMessageAction: Equatable {
     case processMessageQueue(messages: [Message], streamKey: QueueFetchKey? = nil)
     /// `streamKey` is the identity of the SSE stream that delivered the messages; nil for any other source.
     /// `expectedSseRevision` is the `sseInboxRevision` a queue response applies at, the one when it was sent; nil is an SSE snapshot, which advances it.
-    case processInboxMessages(messages: [InboxMessage], streamKey: QueueFetchKey? = nil, expectedSseRevision: Int? = nil)
+    /// `fromCache` is a 304 replaying the cached queue body, which leaves out inbox deletes the server accepted.
+    case processInboxMessages(messages: [InboxMessage], streamKey: QueueFetchKey? = nil, expectedSseRevision: Int? = nil, fromCache: Bool = false)
+    case restoreInboxMessage(message: InboxMessage)
+    case recordFailedInboxDelete(failedDelete: FailedInboxDelete)
+    case retryFailedInboxDeletes
+    case inboxDeleteRetrySucceeded(queueId: String)
     case clearMessageQueue
     case loadMessage(message: Message)
     case embedMessages(messages: [Message])
@@ -23,6 +28,10 @@ enum InAppMessageAction: Equatable {
     case reportError(message: String)
     case engineAction(action: EngineAction)
     case inboxAction(action: InboxAction)
+    /// Marks each message opened through `updateOpened`, all in one store turn, only if the store
+    /// still serves `fetchKey`'s profile. One turn means no reset or queue refresh can land between
+    /// the profile check and the marks, or between two marks.
+    case markInboxMessagesOpened(messages: [InboxMessage], fetchKey: QueueFetchKey)
     case resetState
 
     /// Represents an action that can be dispatched to InAppMessage store.
@@ -79,8 +88,20 @@ enum InAppMessageAction: Equatable {
         case (.processMessageQueue(let lhsMessages, let lhsStreamKey), .processMessageQueue(let rhsMessages, let rhsStreamKey)):
             return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey
 
-        case (.processInboxMessages(let lhsMessages, let lhsStreamKey, let lhsRevision), .processInboxMessages(let rhsMessages, let rhsStreamKey, let rhsRevision)):
-            return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey && lhsRevision == rhsRevision
+        case (.processInboxMessages(let lhsMessages, let lhsStreamKey, let lhsRevision, let lhsFromCache), .processInboxMessages(let rhsMessages, let rhsStreamKey, let rhsRevision, let rhsFromCache)):
+            return lhsMessages == rhsMessages && lhsStreamKey == rhsStreamKey && lhsRevision == rhsRevision && lhsFromCache == rhsFromCache
+
+        case (.restoreInboxMessage(let lhsMessage), .restoreInboxMessage(let rhsMessage)):
+            return lhsMessage == rhsMessage
+
+        case (.recordFailedInboxDelete(let lhsFailedDelete), .recordFailedInboxDelete(let rhsFailedDelete)):
+            return lhsFailedDelete == rhsFailedDelete
+
+        case (.retryFailedInboxDeletes, .retryFailedInboxDeletes):
+            return true
+
+        case (.inboxDeleteRetrySucceeded(let lhsQueueId), .inboxDeleteRetrySucceeded(let rhsQueueId)):
+            return lhsQueueId == rhsQueueId
 
         case (.clearMessageQueue, .clearMessageQueue):
             return true
@@ -106,6 +127,9 @@ enum InAppMessageAction: Equatable {
         case (.inboxAction(let lhsAction), .inboxAction(let rhsAction)):
             return lhsAction == rhsAction
 
+        case (.markInboxMessagesOpened(let lhsMessages, let lhsKey), .markInboxMessagesOpened(let rhsMessages, let rhsKey)):
+            return lhsMessages == rhsMessages && lhsKey == rhsKey
+
         case (.resetState, .resetState):
             return true
 
@@ -120,7 +144,7 @@ extension InAppMessageAction {
     /// The identity of the SSE stream that delivered this action, or nil when it didn't come from one.
     var streamKey: QueueFetchKey? {
         switch self {
-        case .processMessageQueue(_, let streamKey), .processInboxMessages(_, let streamKey, _):
+        case .processMessageQueue(_, let streamKey), .processInboxMessages(_, let streamKey, _, _):
             return streamKey
         default:
             return nil
@@ -152,4 +176,13 @@ extension InAppMessageAction {
             return false
         }
     }
+}
+
+/// An inbox delete the server rejected, kept with its message so it can be restored.
+struct FailedInboxDelete: Equatable {
+    static let maxRetries = 3
+
+    let message: InboxMessage
+    let retries: Int
+    var inFlight = false
 }
