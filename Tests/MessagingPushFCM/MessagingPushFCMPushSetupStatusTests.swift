@@ -46,6 +46,7 @@ private class OtherPropertyError: NSError {
 class MessagingPushFCMPushSetupStatusTests: XCTestCase {
     private let globalDataStoreMock = GlobalDataStoreMock()
     private let eventBusHandlerMock = EventBusHandlerMock()
+    private let messagingPushInstanceMock = MessagingPushInstanceMock()
     private var firebaseService: MockFirebaseService!
     private var retryDelays: [TimeInterval] = []
     private let defaultScheduleRetry = MessagingPushFCM.shared.scheduleRetry
@@ -59,7 +60,7 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         DIGraphShared.shared.override(value: eventBusHandlerMock, forType: EventBusHandler.self)
         DIGraphShared.shared.override(value: globalDataStoreMock, forType: GlobalDataStore.self)
         MessagingPush.setUpSharedInstanceForUnitTest(
-            implementation: MessagingPushInstanceMock(),
+            implementation: messagingPushInstanceMock,
             diGraphShared: DIGraphShared.shared,
             config: MessagingPushConfigBuilder().build()
         )
@@ -292,6 +293,33 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertEqual(retryDelays, [30, 60, 120])
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .serviceUnavailable, detail: "NSURLErrorDomain:-1009"))
         XCTAssertEqual(postedSetupStatusEvents.count, 1)
+    }
+
+    func test_fetchToken_givenTokenRegisteredWhileFetchInFlight_expectLateTokenNotRegistered() {
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { token, type in
+            MessagingPushFCM.shared.registerFirebaseDeviceToken(token, tokenType: type)
+        }
+        let olderFetchCompletion = firebaseService.mockTokenCompletion
+
+        MessagingPushFCM.shared.messaging("", didReceiveRegistrationToken: "newer-token")
+        olderFetchCompletion?("older-token", nil)
+
+        XCTAssertEqual(messagingPushInstanceMock.registerDeviceTokenReceivedInvocations, ["newer-token"])
+    }
+
+    func test_fetchToken_givenNewerFetchFailedWhileOlderInFlight_expectOlderTokenRegistered() {
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { token, type in
+            MessagingPushFCM.shared.registerFirebaseDeviceToken(token, tokenType: type)
+        }
+        let olderFetchCompletion = firebaseService.mockTokenCompletion
+        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
+        firebaseService.mockTokenCompletion?(nil, NSError(domain: "com.google.fcm", code: 501))
+
+        olderFetchCompletion?("fcm-token", nil)
+
+        // A newer fetch's failure must not drop a token an older fetch returned
+        XCTAssertEqual(messagingPushInstanceMock.registerDeviceTokenReceivedInvocations, ["fcm-token"])
+        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
     }
 
     func test_fetchToken_givenTokenRegisteredWhileRetryPending_expectRetryDroppedAndOkKept() {

@@ -7,7 +7,7 @@ extension MessagingPushFCM {
     static let transientRetryDelays: [TimeInterval] = [30, 60, 120]
 
     /// Runs `fetch`, retrying a transient failure after each of `retryDelays`; `onFailure` gets any other or lasting failure.
-    /// Stops once another token is registered or a newer fetch starts. If the app closes first, the next launch fetches again.
+    /// A token registered meanwhile drops any result; a newer fetch drops retries and failures. The next launch fetches again.
     func fetchRetryingTransientErrors(
         retryDelays: [TimeInterval] = MessagingPushFCM.transientRetryDelays,
         chain: Int? = nil,
@@ -23,7 +23,8 @@ extension MessagingPushFCM {
         let registeredTokenCountAtStart = registeredTokenCountAtStart ?? MessagingPush.registeredTokenCount.wrappedValue
         fetch { [weak self] value, error in
             if let value {
-                onFetched(value)
+                // A token was registered since this fetch started, so keep it
+                if MessagingPush.registeredTokenCount.wrappedValue == registeredTokenCountAtStart { onFetched(value) }
                 return
             }
             guard let self, !self.isStale(chain: chain, registeredTokenCountAtStart: registeredTokenCountAtStart) else { return }
