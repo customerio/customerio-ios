@@ -135,12 +135,12 @@ class LogManager {
     }
 
     // No cached status while requests are in flight means a fresh fetch, a delete or a reset cleared it after they
-    // started: the server's flag is current, so a value confirmed before then must not be restored
+    // started: the server's flag is current, so a value confirmed before then must not be restored. Its generation
+    // stays, so a success older than it can't take its place either
     private func pendingOpenedStatusRequests(queueId: String) -> OpenedStatusRequests? {
         guard var requests = openedStatusRequests[queueId] else { return nil }
         if inboxMessageCache.getOpenedStatus(queueId: queueId) == nil {
             requests.confirmed = nil
-            requests.confirmedGeneration = 0
         }
         return requests
     }

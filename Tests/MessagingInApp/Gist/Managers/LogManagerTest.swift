@@ -263,6 +263,17 @@ class LogManagerTest: UnitTest {
         XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), false)
     }
 
+    func test_updateInboxMessageOpened_givenFetchClearsStatusesThenSuccessOlderThanConfirmedArrivesAndNewestFails_expectNoCachedStatus() {
+        holdUpdates([true, false, true])
+        answerUpdate(succeeded: true, skipping: 1)
+        inboxMessageCache.clearAll()
+
+        answerUpdate(succeeded: true)
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), true)
+        answerUpdate(succeeded: false)
+        XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "queue-1"))
+    }
+
     func test_updateInboxMessageOpened_givenMessageDeletedWhileInFlightAndRequestFails_expectNoCachedStatus() {
         inboxMessageCache.saveOpenedStatus(queueId: "queue-1", opened: true)
         holdUpdates([false])
