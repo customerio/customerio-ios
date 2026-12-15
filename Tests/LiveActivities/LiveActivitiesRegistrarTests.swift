@@ -4,9 +4,20 @@ import Testing
 @testable import CioLiveActivities
 
 struct LiveActivityRegistrarTests {
+    /// Stands in for the token DataPipeline has stored.
+    private final class StoredToken: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _value: String?
+        var value: String? {
+            get { lock.withLock { _value } }
+            set { lock.withLock { _value = newValue } }
+        }
+    }
+
     private struct Harness {
         let cap: TrackCapture
         let store: FakeTokenStore
+        let stored: StoredToken
         let identity: LiveActivityIdentity
         let registrar: LiveActivityRegistrar
     }
@@ -14,7 +25,8 @@ struct LiveActivityRegistrarTests {
     private func makeHarness() -> Harness {
         let cap = TrackCapture()
         let store = FakeTokenStore()
-        let identity = LiveActivityIdentity()
+        let stored = StoredToken()
+        let identity = LiveActivityIdentity(storedDeviceToken: { stored.value })
         let reporter = LiveActivityReporter(
             track: { name, props in cap.record(name, props) },
             isUserIdentified: { identity.userId != nil },
@@ -22,7 +34,7 @@ struct LiveActivityRegistrarTests {
             logger: NoopLogger()
         )
         let registrar = LiveActivityRegistrar(identity: identity, store: store, reporter: reporter)
-        return Harness(cap: cap, store: store, identity: identity, registrar: registrar)
+        return Harness(cap: cap, store: store, stored: stored, identity: identity, registrar: registrar)
     }
 
     // token = Data([0xaa, 0xbb]) → "aabb"
@@ -30,7 +42,7 @@ struct LiveActivityRegistrarTests {
 
     @Test func pushToStart_whileAnonymous_isDeferred_valuePersisted_noDedupSignature() {
         let h = makeHarness()
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.handlePushToStartToken(notificationType: "t", attributesType: "A", token: token)
         #expect(h.cap.isEmpty)
         // No dedup signature yet (so it will register on identify) …
@@ -41,7 +53,7 @@ struct LiveActivityRegistrarTests {
 
     @Test func pushToStart_refires_onIdentify() {
         let h = makeHarness()
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.handlePushToStartToken(notificationType: "t", attributesType: "A", token: token)
         #expect(h.cap.isEmpty)
 
@@ -57,7 +69,7 @@ struct LiveActivityRegistrarTests {
         h.registrar.handlePushToStartToken(notificationType: "t", attributesType: "A", token: token)
         #expect(h.cap.isEmpty)
 
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.reevaluate()
         #expect(h.cap.count == 1)
     }
@@ -65,7 +77,7 @@ struct LiveActivityRegistrarTests {
     @Test func pushToStart_sameTokenAndUser_isNotResent() {
         let h = makeHarness()
         h.identity.userId = "user-1"
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.handlePushToStartToken(notificationType: "t", attributesType: "A", token: token)
         #expect(h.cap.count == 1)
 
@@ -77,7 +89,7 @@ struct LiveActivityRegistrarTests {
     @Test func pushToStart_newUser_reRegisters() {
         let h = makeHarness()
         h.identity.userId = "user-1"
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.handlePushToStartToken(notificationType: "t", attributesType: "A", token: token)
         #expect(h.cap.count == 1)
 
@@ -90,13 +102,13 @@ struct LiveActivityRegistrarTests {
     @Test func pushToStart_deviceTokenRotation_reRegisters() {
         let h = makeHarness()
         h.identity.userId = "user-1"
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.handlePushToStartToken(notificationType: "t", attributesType: "A", token: token)
         #expect(h.cap.count == 1)
 
         // Device token rotates (same push-to-start token + user): must re-register against the
         // new device rather than dedup as unchanged.
-        h.identity.deviceToken = "dev2"
+        h.stored.value = "dev2"
         h.registrar.reevaluate()
         #expect(h.cap.count == 2)
         #expect(h.store.signatures["t"] == "dev2|aabb|user-1")
@@ -105,7 +117,7 @@ struct LiveActivityRegistrarTests {
     @Test func instanceToken_dedupsByToken_reSendsOnChange() {
         let h = makeHarness()
         h.identity.userId = "user-1"
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
 
         h.registrar.handleInstanceToken(notificationType: "t", instanceUUID: "i1", token: Data([0x01]))
         #expect(h.cap.count == 1)
@@ -122,7 +134,7 @@ struct LiveActivityRegistrarTests {
     @Test func instanceToken_concurrentSameToken_sendsExactlyOnce() async {
         let h = makeHarness()
         h.identity.userId = "user-1"
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         let registrar = h.registrar
         let token = Data([0x0A, 0x0B])
 
@@ -144,9 +156,8 @@ struct LiveActivityRegistrarTests {
         // device token) over the SAME persisted store.
         func makeRegistrar() -> (LiveActivityRegistrar, TrackCapture) {
             let cap = TrackCapture()
-            let identity = LiveActivityIdentity()
+            let identity = LiveActivityIdentity(storedDeviceToken: { "dev" })
             identity.userId = "user-1"
-            identity.deviceToken = "dev"
             let reporter = LiveActivityReporter(
                 track: { name, props in cap.record(name, props) },
                 isUserIdentified: { identity.userId != nil },
@@ -170,7 +181,7 @@ struct LiveActivityRegistrarTests {
     @Test func instanceToken_reSent_afterEnded() {
         let h = makeHarness()
         h.identity.userId = "user-1"
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.handleInstanceToken(notificationType: "t", instanceUUID: "i1", token: token)
         #expect(h.cap.count == 1)
 
@@ -183,7 +194,7 @@ struct LiveActivityRegistrarTests {
     @Test func handleReset_clearsDedupSignatures_keepsPersistedPushToStartTokens() {
         let h = makeHarness()
         h.identity.userId = "user-1"
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.handlePushToStartToken(notificationType: "t", attributesType: "A", token: token)
         #expect(h.store.signatures["t"] == "dev|aabb|user-1")
         #expect(h.store.signatures["ptsvalue:t"] == "A|aabb")
@@ -203,9 +214,8 @@ struct LiveActivityRegistrarTests {
         sharedStore.setRegistrationSignature(activityType: "ptsvalue:t", signature: "A|aabb")
 
         let cap = TrackCapture()
-        let identity = LiveActivityIdentity()
+        let identity = LiveActivityIdentity(storedDeviceToken: { "dev" })
         identity.userId = "user-1"
-        identity.deviceToken = "dev"
         let reporter = LiveActivityReporter(
             track: { name, props in cap.record(name, props) },
             isUserIdentified: { identity.userId != nil },
@@ -226,8 +236,7 @@ struct LiveActivityRegistrarTests {
         sharedStore.setRegistrationSignature(activityType: "ptsvalue:t", signature: "A|aabb")
 
         let cap = TrackCapture()
-        let identity = LiveActivityIdentity()
-        identity.deviceToken = "dev" // anonymous at launch
+        let identity = LiveActivityIdentity(storedDeviceToken: { "dev" })
         let reporter = LiveActivityReporter(
             track: { name, props in cap.record(name, props) },
             isUserIdentified: { identity.userId != nil },
@@ -247,7 +256,7 @@ struct LiveActivityRegistrarTests {
     @Test func pushToStart_reRegisters_afterResetThenReidentify() {
         let h = makeHarness()
         h.identity.userId = "user-1"
-        h.identity.deviceToken = "dev"
+        h.stored.value = "dev"
         h.registrar.handlePushToStartToken(notificationType: "t", attributesType: "A", token: token)
         #expect(h.cap.count == 1)
 

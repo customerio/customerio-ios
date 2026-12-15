@@ -38,7 +38,7 @@ struct LiveActivitiesDeviceTokenTests {
 
         /// What the module's RegisterDeviceTokenEvent observer does.
         func deliver(_ event: RegisterDeviceTokenEvent) {
-            identity.registerDeviceToken(from: event)
+            identity.deviceTokenRegistered()
             registrar.reevaluate()
         }
 
@@ -77,6 +77,18 @@ struct LiveActivitiesDeviceTokenTests {
         wiring.registrar.reevaluate()
 
         #expect(wiring.deviceIds == ["token-a", "token-b"])
+        #expect(wiring.store.signatures["t"] == "token-b|01|user")
+    }
+
+    @Test func directRotation_activityStartedBeforeAnnouncementIsHandled_usesTheNewStoredToken() {
+        let wiring = Wiring()
+        wiring.stored = "token-a"
+        wiring.deliver(directEvent("token-a"))
+
+        wiring.stored = "token-b" // rotated directly; the announcement for token-b is still on the bus
+        wiring.register()
+
+        #expect(wiring.deviceIds == ["token-b"])
         #expect(wiring.store.signatures["t"] == "token-b|01|user")
     }
 
@@ -126,26 +138,25 @@ struct LiveActivitiesDeviceTokenTests {
         #expect(wiring.identity.deviceToken == "token-b")
     }
 
-    @Test func noStoredToken_fallsBackToTheEventToken() {
+    @Test func noStoredToken_hasNoDeviceTokenWhateverTheEventCarries() {
         let wiring = Wiring()
         wiring.deliver(RegisterDeviceTokenEvent(token: "token-a"))
 
-        #expect(wiring.identity.deviceToken == "token-a")
+        #expect(wiring.identity.deviceToken == nil)
     }
 
     @Test func concurrentDeleteAndRegister_neverLeaveAClearedFlagWithoutAToken() async {
-        // Whichever runs last wins as a unit: the result is either the new token or no token, never the
-        // stored token from before the delete shown again by a half-applied update.
+        // Whichever runs last wins: the stored token is shown again after the register, or hidden after the delete.
         for _ in 0 ..< 200 {
             let wiring = Wiring()
             wiring.stored = "token-a"
             wiring.deliver(directEvent("token-a"))
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { wiring.identity.deleteDeviceToken() }
-                group.addTask { wiring.identity.registerDeviceToken(from: RegisterDeviceTokenEvent(token: "token-b")) }
+                group.addTask { wiring.identity.deviceTokenRegistered() }
             }
             let token = wiring.identity.deviceToken
-            #expect(token == nil || token == "token-b")
+            #expect(token == nil || token == "token-a")
         }
     }
 }

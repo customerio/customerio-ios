@@ -277,8 +277,8 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             // An anonymous profile is not an identified user — Live Activities stay gated off.
             identity.userId = nil
         }
-        sdk.eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { [identity, registrar] event in
-            identity.registerDeviceToken(from: event)
+        sdk.eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { [identity, registrar] _ in
+            identity.deviceTokenRegistered()
             registrar.reevaluate()
         }
         sdk.eventBusHandler.addObserver(DeleteDeviceTokenEvent.self) { [identity] _ in
