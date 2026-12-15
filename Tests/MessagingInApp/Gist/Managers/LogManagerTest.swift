@@ -285,6 +285,46 @@ class LogManagerTest: UnitTest {
         XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "queue-1"))
     }
 
+    func test_updateInboxMessageOpened_givenFetchClearsStatusesWhileFailedRequestFinishes_expectNoCachedStatus() {
+        let cache = useRacingCache()
+        cache.saveOpenedStatus(queueId: "queue-1", opened: true)
+        holdUpdates([false])
+
+        cache.raceNextRead { cache.clearAll() }
+        answerUpdate(succeeded: false)
+
+        XCTAssertTrue(cache.awaitRace())
+        XCTAssertNil(cache.getOpenedStatus(queueId: "queue-1"))
+    }
+
+    func test_updateInboxMessageOpened_givenFetchClearsStatusesWhileRequestStarts_expectNoCachedStatusOnceItFails() {
+        let cache = useRacingCache()
+        cache.saveOpenedStatus(queueId: "queue-1", opened: true)
+
+        cache.raceNextRead { cache.clearAll() }
+        holdUpdates([false])
+        XCTAssertTrue(cache.awaitRace())
+        answerUpdate(succeeded: false)
+
+        XCTAssertNil(cache.getOpenedStatus(queueId: "queue-1"))
+    }
+
+    func test_updateInboxMessageOpened_givenMessageDeletedWhileFailedRequestFinishes_expectNoCachedStatus() {
+        let cache = useRacingCache()
+        cache.saveOpenedStatus(queueId: "queue-1", opened: true)
+        holdUpdates([false])
+        gistQueueNetworkMock.requestClosure = { _, _, completionHandler in
+            let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            completionHandler(.success((Data(), response)))
+        }
+
+        cache.raceNextRead { self.logManager.markInboxMessageDeleted(state: self.state, queueId: "queue-1") { _ in } }
+        answerUpdate(succeeded: false)
+
+        XCTAssertTrue(cache.awaitRace())
+        XCTAssertNil(cache.getOpenedStatus(queueId: "queue-1"))
+    }
+
     // Opens succeed and unopens fail, so the message ends opened whatever order the requests start and finish in.
     func test_updateInboxMessageOpened_givenManyRequestsFromSeveralThreads_expectOpenedOnceSettled() {
         let requestCount = 1000
@@ -319,6 +359,13 @@ class LogManagerTest: UnitTest {
     private func answerUpdate(succeeded: Bool, skipping: Int = 0) {
         let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: succeeded ? 200 : 500, httpVersion: nil, headerFields: nil)!
         heldUpdates.remove(at: skipping)(.success((Data(), response)))
+    }
+
+    private func useRacingCache() -> RacingInboxMessageCache {
+        let cache = RacingInboxMessageCache(keyValueStore: keyValueStorage, logger: log)
+        inboxMessageCache = cache
+        logManager = LogManager(gistQueueNetwork: gistQueueNetworkMock, inboxMessageCache: cache)
+        return cache
     }
 
     // MARK: - markInboxMessageDeleted Success Tests
@@ -459,5 +506,60 @@ class LogManagerTest: UnitTest {
         }
 
         wait(for: [expectation], timeout: 1.0)
+    }
+}
+
+/// Runs a race on another thread right after the next opened-status read, and holds the reader until the race has
+/// cleared a status, or for `raceWindow` while the cache keeps the clear out until the write that follows the read.
+private final class RacingInboxMessageCache: InboxMessageCacheManager {
+    private static let raceWindow: TimeInterval = 0.2
+    private var race: (() -> Void)?
+    private let raceCleared = DispatchSemaphore(value: 0)
+    private let raceFinished = DispatchSemaphore(value: 0)
+
+    func raceNextRead(_ race: @escaping () -> Void) {
+        self.race = race
+    }
+
+    func awaitRace() -> Bool {
+        raceFinished.wait(timeout: .now() + 5) == .success
+    }
+
+    override func getOpenedStatus(queueId: String) -> Bool? {
+        let status = super.getOpenedStatus(queueId: queueId)
+        runRace()
+        return status
+    }
+
+    override func updateOpenedStatus(queueId: String, _ update: (Bool?) -> Bool?) {
+        super.updateOpenedStatus(queueId: queueId) { cached in
+            runRace()
+            return update(cached)
+        }
+    }
+
+    override func clearOpenedStatus(queueId: String) {
+        super.clearOpenedStatus(queueId: queueId)
+        signalIfRacing()
+    }
+
+    override func clearAll() {
+        super.clearAll()
+        signalIfRacing()
+    }
+
+    private func runRace() {
+        guard let race = race else { return }
+        self.race = nil
+        Thread.detachNewThread {
+            Thread.current.threadDictionary["racer"] = true
+            race()
+            self.raceFinished.signal()
+        }
+        _ = raceCleared.wait(timeout: .now() + Self.raceWindow)
+    }
+
+    private func signalIfRacing() {
+        if Thread.current.threadDictionary["racer"] != nil { raceCleared.signal() }
     }
 }

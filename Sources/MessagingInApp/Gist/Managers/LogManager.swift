@@ -105,8 +105,11 @@ class LogManager {
         openedStatusLock.lock()
         defer { openedStatusLock.unlock() }
 
-        var requests = pendingOpenedStatusRequests(queueId: queueId) ?? OpenedStatusRequests(confirmed: inboxMessageCache.getOpenedStatus(queueId: queueId))
-        inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
+        var requests = OpenedStatusRequests(confirmed: nil)
+        inboxMessageCache.updateOpenedStatus(queueId: queueId) { cached in
+            requests = pendingOpenedStatusRequests(queueId: queueId, cached: cached) ?? OpenedStatusRequests(confirmed: cached)
+            return opened
+        }
         requests.pending += 1
         requests.latestOpened = opened
         requests.latestGeneration += 1
@@ -119,27 +122,25 @@ class LogManager {
         openedStatusLock.lock()
         defer { openedStatusLock.unlock() }
 
-        guard var requests = pendingOpenedStatusRequests(queueId: queueId) else { return }
-        if succeeded, generation > requests.confirmedGeneration {
-            requests.confirmed = opened
-            requests.confirmedGeneration = generation
-        }
-        if !succeeded, generation == requests.latestGeneration { requests.latestOpened = nil }
-        requests.pending -= 1
-        openedStatusRequests[queueId] = requests.pending == 0 ? nil : requests
-        if let status = requests.latestOpened ?? requests.confirmed {
-            inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: status)
-        } else {
-            inboxMessageCache.clearOpenedStatus(queueId: queueId)
+        inboxMessageCache.updateOpenedStatus(queueId: queueId) { cached in
+            guard var requests = pendingOpenedStatusRequests(queueId: queueId, cached: cached) else { return cached }
+            if succeeded, generation > requests.confirmedGeneration {
+                requests.confirmed = opened
+                requests.confirmedGeneration = generation
+            }
+            if !succeeded, generation == requests.latestGeneration { requests.latestOpened = nil }
+            requests.pending -= 1
+            openedStatusRequests[queueId] = requests.pending == 0 ? nil : requests
+            return requests.latestOpened ?? requests.confirmed
         }
     }
 
     // No cached status while requests are in flight means a fresh fetch, a delete or a reset cleared it after they
     // started: the server's flag is current, so a value confirmed before then must not be restored. Its generation
     // stays, so a success older than it can't take its place either
-    private func pendingOpenedStatusRequests(queueId: String) -> OpenedStatusRequests? {
+    private func pendingOpenedStatusRequests(queueId: String, cached: Bool?) -> OpenedStatusRequests? {
         guard var requests = openedStatusRequests[queueId] else { return nil }
-        if inboxMessageCache.getOpenedStatus(queueId: queueId) == nil {
+        if cached == nil {
             requests.confirmed = nil
         }
         return requests
