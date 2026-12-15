@@ -6,7 +6,7 @@ class LogManager {
     let gistQueueNetwork: GistQueueNetwork
     let inboxMessageCache: InboxMessageCacheManager
 
-    // Opened-status requests in flight per message; confirmed starts as the override before the first one.
+    // In-flight opened-status requests per message, used to settle the cached status.
     private struct OpenedStatusRequests {
         var confirmed: Bool?
         var confirmedGeneration = 0
