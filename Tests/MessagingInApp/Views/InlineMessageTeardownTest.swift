@@ -117,9 +117,9 @@ private final class ComparatorOwningInAppMessageManager: InAppMessageManager {
     }
 }
 
-/// Counts how many times a view finished refreshing its state. Only used on the main actor.
-private final class RefreshCounter {
-    var count = 0
+/// Whether a view has finished refreshing its state. Only used on the main actor.
+private final class RefreshSignal {
+    var fired = false
 }
 
 /// Records what a view tells its host.
@@ -233,14 +233,14 @@ class InlineMessageTeardownTest: IntegrationTest {
         await waitUntil { wrapper?.inAppMessageView?.inlineMessageManager != nil }
         weak var innerView = wrapper?.inAppMessageView
         let baseline = await settledBaseline()
-        let refreshes = RefreshCounter()
-        wrapper?.inAppMessageView?.refreshViewListener = { refreshes.count += 1 }
+        let refreshed = RefreshSignal()
+        wrapper?.inAppMessageView?.refreshViewListener = { refreshed.fired = true }
 
         wrapper = nil
         XCTAssertNotNil(innerView, "The store's subscription keeps the inner view alive in this order")
         // Teardown clears the view's manager right away, so that can't tell when the store's `.dismissed` callback
         // arrived. The view refreshes once it has handled that callback.
-        await waitUntil { !refreshes.isEmpty }
+        await waitUntil { refreshed.fired }
         inAppMessageManager.releaseHeldSubscriptions()
         XCTAssertNil(innerView)
 
