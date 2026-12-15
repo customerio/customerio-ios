@@ -33,9 +33,8 @@ extension DataPipelineImplementation {
         }
     }
 
-    /// Runs on logout and profile switch, after the old profile is reset.
-    /// With no token there's no device to carry a failure, so the status is forgotten and the next profile can get the event.
-    /// With a token, the status stays and goes on the next profile's device update.
+    /// Runs on logout and before another profile is identified. Without a token there's no device to carry a failure,
+    /// so the status is forgotten and the next profile can get the event. With a token, it goes on the next device update.
     func forgetPushSetupStatusWithoutToken() {
         deviceTokenLock.lock()
         defer { deviceTokenLock.unlock() }
@@ -45,9 +44,8 @@ extension DataPipelineImplementation {
         globalDataStore.pushSetupStatus = nil
     }
 
-    /// Sends a push setup status that changed without a new token.
-    /// With a token on an identified profile, it goes on a device update.
-    /// Without a token there's no device, so a failure goes on a profile event.
+    /// Sends a status that changed without a new token: on a device update for an identified profile with a token,
+    /// or as a profile event for a failure without a token.
     func sendPushSetupStatus() {
         // Held through sending, as in token registration, so a token registered meanwhile isn't replaced by this one
         deviceTokenLock.lock()

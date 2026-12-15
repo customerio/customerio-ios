@@ -3,9 +3,8 @@
 import Foundation
 
 extension MessagingPushFCM {
-    /// Reports that the app has no push token because Firebase couldn't fetch one.
-    /// `error` is Firebase's error, or nil when it gave no token and no error.
-    /// Callers retry a transient error (see `isTransientFirebaseError`) before reporting it.
+    /// Reports that Firebase couldn't fetch a token. `error` is nil when Firebase gave neither a token nor an error.
+    /// Callers retry a transient error (see `isTransientFirebaseError`) first.
     func didFailToGetPushToken(error: Error?) {
         MessagingPush.shared.reportPushSetupFailure(error.map(PushSetupStatus.init(firebaseFailure:)) ?? .noToken(reason: .tokenFetchFailed, detail: ""))
     }

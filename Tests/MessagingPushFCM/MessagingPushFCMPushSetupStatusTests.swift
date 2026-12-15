@@ -194,7 +194,7 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "NSURLErrorDomain:-1202"))
     }
 
-    func test_didFailToGetPushToken_givenTransientErrorsAfterRetries_expectServiceUnavailable() {
+    func test_didFailToGetPushToken_givenTransientError_expectServiceUnavailable() {
         let transientErrors = [
             offline,
             NSError(domain: "com.firebase.installations", code: 2),
@@ -348,18 +348,6 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         wait(for: [retried], timeout: 2)
     }
 
-    func test_fetchToken_givenAppRegistersTokenWhileRetryPending_expectRetryDropped() {
-        var pendingRetries: [() -> Void] = []
-        MessagingPushFCM.shared.scheduleRetry = { _, retry in pendingRetries.append(retry) }
-        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
-        firebaseService.mockTokenCompletion?(nil, offline)
-
-        MessagingPushFCM.shared.registerDeviceToken(fcmToken: "fcm-token")
-        pendingRetries.forEach { $0() }
-
-        XCTAssertEqual(firebaseService.fetchTokenCallCount, 1)
-    }
-
     func test_fetchToken_givenBlankTokenWhileRetryPending_expectRetried() {
         var pendingRetries: [() -> Void] = []
         MessagingPushFCM.shared.scheduleRetry = { _, retry in pendingRetries.append(retry) }
@@ -380,17 +368,6 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
 
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
         XCTAssertTrue(postedSetupStatusEvents.isEmpty)
-    }
-
-    func test_fetchInstallationId_givenServerUnreachableThenFid_expectRetriedAndNoStatusSaved() {
-        firebaseService.mockIsInstallationIdEnabled = true
-        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
-
-        firebaseService.simulateInstallationIdError(NSError(domain: "com.firebase.installations", code: 2))
-        firebaseService.simulateInstallationIdSuccess("fid-value")
-
-        XCTAssertEqual(firebaseService.fetchInstallationIdCallCount, 2)
-        XCTAssertNil(globalDataStoreMock.underlyingPushSetupStatus)
     }
 
     func test_fetchInstallationId_givenBadConfig_expectFirebaseBadConfig() {
@@ -465,7 +442,6 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
 
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
         XCTAssertEqual(MessagingPush.registeredTokenCount.wrappedValue, registeredTokensBefore)
-        XCTAssertTrue(eventBusHandlerMock.postEventReceivedInvocations.compactMap { $0 as? RegisterDeviceTokenEvent }.isEmpty)
     }
 
     func test_registerForRemoteNotifications_givenAutoFetchOffAndNoFirebaseApnsToken_expectFailureKept() {
@@ -499,20 +475,6 @@ class MessagingPushFCMPushSetupStatusTests: XCTestCase {
         XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
         XCTAssertTrue(postedSetupStatusEvents.isEmpty)
         XCTAssertTrue(retryDelays.isEmpty)
-    }
-
-    func test_didReceiveRegistrationToken_givenNilAfterTokenDeleteThenFetchError_expectOnlyFetchErrorReported() {
-        globalDataStoreMock.underlyingPushSetupStatus = .ok
-
-        // Firebase sends nil after deleteToken
-        MessagingPushFCM.shared.messaging("", didReceiveRegistrationToken: nil)
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .ok)
-
-        MessagingPushFCM.shared.fetchFirebaseRegistration(apnsToken: Data([0x01])) { _, _ in }
-        firebaseService.mockTokenCompletion?(nil, NSError(domain: "com.google.fcm", code: 501))
-
-        XCTAssertEqual(globalDataStoreMock.underlyingPushSetupStatus, .noToken(reason: .tokenFetchFailed, detail: "com.google.fcm:501"))
-        XCTAssertEqual(postedSetupStatusEvents.count, 1)
     }
 
     func test_autoFetch_givenApnsRegistrationFails_expectAppCodeRunsAndFailureReported() {

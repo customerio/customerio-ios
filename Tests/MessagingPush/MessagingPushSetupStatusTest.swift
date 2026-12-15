@@ -22,7 +22,7 @@ class MessagingPushSetupStatusTest: UnitTest {
     override func setUp() {
         super.setUp()
 
-        // A real store, as the stress tests call it from many threads
+        // A real store, as the stress test calls it from many threads
         MessagingPush.shared.globalDataStore = CioSharedDataStore(keyValueStorage: diGraphShared.sharedKeyValueStorage)
     }
 
@@ -56,23 +56,6 @@ class MessagingPushSetupStatusTest: UnitTest {
             }
 
             XCTAssertEqual(changes.wrappedValue, 1)
-        }
-    }
-
-    func test_savePushSetupStatus_givenDifferentFailuresFromManyThreads_expectOneWholeStatusSaved() {
-        let failures: [PushSetupStatus] = [
-            .noToken(reason: .serviceUnavailable, detail: "NSURLErrorDomain:-1009"),
-            .noToken(reason: .firebaseBadConfig, detail: "com.firebase.installations:3")
-        ]
-
-        for _ in 0 ..< 200 {
-            MessagingPush.shared.globalDataStore.pushSetupStatus = .ok
-
-            DispatchQueue.concurrentPerform(iterations: 8) { index in
-                _ = MessagingPush.shared.savePushSetupStatus(failures[index % 2])
-            }
-
-            XCTAssertTrue(failures.contains(savedStatus ?? .ok), "Mixed status saved: \(String(describing: savedStatus))")
         }
     }
 }

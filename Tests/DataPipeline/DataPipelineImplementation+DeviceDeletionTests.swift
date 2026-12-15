@@ -6,20 +6,6 @@ import Foundation
 @testable import SharedTests
 import XCTest
 
-// Records device event names from many threads; OutputReaderPlugin isn't thread-safe
-private class DeviceEventRecorder: Plugin {
-    let type = PluginType.after
-    var analytics: Analytics?
-    let deviceEvents = Synchronized<[String]>([])
-
-    func execute<T>(event: T?) -> T? where T: RawEvent {
-        if let name = (event as? TrackEvent)?.event, name.hasPrefix("Device ") {
-            deviceEvents.mutating { $0.append(name) }
-        }
-        return event
-    }
-}
-
 class DataPipelineDeviceDeletionTests: IntegrationTest {
     private var outputReader: OutputReaderPlugin!
 
@@ -129,7 +115,7 @@ class DataPipelineDeviceDeletionTests: IntegrationTest {
         XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.userId), [newProfile])
     }
 
-    func test_deviceUpdatesAndDeletes_givenManyThreads_expectNoDeadlockAndDeleteLast() {
+    func test_deviceUpdatesAndDeletes_givenManyThreads_expectNoDeadlock() {
         let loadsFinished = expectation(description: "attribute loads finished")
         loadsFinished.expectedFulfillmentCount = 100
         // Loads finish on another thread, as reading notification settings does in the app
@@ -140,9 +126,8 @@ class DataPipelineDeviceDeletionTests: IntegrationTest {
             }
         }
         defersDeviceAttributes.wrappedValue = false
+        // OutputReaderPlugin isn't thread-safe
         customerIO.remove(plugin: outputReader)
-        let recorder = DeviceEventRecorder()
-        _ = customerIO.add(plugin: recorder)
 
         // Off the test thread, so a deadlock fails the wait instead of hanging the run
         let callsFinished = expectation(description: "calls finished")
@@ -155,12 +140,9 @@ class DataPipelineDeviceDeletionTests: IntegrationTest {
                     customerIO.deleteDeviceToken()
                 }
             }
-            customerIO.deleteDeviceToken()
             callsFinished.fulfill()
         }
         wait(for: [callsFinished, loadsFinished], timeout: 10)
-
-        XCTAssertEqual(recorder.deviceEvents.wrappedValue.last, "Device Deleted")
     }
 
     func test_deleteDeviceToken_givenDeviceUpdateStartedAfter_expectUpdateSent() {

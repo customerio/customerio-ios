@@ -6,10 +6,8 @@ extension MessagingPushFCM {
     /// Waits before each retry of a Firebase fetch that failed with a transient error, as on Android.
     static let transientRetryDelays: [TimeInterval] = [30, 60, 120]
 
-    /// Runs `fetch` and retries a transient failure, such as no network, after each of `retryDelays`.
-    /// `onFailure` gets a failure that isn't transient or outlasts every retry.
-    /// If the app closes before then, nothing is reported, and the next launch fetches again.
-    /// Once another token is registered or a newer fetch starts, the failure is stale, so retrying and reporting stop.
+    /// Runs `fetch`, retrying a transient failure after each of `retryDelays`; `onFailure` gets any other or lasting failure.
+    /// Stops once another token is registered or a newer fetch starts. If the app closes first, the next launch fetches again.
     func fetchRetryingTransientErrors(
         retryDelays: [TimeInterval] = MessagingPushFCM.transientRetryDelays,
         chain: Int? = nil,

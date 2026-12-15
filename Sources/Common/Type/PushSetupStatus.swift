@@ -5,8 +5,7 @@ import Foundation
 public enum PushSetupStatus: Equatable {
     /// The app got a push token and passed it to the SDK.
     case ok
-    /// The app has no push token.
-    /// `detail` is the platform error's domain and code, e.g. `NSCocoaErrorDomain:3000`, or empty without an error.
+    /// The app has no push token. `detail` is the error's `domain:code`, e.g. `NSCocoaErrorDomain:3000`, or empty without an error.
     /// Firebase errors add the server's error code or HTTP status, e.g. `com.google.fcm:0:AUTHENTICATION_FAILED`.
     case noToken(reason: Reason, detail: String)
 
