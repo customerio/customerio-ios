@@ -59,9 +59,9 @@ public struct PushCarousel: Equatable {
             cards.append(Card(
                 id: id,
                 image: image,
-                title: rawCard["title"] as? String,
-                subtitle: rawCard["subtitle"] as? String,
-                link: rawCard["link"] as? String ?? push["link"] as? String
+                title: Self.text(rawCard["title"]),
+                subtitle: Self.text(rawCard["subtitle"]),
+                link: Self.text(rawCard["link"]) ?? Self.text(push["link"])
             ))
         }
         self.cards = cards
@@ -77,6 +77,11 @@ public struct PushCarousel: Equatable {
     /// Services refuses a carousel whose optional card text isn't text, and reads `null` as absent.
     private static func isTextOrAbsent(_ value: Any?) -> Bool {
         value == nil || value is NSNull || value is String
+    }
+
+    /// Empty text reads as absent, as it does on Android, so a card with an empty link opens the push's link.
+    private static func text(_ value: Any?) -> String? {
+        (value as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The web push button id rule, so a card id can travel back as an `opened` metric's action name.

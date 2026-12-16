@@ -41,6 +41,17 @@ class PushCarouselAppGroupTests: XCTestCase {
         XCTAssertNil(store.selection(forRequestIdentifier: "request-1", userInfo: fiveCardCarousel))
     }
 
+    func test_selection_givenTapOlderThanItsLifetime_expectNoCard() throws {
+        var now = Date()
+        let store = PushCarouselAppGroup(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), now: { now })
+        try store.save(cardId: "p-2", forRequestIdentifier: "request-1", userInfo: fiveCardCarousel)
+
+        now += PushCarouselAppGroup.selectionLifetime - 1
+        XCTAssertEqual(store.selection(forRequestIdentifier: "request-1", userInfo: fiveCardCarousel)?.cardId, "p-2")
+        now += 1
+        XCTAssertNil(store.selection(forRequestIdentifier: "request-1", userInfo: fiveCardCarousel))
+    }
+
     func test_save_givenLaterTap_expectItReplacesTheEarlierOne() throws {
         try store.save(cardId: "p-2", forRequestIdentifier: "request-1", userInfo: fiveCardCarousel)
         try store.save(cardId: "p-1", forRequestIdentifier: "request-2", userInfo: fiveCardCarousel)

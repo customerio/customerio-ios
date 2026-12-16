@@ -15,7 +15,8 @@ public struct PushCarouselSelection: Equatable {
 /// A push sent with an `apns-collapse-id` reuses its request id, so the delivery id tells such pushes apart. The
 /// app takes the link from the notification's own payload, so a stale or edited record can't send the user somewhere
 /// else. Each tap replaces the last record, so records never pile up, and reading leaves it in place, so the SDK and
-/// an app that handles responses itself get the same answer.
+/// an app that handles responses itself get the same answer. A record opens its card only for a minute after the tap,
+/// so a tap that didn't open the app can't change where a later plain tap on the same notification goes.
 ///
 /// The app marks the group when it starts, so the extension can tell whether the group it names is the app's.
 @_spi(Internal)
@@ -24,9 +25,14 @@ public struct PushCarouselAppGroup {
         let requestIdentifier: String
         let deliveryId: String?
         let cardId: String
+        let savedAt: Date
     }
 
+    /// A card tap opens the app within seconds, even when the device has to be unlocked first.
+    static let selectionLifetime: TimeInterval = 60
+
     private let directory: URL
+    private let now: () -> Date
     private var selectionFile: URL { directory.appendingPathComponent("push_carousel_selection.json") }
     private var appMarker: URL { directory.appendingPathComponent("push_carousel_app") }
 
@@ -38,8 +44,9 @@ public struct PushCarouselAppGroup {
         self.init(directory: container.appendingPathComponent("io.customer", isDirectory: true))
     }
 
-    init(directory: URL) {
+    init(directory: URL, now: @escaping () -> Date = Date.init) {
         self.directory = directory
+        self.now = now
     }
 
     /// Whether an app with this SDK has started with this App Group.
@@ -55,7 +62,12 @@ public struct PushCarouselAppGroup {
 
     /// `userInfo` is the notification's payload.
     public func save(cardId: String, forRequestIdentifier requestIdentifier: String, userInfo: [AnyHashable: Any]) throws {
-        let selection = Selection(requestIdentifier: requestIdentifier, deliveryId: Self.deliveryId(in: userInfo), cardId: cardId)
+        let selection = Selection(
+            requestIdentifier: requestIdentifier,
+            deliveryId: Self.deliveryId(in: userInfo),
+            cardId: cardId,
+            savedAt: now()
+        )
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(selection).write(to: selectionFile, options: .atomic)
     }
@@ -67,6 +79,8 @@ public struct PushCarouselAppGroup {
               let selection = try? JSONDecoder().decode(Selection.self, from: data),
               selection.requestIdentifier == requestIdentifier,
               selection.deliveryId == Self.deliveryId(in: userInfo),
+              // `abs`, so a record saved before the clock was set back still ages out.
+              abs(now().timeIntervalSince(selection.savedAt)) < Self.selectionLifetime,
               let card = carousel.cards.first(where: { $0.id == selection.cardId })
         else { return nil }
 

@@ -4,6 +4,10 @@ import Foundation
 /// Request to download a rich push's images in parallel and attach them in the order given. Only created by the
 /// handler when the push has at least one valid image URL. An image that fails to download is left out. In-flight
 /// downloads are cancelled when `NSEPushCoordinator` invalidates the shared `HttpClient`.
+///
+/// The push waits for its own image as it always has, and for a carousel's cards only until `cardWait` after the start,
+/// the same 8 seconds Android allows. A card that misses it is left to the carousel extension, which downloads any
+/// card the push doesn't carry.
 class RichPushRequest {
     struct Image {
         let attachmentIdentifier: String
@@ -15,26 +19,29 @@ class RichPushRequest {
     private var push: PushNotification
     private let images: [Image]
     private let httpClient: HttpClient
+    private let cardWait: TimeInterval
 
     /// Serializes download callbacks vs the snapshot for delivery (`cancel` / expiry) so both threads cannot touch the
     /// downloaded files or `push` concurrently, and `completionHandler` runs once.
     private let completionLock = NSLock()
     private var downloadedFiles: [URL?]
-    private var pendingDownloads: Int
+    private var finishedDownloads = Set<Int>()
+    private var cardWaitIsOver = false
     private var isCompleted = false
 
     init(
         push: PushNotification,
         images: [Image],
         httpClient: HttpClient,
+        cardWait: TimeInterval = 8,
         completionHandler: @escaping (PushNotification) -> Void
     ) {
         self.completionHandler = completionHandler
         self.push = push
         self.images = images
         self.httpClient = httpClient
+        self.cardWait = cardWait
         self.downloadedFiles = Array(repeating: nil, count: images.count)
-        self.pendingDownloads = images.count
     }
 
     func start() {
@@ -43,6 +50,11 @@ class RichPushRequest {
         for (index, image) in images.enumerated() {
             httpClient.downloadFile(url: image.url, fileType: image.fileType) { [weak self] localFilePath in
                 self?.finishDownload(at: index, localFilePath: localFilePath)
+            }
+        }
+        if images.contains(where: { PushCarousel.isCardAttachment($0.attachmentIdentifier) }) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + cardWait) { [weak self] in
+                self?.endCardWait()
             }
         }
     }
@@ -55,14 +67,42 @@ class RichPushRequest {
 
     private func finishDownload(at index: Int, localFilePath: URL?) {
         completionLock.lock()
+        guard !isCompleted else {
+            completionLock.unlock()
+            // The push went out without it.
+            localFilePath.map { try? FileManager.default.removeItem(at: $0) }
+            return
+        }
         downloadedFiles[index] = localFilePath
-        pendingDownloads -= 1
-        let allFinished = pendingDownloads == 0
+        finishedDownloads.insert(index)
+        let isReady = isReadyToDeliver
         completionLock.unlock()
 
-        if allFinished {
+        if isReady {
             completeDeliveringPush()
         }
+    }
+
+    private func endCardWait() {
+        completionLock.lock()
+        cardWaitIsOver = true
+        let isReady = isReadyToDeliver
+        completionLock.unlock()
+
+        if isReady {
+            completeDeliveringPush()
+        }
+    }
+
+    /// Read under `completionLock`. Cards go only behind the push's own image, so once that has failed the push goes out
+    /// without waiting for them.
+    private var isReadyToDeliver: Bool {
+        let ownImagesFinished = images.indices.allSatisfy {
+            finishedDownloads.contains($0) || PushCarousel.isCardAttachment(images[$0].attachmentIdentifier)
+        }
+        guard ownImagesFinished else { return false }
+        let ownImageFailed = downloadedFiles.first.map { $0 == nil } ?? true
+        return finishedDownloads.count == images.count || cardWaitIsOver || ownImageFailed
     }
 
     /// Delivers `completionHandler` at most once, under the lock: a `cancel()` that finds the request already finished

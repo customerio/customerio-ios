@@ -147,6 +147,10 @@ class FormatApiDocsTest < Minitest::Test
             member("var.instance", "logger", "public var logger: Logger", accessibility: "public", typename: "Logger"),
             member("function.method.instance", "viewDidLoad()", "override open func viewDidLoad()", accessibility: "open"),
             member("function.method.instance", "open(url:)", "open func open(url: URL)", accessibility: "open"),
+            member(
+              "function.method.instance", "application(_:open:)",
+              "open func application(_ app: UIApplication, open url: URL) -> Bool", accessibility: "open"
+            ),
             member("function.method.instance", "reset()", "public func reset()", accessibility: "public"),
             member("function.method.instance", "helper()", "func helper()", accessibility: "internal")
           ]
@@ -160,6 +164,7 @@ class FormatApiDocsTest < Minitest::Test
       \tpublic var logger: Logger;
       \tpublic open fun override func viewDidLoad();
       \tpublic open fun func open(url: URL);
+      \tpublic open fun func application(_ app: UIApplication, open url: URL) -> Boolean;
       \tpublic fun func reset();
       }
     API
