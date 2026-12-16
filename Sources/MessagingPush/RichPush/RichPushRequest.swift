@@ -49,7 +49,12 @@ class RichPushRequest {
         // when the card itself is refused.
         for (index, image) in images.enumerated() {
             httpClient.downloadFile(url: image.url, fileType: image.fileType) { [weak self] localFilePath in
-                self?.finishDownload(at: index, localFilePath: localFilePath)
+                guard let self else {
+                    // The NSE lets go of the request once the push is out, and a card can finish after that.
+                    localFilePath.map { try? FileManager.default.removeItem(at: $0) }
+                    return
+                }
+                self.finishDownload(at: index, localFilePath: localFilePath)
             }
         }
         if images.contains(where: { PushCarousel.isCardAttachment($0.attachmentIdentifier) }) {
