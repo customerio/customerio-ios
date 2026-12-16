@@ -49,8 +49,7 @@ class InboxMessageCacheManager {
         setAllOpenedStatuses(statusDict)
     }
 
-    /// Saves what `update` returns for the cached opened status it's given (nil clears it), under one lock, so
-    /// a clear can't land between the read and the write that depends on it.
+    /// Read-modify-write of one opened status under the cache lock; returning nil clears it.
     func updateOpenedStatus(queueId: String, _ update: (Bool?) -> Bool?) {
         lock.lock()
         defer { lock.unlock() }
