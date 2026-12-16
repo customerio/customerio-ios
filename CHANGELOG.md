@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.6.0](https://github.com/customerio/customerio-ios/compare/5.5.0...5.6.0) (2026-12-16)
+
+### Features
+
+* **push:** report push setup status on the device and profile ([#1443](https://github.com/customerio/customerio-ios/issues/1443)) ([1c5e07f](https://github.com/customerio/customerio-ios/commit/1c5e07f6cec7ad828b929bf16667d19d0fa5ddf8))
+
 ## [5.5.0](https://github.com/customerio/customerio-ios/compare/5.4.9...5.5.0) (2026-12-11)
 
 ### Features
