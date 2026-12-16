@@ -356,9 +356,14 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
 
     /// The card showing and the cards either side of it, which the arrows and swipes reach next.
     private var nearbyCards: Set<Int> {
-        let count = shownCards.count
+        Self.cards(around: position, in: shownCards)
+    }
+
+    /// The card at `position` in `cards` and the cards either side of it, wrapping at either end.
+    private static func cards(around position: Int, in cards: [Int]) -> Set<Int> {
+        let count = cards.count
         guard count > 0 else { return [] }
-        return Set([position + count - 1, position, position + 1].map { shownCards[$0 % count] })
+        return Set([position + count - 1, position, position + 1].map { cards[$0 % count] })
     }
 
     /// Notes whether a card's image loaded, and shows the cards once none is still loading.
@@ -366,11 +371,12 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         guard let carousel, loadingCards.remove(index) != nil else { return }
         if let image, let file {
             cardFiles[index] = file
-            // Kept only for the first card and the ones either side of it, which show first when every card loads.
-            // The rest decode again when the user reaches them.
-            if [0, 1, carousel.cards.count - 1].contains(index) {
-                images[index] = image
-            }
+            // Kept only for the first of the cards loaded so far and the ones either side of it, the last wrapping
+            // round. A card that leaves that set can't return as more cards load, so the set ends as the cards that
+            // show first. The rest decode when the user reaches them.
+            let firstShown = Self.cards(around: 0, in: carousel.cards.indices.filter { cardFiles[$0] != nil })
+            images[index] = image
+            images = images.filter { firstShown.contains($0.key) }
         }
         if loadingCards.isEmpty {
             showLoadedCards()

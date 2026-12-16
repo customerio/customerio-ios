@@ -77,10 +77,7 @@ class PushCarouselViewControllerTests: XCTestCase {
     }
 
     func test_show_givenFiveCards_expectOnlyTheShownCardAndTheOnesBesideItDecoded() throws {
-        let attachments = try (0 ..< 5).map {
-            try UNNotificationAttachment(identifier: "cio_sdk_carousel_\($0)", url: pngImageFile(color: .red))
-        }
-        showCarousel(content(userInfo: fiveCardPayload(), attachments: attachments))
+        try showCarousel(content(userInfo: fiveCardPayload(), attachments: redAttachments(forCards: 0 ..< 5)))
         letQueuedImageWorkFinish()
 
         XCTAssertEqual(Set(viewController.images.keys), [4, 0, 1])
@@ -90,6 +87,20 @@ class PushCarouselViewControllerTests: XCTestCase {
         letQueuedImageWorkFinish()
 
         XCTAssertEqual(Set(viewController.images.keys), [1, 2, 3])
+        XCTAssertTrue(try isRed(XCTUnwrap(viewController.imageView.image)))
+    }
+
+    func test_show_givenTheFirstCardsImageFails_expectTheCardsShownFirstDecodedOnce() throws {
+        try showHoldingRedecodes(content(userInfo: fiveCardPayload(brokenCards: [0]), attachments: redAttachments(forCards: 1 ..< 5)))
+
+        XCTAssertEqual(Set(viewController.images.keys), [4, 1, 2])
+    }
+
+    func test_show_givenTheFirstTwoCardsImagesFail_expectTheFirstCardShownWithoutASpinner() throws {
+        try showHoldingRedecodes(content(userInfo: fiveCardPayload(brokenCards: [0, 1]), attachments: redAttachments(forCards: 2 ..< 5)))
+
+        XCTAssertEqual(viewController.titleLabel.text, "Card 3")
+        XCTAssertFalse(viewController.spinner.isAnimating)
         XCTAssertTrue(try isRed(XCTUnwrap(viewController.imageView.image)))
     }
 
@@ -407,6 +418,17 @@ class PushCarouselViewControllerTests: XCTestCase {
         waitUntil { viewController.loadingCards.isEmpty }
     }
 
+    /// Shows a carousel whose cards that load are all attached, and returns once its cards show, with the image queue
+    /// held behind their first decodes until the test ends. An image the carousel decodes again can't have arrived, so
+    /// the test sees only the images kept while the cards loaded.
+    private func showHoldingRedecodes(_ content: UNNotificationContent) {
+        viewController.show(content, requestIdentifier: "request-1")
+        let release = DispatchSemaphore(value: 0)
+        PushCarouselViewController.imageQueue.async { _ = release.wait(timeout: .now() + 5) }
+        addTeardownBlock { release.signal() }
+        waitUntil { self.viewController.loadingCards.isEmpty }
+    }
+
     private func waitForImage() -> UIImage? {
         waitUntil { self.viewController.imageView.image != nil }
         return viewController.imageView.image
@@ -492,11 +514,20 @@ class PushCarouselViewControllerTests: XCTestCase {
         return payload
     }
 
-    private func fiveCardPayload() -> [AnyHashable: Any] {
+    /// Cards titled "Card 1" to "Card 5", with the images of `brokenCards` (0-based) answered with an HTTP error.
+    private func fiveCardPayload(brokenCards: Set<Int> = []) -> [AnyHashable: Any] {
         var payload = carouselPayload
-        let cards = (1 ... 5).map { ["id": "p-\($0)", "image": "https://cdn.example.com/\($0).png", "title": "Card \($0)"] }
+        let cards = (0 ..< 5).map { index in
+            let file = brokenCards.contains(index) ? "broken-\(index + 1).png" : "\(index + 1).png"
+            return ["id": "p-\(index + 1)", "image": "https://cdn.example.com/\(file)", "title": "Card \(index + 1)"]
+        }
         payload["CIO"] = ["push": ["link": "app://picks", "carousel": ["v": 1, "cards": cards]]]
         return payload
+    }
+
+    /// The Notification Service Extension's attachments for `cards`, each a red image.
+    private func redAttachments(forCards cards: Range<Int>) throws -> [UNNotificationAttachment] {
+        try cards.map { try UNNotificationAttachment(identifier: "cio_sdk_carousel_\($0)", url: pngImageFile(color: .red)) }
     }
 
     private func content(userInfo: [AnyHashable: Any], attachments: [UNNotificationAttachment] = []) -> UNNotificationContent {
