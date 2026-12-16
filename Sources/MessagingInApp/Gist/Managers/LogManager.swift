@@ -90,9 +90,10 @@ class LogManager {
                 completionHandler: { [weak self] response in
                     switch response {
                     case .success(let (_, response)):
-                        if response.statusCode == 200 {
+                        if (200 ..< 300).contains(response.statusCode) {
                             // Clear any cached opened status for deleted message only after successful deletion
                             self?.inboxMessageCache.clearOpenedStatus(queueId: queueId)
+                            self?.inboxMessageCache.confirmDelete(queueId: queueId)
                             self?.inboxMessageCache.removeFromCachedQueue(.inbox, queueId: queueId, state: state)
                             completionHandler(.success(()))
                         } else {

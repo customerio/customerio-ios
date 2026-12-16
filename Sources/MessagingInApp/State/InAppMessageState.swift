@@ -25,6 +25,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
     /// from incoming messages, and prune once the server no longer returns them.
     /// Internal-only: not part of equality / public API.
     let deletedInboxMessageIds: Set<String>
+    /// Deletes the server rejected, hidden but not tombstoned and retried after the next successful queue fetch while listed. Not part of equality.
+    let failedInboxDeletes: [String: FailedInboxDelete]
     /// Bumped by each SSE inbox snapshot, so a queue response requested before it leaves the inbox alone. Not part of equality.
     let sseInboxRevision: Int
 
@@ -45,6 +47,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         inboxMessages: [InboxMessage] = [],
         shownMessageQueueIds: Set<String> = [],
         deletedInboxMessageIds: Set<String> = [],
+        failedInboxDeletes: [String: FailedInboxDelete] = [:],
         queueFetchGeneration: Int = 0,
         sseInboxRevision: Int = 0
     ) {
@@ -65,6 +68,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         self.inboxMessages = inboxMessages
         self.shownMessageQueueIds = shownMessageQueueIds
         self.deletedInboxMessageIds = deletedInboxMessageIds
+        self.failedInboxDeletes = failedInboxDeletes
         self.sseInboxRevision = sseInboxRevision
     }
 
@@ -82,6 +86,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         inboxMessages: [InboxMessage]? = nil,
         shownMessageQueueIds: Set<String>? = nil,
         deletedInboxMessageIds: Set<String>? = nil,
+        failedInboxDeletes: [String: FailedInboxDelete]? = nil,
         sseInboxRevision: Int? = nil
     ) -> InAppMessageState {
         InAppMessageState(
@@ -101,6 +106,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
             inboxMessages: inboxMessages ?? self.inboxMessages,
             shownMessageQueueIds: shownMessageQueueIds ?? self.shownMessageQueueIds,
             deletedInboxMessageIds: deletedInboxMessageIds ?? self.deletedInboxMessageIds,
+            failedInboxDeletes: failedInboxDeletes ?? self.failedInboxDeletes,
             queueFetchGeneration: queueFetchGeneration,
             sseInboxRevision: sseInboxRevision ?? self.sseInboxRevision
         )
@@ -196,22 +202,6 @@ extension InAppMessageState {
         putIfDifferent(\.sseInboxRevision, as: "sseInboxRevision")
 
         return diffs
-    }
-
-    func updateEmbeddedMessage(
-        queueId: String,
-        newState: InlineMessageState,
-        shownMessageQueueIds: Set<String>,
-        messagesInQueue: Set<Message>? = nil
-    ) -> InAppMessageState {
-        var updatedEmbeddedMessages = embeddedMessagesState
-        updatedEmbeddedMessages.updateState(forQueueId: queueId, to: newState)
-
-        return copy(
-            embeddedMessagesState: updatedEmbeddedMessages,
-            messagesInQueue: messagesInQueue ?? self.messagesInQueue,
-            shownMessageQueueIds: shownMessageQueueIds
-        )
     }
 }
 

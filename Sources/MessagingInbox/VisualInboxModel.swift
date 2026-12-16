@@ -303,20 +303,14 @@ final class VisualInboxModel: ObservableObject {
     /// `.hidden` — the panel auto-closes and the bell hides (item 2).
     ///
     /// The `dismissingIds` guard dedupes so a rapid double-tap / re-entrant `onAction` for the same
-    /// message can't dispatch the delete twice. If the dismiss no-ops (message already gone) the
-    /// reservation is released so the id stays retryable.
+    /// message can't dispatch the delete twice while it is in flight.
     func dismiss(messageId: String) {
         guard !dismissingIds.contains(messageId) else { return }
         dismissingIds.insert(messageId)
         Task { [weak self, provider] in
-            let didDismiss = await provider.dismiss(messageId: messageId)
-            // Release the reservation only on a no-op (message already gone) so the id stays
-            // retryable. On success keep it reserved: the data-layer tombstone prevents the row from
-            // resurrecting, and a second in-flight dismiss for the same id must not re-run the delete
-            // plumbing (duplicate network call + host `messageDismissed`).
-            if !didDismiss {
-                self?.dismissingIds.remove(messageId)
-            }
+            _ = await provider.dismiss(messageId: messageId)
+            // Released when done so a message that comes back can be dismissed again
+            self?.dismissingIds.remove(messageId)
             await self?.refresh()
         }
     }
