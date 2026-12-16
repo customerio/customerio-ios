@@ -1,6 +1,6 @@
 @testable import CioInternalCommon
 @testable import CioInternalCommonMocks
-@testable import CioMessagingPush
+@_spi(Internal) @testable import CioMessagingPush
 import Foundation
 import SharedTests
 import XCTest
@@ -111,6 +111,114 @@ class RichPushRequestTests: UnitTest {
         // Give a short window; completion should not be called
         usleep(100000)
         XCTAssertEqual(completionCallCount, 0)
+    }
+
+    // MARK: - carousel cards
+
+    func test_start_givenOwnImageFailsWhileACardDownloads_expectPushDeliveredWithoutWaitingForTheCard() {
+        let delivered = expectation(description: "push delivered")
+        var receivedPush: PushNotification?
+        httpClientMock.downloadFileClosure = { url, _, onComplete in
+            // The card never finishes.
+            if url == self.imageURL { onComplete(nil) }
+        }
+        let request = RichPushRequest(
+            push: PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString),
+            images: [image, card(0)],
+            httpClient: httpClientMock,
+            completionHandler: { push in
+                receivedPush = push
+                delivered.fulfill()
+            }
+        )
+
+        request.start()
+
+        wait(for: [delivered], timeout: 1.0)
+        XCTAssertEqual(receivedPush?.cioAttachments.isEmpty, true)
+    }
+
+    func test_start_givenACardOutlastsTheCardWait_expectPushDeliveredWithTheImagesThatArrived() {
+        let delivered = expectation(description: "push delivered")
+        var receivedPush: PushNotification?
+        httpClientMock.downloadFileClosure = { url, _, onComplete in
+            // Card 2 never finishes.
+            if url != self.cardURL(1) { onComplete(self.localFile(url)) }
+        }
+        let request = RichPushRequest(
+            push: PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString),
+            images: [image, card(0), card(1)],
+            httpClient: httpClientMock,
+            cardWait: 0.1,
+            completionHandler: { push in
+                receivedPush = push
+                delivered.fulfill()
+            }
+        )
+
+        request.start()
+
+        wait(for: [delivered], timeout: 1.0)
+        XCTAssertEqual(receivedPush?.cioAttachments.map(\.localFileUrl), [localFile(imageURL), localFile(cardURL(0))])
+    }
+
+    func test_start_givenOwnImageOutlastsTheCardWait_expectPushStillWaitsForIt() {
+        let delivered = expectation(description: "push delivered")
+        var receivedPush: PushNotification?
+        httpClientMock.downloadFileClosure = { url, _, onComplete in
+            guard url == self.imageURL else { return onComplete(self.localFile(url)) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { onComplete(self.localFile(url)) }
+        }
+        let request = RichPushRequest(
+            push: PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString),
+            images: [image, card(0)],
+            httpClient: httpClientMock,
+            cardWait: 0.05,
+            completionHandler: { push in
+                receivedPush = push
+                delivered.fulfill()
+            }
+        )
+
+        request.start()
+
+        wait(for: [delivered], timeout: 1.0)
+        XCTAssertEqual(receivedPush?.cioAttachments.map(\.localFileUrl), [localFile(imageURL), localFile(cardURL(0))])
+    }
+
+    func test_start_givenACardArrivesAfterThePushWentOut_expectItsFileRemoved() throws {
+        let delivered = expectation(description: "push delivered")
+        var finishCard: ((URL?) -> Void)?
+        httpClientMock.downloadFileClosure = { url, _, onComplete in
+            if url == self.imageURL { onComplete(self.localFile(url)) } else { finishCard = onComplete }
+        }
+        let request = RichPushRequest(
+            push: PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString),
+            images: [image, card(0)],
+            httpClient: httpClientMock,
+            cardWait: 0.05,
+            completionHandler: { _ in delivered.fulfill() }
+        )
+        let lateCard = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("late".utf8).write(to: lateCard)
+
+        request.start()
+        wait(for: [delivered], timeout: 1.0)
+        finishCard?(lateCard)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: lateCard.path))
+    }
+
+    private func cardURL(_ index: Int) -> URL {
+        URL(string: "https://example.com/card-\(index).png")!
+    }
+
+    private func card(_ index: Int) -> RichPushRequest.Image {
+        RichPushRequest.Image(attachmentIdentifier: PushCarousel.attachmentIdentifier(forCard: index), url: cardURL(index), fileType: .pushCarouselCard)
+    }
+
+    private func localFile(_ url: URL) -> URL {
+        URL(fileURLWithPath: "/tmp/\(url.lastPathComponent)")
     }
 
     // MARK: - cancel()
