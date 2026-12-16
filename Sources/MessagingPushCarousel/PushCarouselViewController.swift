@@ -21,8 +21,9 @@ import UserNotificationsUI
 ///
 /// The cards show once every card's image has loaded or failed, or after 8 seconds, with a spinner until then. A card
 /// whose image hasn't loaded by then is left out, and the rest keep their order. The push's own title, body and image
-/// show instead when the carousel can't: it has a newer version, a card's id is missing or repeated, fewer than two of
-/// its cards have an image that loads, or the App Group isn't the app's.
+/// show instead when the carousel can't: it's missing or isn't an object, its `v` isn't 1, its `cards` aren't a list
+/// of at most 10, a card's id is missing, isn't text, or is empty or repeated, fewer than two of its cards have an
+/// image that loads, or the App Group isn't the app's.
 open class PushCarouselViewController: UIViewController, UNNotificationContentExtension {
     /// The App Group the app passes to `MessagingPushConfigBuilder.appGroupId`.
     open var appGroupId: String? { nil }
