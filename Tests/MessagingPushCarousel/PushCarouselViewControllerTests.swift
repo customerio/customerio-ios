@@ -238,6 +238,7 @@ class PushCarouselViewControllerTests: XCTestCase {
 
     func test_show_givenSquareCardImage_expectItsMiddleCroppedToThe2To1Card() throws {
         let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_0", url: squareImageWithGreenBandsFile())
+        viewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
 
         viewController.show(content(userInfo: carouselPayload, attachments: [attachment]), requestIdentifier: "request-1")
 
