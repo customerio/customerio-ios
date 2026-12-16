@@ -26,6 +26,25 @@ class PushCarouselTests: XCTestCase {
         }
     }
 
+    func test_init_givenEmptyCardText_expectReadAsAbsentAndThePushLinkUsed() throws {
+        var payload = PushCarouselFixtures.payload("valid_two_cards_minimal")
+        var cio = payload["CIO"] as? [String: Any] ?? [:]
+        var push = cio["push"] as? [String: Any] ?? [:]
+        var carousel = push["carousel"] as? [String: Any] ?? [:]
+        var cards = carousel["cards"] as? [[String: Any]] ?? []
+        cards[0].merge(["title": "", "subtitle": "", "link": ""]) { _, empty in empty }
+        carousel["cards"] = cards
+        push["carousel"] = carousel
+        cio["push"] = push
+        payload["CIO"] = cio
+
+        let card = try XCTUnwrap(PushCarousel(userInfo: payload)?.cards.first)
+
+        XCTAssertNil(card.title)
+        XCTAssertNil(card.subtitle)
+        XCTAssertEqual(card.link, "app://picks")
+    }
+
     private func assertParsing(_ payload: Any?, shows expected: Any?, _ label: String) throws {
         let userInfo = try XCTUnwrap(payload as? [AnyHashable: Any], label)
         let carousel = PushCarousel(userInfo: userInfo)
