@@ -1476,6 +1476,422 @@ enum PushCarouselFixtures {
         }
 
         """#,
+        "image_with_space": #"""
+        {
+          "name": "image_with_space",
+          "description": "An image with a space, which iOS 15 and 16 can't read as written. Services sends it percent-encoded. How the SDKs handle an unencoded image someone writes by hand is out of scope.",
+          "carousel": {
+            "v": 1,
+            "cards": [
+              {
+                "id": "p-1",
+                "image": "https://cdn.example.com/carousels/card-1.png"
+              },
+              {
+                "id": "p-2",
+                "image": "https://cdn.example.com/carousels/summer sale.png"
+              }
+            ]
+          },
+          "sdk_expect": "carousel",
+          "routes": {
+            "android_fcm": {
+              "expect": "carousel",
+              "size": 523,
+              "request": {
+                "message": {
+                  "android": {
+                    "priority": "normal"
+                  },
+                  "data": {
+                    "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                    "CIO-Delivery-Token": "fixture-fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                    "body": "Three picks for you",
+                    "cio_carousel": "{\"v\":1,\"cards\":[{\"id\":\"p-1\",\"image\":\"https://cdn.example.com/carousels/card-1.png\"},{\"id\":\"p-2\",\"image\":\"https://cdn.example.com/carousels/summer%20sale.png\"}]}",
+                    "image": "https://cdn.example.com/carousels/fallback.png",
+                    "link": "app://picks",
+                    "title": "This week's picks"
+                  }
+                }
+              },
+              "device": {
+                "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                "CIO-Delivery-Token": "fixture-fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "body": "Three picks for you",
+                "cio_carousel": "{\"v\":1,\"cards\":[{\"id\":\"p-1\",\"image\":\"https://cdn.example.com/carousels/card-1.png\"},{\"id\":\"p-2\",\"image\":\"https://cdn.example.com/carousels/summer%20sale.png\"}]}",
+                "image": "https://cdn.example.com/carousels/fallback.png",
+                "link": "app://picks",
+                "title": "This week's picks"
+              }
+            },
+            "ios_apns": {
+              "expect": "carousel",
+              "size": 576,
+              "request": {
+                "CIO": {
+                  "push": {
+                    "carousel": {
+                      "v": 1,
+                      "cards": [
+                        {
+                          "id": "p-1",
+                          "image": "https://cdn.example.com/carousels/card-1.png"
+                        },
+                        {
+                          "id": "p-2",
+                          "image": "https://cdn.example.com/carousels/summer%20sale.png"
+                        }
+                      ]
+                    },
+                    "image": "https://cdn.example.com/carousels/fallback.png",
+                    "link": "app://picks"
+                  }
+                },
+                "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                "CIO-Delivery-Token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "aps": {
+                  "alert": {
+                    "body": "Three picks for you",
+                    "title": "This week's picks"
+                  },
+                  "category": "io.customer.push.carousel.v1",
+                  "mutable-content": 1,
+                  "sound": "default"
+                }
+              },
+              "device": {
+                "CIO": {
+                  "push": {
+                    "carousel": {
+                      "v": 1,
+                      "cards": [
+                        {
+                          "id": "p-1",
+                          "image": "https://cdn.example.com/carousels/card-1.png"
+                        },
+                        {
+                          "id": "p-2",
+                          "image": "https://cdn.example.com/carousels/summer%20sale.png"
+                        }
+                      ]
+                    },
+                    "image": "https://cdn.example.com/carousels/fallback.png",
+                    "link": "app://picks"
+                  }
+                },
+                "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                "CIO-Delivery-Token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "aps": {
+                  "alert": {
+                    "body": "Three picks for you",
+                    "title": "This week's picks"
+                  },
+                  "category": "io.customer.push.carousel.v1",
+                  "mutable-content": 1,
+                  "sound": "default"
+                }
+              }
+            },
+            "ios_fcm": {
+              "expect": "carousel",
+              "size": 806,
+              "request": {
+                "message": {
+                  "apns": {
+                    "headers": {
+                      "apns-priority": "10"
+                    },
+                    "payload": {
+                      "CIO": {
+                        "push": {
+                          "carousel": {
+                            "v": 1,
+                            "cards": [
+                              {
+                                "id": "p-1",
+                                "image": "https://cdn.example.com/carousels/card-1.png"
+                              },
+                              {
+                                "id": "p-2",
+                                "image": "https://cdn.example.com/carousels/summer%20sale.png"
+                              }
+                            ]
+                          },
+                          "image": "https://cdn.example.com/carousels/fallback.png",
+                          "link": "app://picks"
+                        }
+                      },
+                      "aps": {
+                        "alert": {
+                          "body": "Three picks for you",
+                          "title": "This week's picks"
+                        },
+                        "category": "io.customer.push.carousel.v1",
+                        "mutable-content": 1,
+                        "sound": "default"
+                      }
+                    }
+                  },
+                  "data": {
+                    "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                    "CIO-Delivery-Token": "fixture-fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                }
+              },
+              "device": {
+                "CIO": {
+                  "push": {
+                    "carousel": {
+                      "v": 1,
+                      "cards": [
+                        {
+                          "id": "p-1",
+                          "image": "https://cdn.example.com/carousels/card-1.png"
+                        },
+                        {
+                          "id": "p-2",
+                          "image": "https://cdn.example.com/carousels/summer%20sale.png"
+                        }
+                      ]
+                    },
+                    "image": "https://cdn.example.com/carousels/fallback.png",
+                    "link": "app://picks"
+                  }
+                },
+                "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                "CIO-Delivery-Token": "fixture-fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "aps": {
+                  "alert": {
+                    "body": "Three picks for you",
+                    "title": "This week's picks"
+                  },
+                  "category": "io.customer.push.carousel.v1",
+                  "mutable-content": 1,
+                  "sound": "default"
+                },
+                "gcm.message_id": "1765432109876543",
+                "google.c.a.e": "1",
+                "google.c.fid": "cIoFixtureFid000000001",
+                "google.c.sender.id": "123456789012"
+              }
+            }
+          }
+        }
+
+        """#,
+        "link_with_space": #"""
+        {
+          "name": "link_with_space",
+          "description": "A web link with a space, which iOS 15 and 16 can't read as written, so a tap would open the fallback link. Services sends it percent-encoded, as it does an image. An app link is sent as written.",
+          "carousel": {
+            "v": 1,
+            "cards": [
+              {
+                "id": "p-1",
+                "image": "https://cdn.example.com/carousels/card-1.png",
+                "link": "https://example.com/summer sale"
+              },
+              {
+                "id": "p-2",
+                "image": "https://cdn.example.com/carousels/card-2.png",
+                "link": "app://picks/summer sale"
+              }
+            ]
+          },
+          "sdk_expect": "carousel",
+          "routes": {
+            "android_fcm": {
+              "expect": "carousel",
+              "size": 592,
+              "request": {
+                "message": {
+                  "android": {
+                    "priority": "normal"
+                  },
+                  "data": {
+                    "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                    "CIO-Delivery-Token": "fixture-fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                    "body": "Three picks for you",
+                    "cio_carousel": "{\"v\":1,\"cards\":[{\"id\":\"p-1\",\"image\":\"https://cdn.example.com/carousels/card-1.png\",\"link\":\"https://example.com/summer%20sale\"},{\"id\":\"p-2\",\"image\":\"https://cdn.example.com/carousels/card-2.png\",\"link\":\"app://picks/summer sale\"}]}",
+                    "image": "https://cdn.example.com/carousels/fallback.png",
+                    "link": "app://picks",
+                    "title": "This week's picks"
+                  }
+                }
+              },
+              "device": {
+                "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                "CIO-Delivery-Token": "fixture-fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "body": "Three picks for you",
+                "cio_carousel": "{\"v\":1,\"cards\":[{\"id\":\"p-1\",\"image\":\"https://cdn.example.com/carousels/card-1.png\",\"link\":\"https://example.com/summer%20sale\"},{\"id\":\"p-2\",\"image\":\"https://cdn.example.com/carousels/card-2.png\",\"link\":\"app://picks/summer sale\"}]}",
+                "image": "https://cdn.example.com/carousels/fallback.png",
+                "link": "app://picks",
+                "title": "This week's picks"
+              }
+            },
+            "ios_apns": {
+              "expect": "carousel",
+              "size": 645,
+              "request": {
+                "CIO": {
+                  "push": {
+                    "carousel": {
+                      "v": 1,
+                      "cards": [
+                        {
+                          "id": "p-1",
+                          "image": "https://cdn.example.com/carousels/card-1.png",
+                          "link": "https://example.com/summer%20sale"
+                        },
+                        {
+                          "id": "p-2",
+                          "image": "https://cdn.example.com/carousels/card-2.png",
+                          "link": "app://picks/summer sale"
+                        }
+                      ]
+                    },
+                    "image": "https://cdn.example.com/carousels/fallback.png",
+                    "link": "app://picks"
+                  }
+                },
+                "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                "CIO-Delivery-Token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "aps": {
+                  "alert": {
+                    "body": "Three picks for you",
+                    "title": "This week's picks"
+                  },
+                  "category": "io.customer.push.carousel.v1",
+                  "mutable-content": 1,
+                  "sound": "default"
+                }
+              },
+              "device": {
+                "CIO": {
+                  "push": {
+                    "carousel": {
+                      "v": 1,
+                      "cards": [
+                        {
+                          "id": "p-1",
+                          "image": "https://cdn.example.com/carousels/card-1.png",
+                          "link": "https://example.com/summer%20sale"
+                        },
+                        {
+                          "id": "p-2",
+                          "image": "https://cdn.example.com/carousels/card-2.png",
+                          "link": "app://picks/summer sale"
+                        }
+                      ]
+                    },
+                    "image": "https://cdn.example.com/carousels/fallback.png",
+                    "link": "app://picks"
+                  }
+                },
+                "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                "CIO-Delivery-Token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "aps": {
+                  "alert": {
+                    "body": "Three picks for you",
+                    "title": "This week's picks"
+                  },
+                  "category": "io.customer.push.carousel.v1",
+                  "mutable-content": 1,
+                  "sound": "default"
+                }
+              }
+            },
+            "ios_fcm": {
+              "expect": "carousel",
+              "size": 875,
+              "request": {
+                "message": {
+                  "apns": {
+                    "headers": {
+                      "apns-priority": "10"
+                    },
+                    "payload": {
+                      "CIO": {
+                        "push": {
+                          "carousel": {
+                            "v": 1,
+                            "cards": [
+                              {
+                                "id": "p-1",
+                                "image": "https://cdn.example.com/carousels/card-1.png",
+                                "link": "https://example.com/summer%20sale"
+                              },
+                              {
+                                "id": "p-2",
+                                "image": "https://cdn.example.com/carousels/card-2.png",
+                                "link": "app://picks/summer sale"
+                              }
+                            ]
+                          },
+                          "image": "https://cdn.example.com/carousels/fallback.png",
+                          "link": "app://picks"
+                        }
+                      },
+                      "aps": {
+                        "alert": {
+                          "body": "Three picks for you",
+                          "title": "This week's picks"
+                        },
+                        "category": "io.customer.push.carousel.v1",
+                        "mutable-content": 1,
+                        "sound": "default"
+                      }
+                    }
+                  },
+                  "data": {
+                    "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                    "CIO-Delivery-Token": "fixture-fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                }
+              },
+              "device": {
+                "CIO": {
+                  "push": {
+                    "carousel": {
+                      "v": 1,
+                      "cards": [
+                        {
+                          "id": "p-1",
+                          "image": "https://cdn.example.com/carousels/card-1.png",
+                          "link": "https://example.com/summer%20sale"
+                        },
+                        {
+                          "id": "p-2",
+                          "image": "https://cdn.example.com/carousels/card-2.png",
+                          "link": "app://picks/summer sale"
+                        }
+                      ]
+                    },
+                    "image": "https://cdn.example.com/carousels/fallback.png",
+                    "link": "app://picks"
+                  }
+                },
+                "CIO-Delivery-ID": "dgTAxAcBBbHR-dYD4sgFZml4dHVyZS11dWlkLTAwMQ==",
+                "CIO-Delivery-Token": "fixture-fcm-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "aps": {
+                  "alert": {
+                    "body": "Three picks for you",
+                    "title": "This week's picks"
+                  },
+                  "category": "io.customer.push.carousel.v1",
+                  "mutable-content": 1,
+                  "sound": "default"
+                },
+                "gcm.message_id": "1765432109876543",
+                "google.c.a.e": "1",
+                "google.c.fid": "cIoFixtureFid000000001",
+                "google.c.sender.id": "123456789012"
+              }
+            }
+          }
+        }
+
+        """#,
         "missing_image": #"""
         {
           "name": "missing_image",
