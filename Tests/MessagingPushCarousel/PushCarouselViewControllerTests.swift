@@ -57,6 +57,25 @@ class PushCarouselViewControllerTests: XCTestCase {
         XCTAssertEqual(viewController.cardView.accessibilityValue, "Card 2 of 3")
     }
 
+    func test_show_givenTranslatedAccessibilityLabels_expectVoiceOverReadsThem() {
+        let viewController = TranslatedPushCarouselViewController()
+        viewController.appGroup = appGroup
+        viewController.downloadConfiguration = StubURLProtocol.configuration
+        viewController.loadViewIfNeeded()
+
+        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+
+        XCTAssertEqual(viewController.nextButton.accessibilityLabel, "Carte suivante")
+        XCTAssertEqual(viewController.previousButton.accessibilityLabel, "Carte précédente")
+        XCTAssertEqual(viewController.cardView.accessibilityCustomActions?.map(\.name), ["Carte suivante", "Carte précédente"])
+        XCTAssertEqual(viewController.cardView.accessibilityHint, "Ouvre cette carte dans l'app")
+        XCTAssertEqual(viewController.cardView.accessibilityValue, "Carte 1 sur 3")
+
+        viewController.show(content(userInfo: [:]), requestIdentifier: "request-2")
+
+        XCTAssertEqual(viewController.cardView.accessibilityHint, "Ouvre l'app")
+    }
+
     func test_arrows_expectTouchTargetsOfAtLeast44Points() {
         viewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
         viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
@@ -397,5 +416,17 @@ class PushCarouselViewControllerTests: XCTestCase {
         content.userInfo = userInfo
         content.attachments = attachments
         return content
+    }
+}
+
+private class TranslatedPushCarouselViewController: PushCarouselViewController {
+    override var carouselAccessibilityLabels: PushCarouselAccessibilityLabels {
+        PushCarouselAccessibilityLabels(
+            nextCard: "Carte suivante",
+            previousCard: "Carte précédente",
+            openCardHint: "Ouvre cette carte dans l'app",
+            openPushHint: "Ouvre l'app",
+            cardPosition: { "Carte \($0) sur \($1)" }
+        )
     }
 }

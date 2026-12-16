@@ -25,6 +25,10 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     /// The App Group the app passes to `MessagingPushConfigBuilder.appGroupId`.
     open var appGroupId: String? { nil }
 
+    /// What VoiceOver reads for the carousel's controls, in English unless overridden. See
+    /// ``PushCarouselAccessibilityLabels``.
+    open var carouselAccessibilityLabels: PushCarouselAccessibilityLabels { PushCarouselAccessibilityLabels() }
+
     lazy var appGroup: PushCarouselAppGroup? = appGroupId.flatMap(PushCarouselAppGroup.init(appGroupId:))
     var downloadConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.default
@@ -60,11 +64,11 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     /// Decodes one image at a time, so a carousel's cards don't all hold their full-size bitmaps at once.
     static let imageQueue = DispatchQueue(label: "io.customer.push-carousel.images", qos: .userInitiated)
     private lazy var cardNavigationActions = [
-        UIAccessibilityCustomAction(name: "Next card") { [weak self] _ in
+        UIAccessibilityCustomAction(name: carouselAccessibilityLabels.nextCard) { [weak self] _ in
             self?.showNextCard()
             return true
         },
-        UIAccessibilityCustomAction(name: "Previous card") { [weak self] _ in
+        UIAccessibilityCustomAction(name: carouselAccessibilityLabels.previousCard) { [weak self] _ in
             self?.showPreviousCard()
             return true
         }
@@ -123,7 +127,7 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         // Apple calls didReceive again for a newer notification in the same thread, which may follow a fallback.
         [previousButton, nextButton, cardBadge, imageView].forEach { $0.isHidden = false }
         subtitleLabel.numberOfLines = 1
-        cardView.accessibilityHint = "Opens this card in the app"
+        cardView.accessibilityHint = carouselAccessibilityLabels.openCardHint
         cardView.accessibilityCustomActions = cardNavigationActions
         titleLabel.isHidden = !carousel.cards.contains { $0.title != nil }
         subtitleLabel.isHidden = !carousel.cards.contains { $0.subtitle != nil }
@@ -192,7 +196,7 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         let cardText = [card.title, card.subtitle].compactMap { $0 }
         let pushText = [content?.title, content?.body].compactMap { $0 }.first { !$0.isEmpty }
         cardView.accessibilityLabel = cardText.isEmpty ? pushText : cardText.joined(separator: ", ")
-        cardView.accessibilityValue = "Card \(position + 1) of \(shownCards.count)"
+        cardView.accessibilityValue = carouselAccessibilityLabels.cardPosition(position + 1, shownCards.count)
 
         imageView.image = images[index]
         if images[index] == nil {
@@ -214,7 +218,7 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         imageView.image = nil
         cardView.accessibilityLabel = [content.title, content.body].filter { !$0.isEmpty }.joined(separator: ", ")
         cardView.accessibilityValue = nil
-        cardView.accessibilityHint = "Opens the app"
+        cardView.accessibilityHint = carouselAccessibilityLabels.openPushHint
         cardView.accessibilityCustomActions = []
 
         // Only the push's own image goes with its text, so card images the Notification Service Extension attached
@@ -371,8 +375,8 @@ private extension PushCarouselViewController {
 
     func buildArrows() {
         for (button, symbol, label, action) in [
-            (previousButton, "chevron.backward", "Previous card", #selector(showPreviousCard)),
-            (nextButton, "chevron.forward", "Next card", #selector(showNextCard))
+            (previousButton, "chevron.backward", carouselAccessibilityLabels.previousCard, #selector(showPreviousCard)),
+            (nextButton, "chevron.forward", carouselAccessibilityLabels.nextCard, #selector(showNextCard))
         ] {
             button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)), for: .normal)
             button.tintColor = .white
