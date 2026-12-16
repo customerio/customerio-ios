@@ -15,9 +15,17 @@ private final class LegacyThreadUtil: ThreadUtil {
     }
 }
 
+private final class RecordingThreadUtil: CioThreadUtil {
+    private(set) var dispatched: [(qos: DispatchQoS.QoSClass, block: () -> Void)] = []
+
+    override func dispatchToGlobalQueue(_ qos: DispatchQoS.QoSClass, _ block: @escaping () -> Void) {
+        dispatched.append((qos, block))
+    }
+}
+
 class ThreadUtilTest: UnitTest {
-    /// These tests verify queue selection, not dispatch latency. Shared CI runners can delay
-    /// main-queue and global-queue work when the full test suite is running concurrently.
+    /// Only the main-actor tests wait, because they need a real hop to the main thread. Shared CI
+    /// runners can delay that hop when the full test suite is running concurrently.
     private let queueSchedulingTimeout: TimeInterval = 10
 
     func test_runMainActor_expectBlockRunsOnMainThread() {
@@ -32,28 +40,26 @@ class ThreadUtilTest: UnitTest {
     }
 
     func test_runUtility_expectBlockDispatchedToUtilityQueue() {
-        var dispatched: [(qos: DispatchQoS.QoSClass, block: () -> Void)] = []
         var blockExecuted = false
-        let threadUtil = CioThreadUtil(dispatchToGlobalQueue: { dispatched.append(($0, $1)) })
+        let threadUtil = RecordingThreadUtil()
 
         threadUtil.runUtility { blockExecuted = true }
 
-        XCTAssertEqual(dispatched.map(\.qos), [.utility])
+        XCTAssertEqual(threadUtil.dispatched.map(\.qos), [.utility])
         XCTAssertFalse(blockExecuted)
-        dispatched.forEach { $0.block() }
+        threadUtil.dispatched.forEach { $0.block() }
         XCTAssertTrue(blockExecuted)
     }
 
     func test_runBackground_expectBlockDispatchedToBackgroundQueue() {
-        var dispatched: [(qos: DispatchQoS.QoSClass, block: () -> Void)] = []
         var blockExecuted = false
-        let threadUtil = CioThreadUtil(dispatchToGlobalQueue: { dispatched.append(($0, $1)) })
+        let threadUtil = RecordingThreadUtil()
 
         threadUtil.runBackground { blockExecuted = true }
 
-        XCTAssertEqual(dispatched.map(\.qos), [.background])
+        XCTAssertEqual(threadUtil.dispatched.map(\.qos), [.background])
         XCTAssertFalse(blockExecuted)
-        dispatched.forEach { $0.block() }
+        threadUtil.dispatched.forEach { $0.block() }
         XCTAssertTrue(blockExecuted)
     }
 

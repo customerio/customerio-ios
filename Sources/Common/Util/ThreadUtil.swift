@@ -34,18 +34,6 @@ public extension ThreadUtil {
 
 // sourcery: InjectRegisterShared = "ThreadUtil"
 public class CioThreadUtil: ThreadUtil {
-    typealias GlobalQueueDispatcher = (DispatchQoS.QoSClass, @escaping () -> Void) -> Void
-
-    private var dispatchToGlobalQueue: GlobalQueueDispatcher = { qos, block in
-        DispatchQueue.global(qos: qos).async(execute: block)
-    }
-
-    // Convenience so the generated DI keeps calling `init()`; tests use it to check the queue choice without a wait.
-    convenience init(dispatchToGlobalQueue: @escaping GlobalQueueDispatcher) {
-        self.init()
-        self.dispatchToGlobalQueue = dispatchToGlobalQueue
-    }
-
     public func runMain(_ block: @escaping () -> Void) {
         DispatchQueue.main.async(execute: block)
     }
@@ -64,5 +52,11 @@ public class CioThreadUtil: ThreadUtil {
 
     public func runUtility(_ block: @escaping () -> Void) {
         dispatchToGlobalQueue(.utility, block)
+    }
+
+    // Tests override this to check the queue choice without waiting on a real queue. A method rather than an
+    // init parameter, because the DI template passes every designated init's parameters to the generated call.
+    func dispatchToGlobalQueue(_ qos: DispatchQoS.QoSClass, _ block: @escaping () -> Void) {
+        DispatchQueue.global(qos: qos).async(execute: block)
     }
 }
