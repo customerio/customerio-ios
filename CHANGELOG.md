@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.6.1](https://github.com/customerio/customerio-ios/compare/5.6.0...5.6.1) (2026-12-16)
+
+### Bug Fixes
+
+* **in-app:** dismiss an inline message once when its view is released ([#1442](https://github.com/customerio/customerio-ios/issues/1442)) ([69475f3](https://github.com/customerio/customerio-ios/commit/69475f38c0a488e9d09b00ee2c111088997d0829))
+
 ## [5.6.0](https://github.com/customerio/customerio-ios/compare/5.5.0...5.6.0) (2026-12-16)
 
 ### Features
