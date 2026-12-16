@@ -1,3 +1,4 @@
+// swiftlint:disable file_length type_body_length
 import CioInternalCommon
 @_spi(Internal) import CioMessagingPush
 import UIKit
@@ -18,9 +19,10 @@ import UserNotificationsUI
 /// `didReceive(_:)` to it for `io.customer.push.carousel.v1` notifications, and size it from its
 /// `preferredContentSize`.
 ///
-/// The push's own title, body and image show instead when the carousel can't: it has a newer version, a card's id is
-/// missing or repeated, fewer than two of its cards have an image that loads, or the App Group isn't the app's. A card
-/// whose image doesn't load is left out, and the rest keep their order.
+/// The cards show once every card's image has loaded or failed, or after 8 seconds, with a spinner until then. A card
+/// whose image hasn't loaded by then is left out, and the rest keep their order. The push's own title, body and image
+/// show instead when the carousel can't: it has a newer version, a card's id is missing or repeated, fewer than two of
+/// its cards have an image that loads, or the App Group isn't the app's.
 open class PushCarouselViewController: UIViewController, UNNotificationContentExtension {
     /// The App Group the app passes to `MessagingPushConfigBuilder.appGroupId`.
     open var appGroupId: String? { nil }
@@ -30,12 +32,11 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     open var carouselAccessibilityLabels: PushCarouselAccessibilityLabels { PushCarouselAccessibilityLabels() }
 
     lazy var appGroup: PushCarouselAppGroup? = appGroupId.flatMap(PushCarouselAppGroup.init(appGroupId:))
-    var downloadConfiguration: URLSessionConfiguration = {
-        let configuration = URLSessionConfiguration.default
-        // A card that stalls for 10 seconds is left out.
-        configuration.timeoutIntervalForRequest = 10
-        return configuration
-    }()
+    var downloadConfiguration = URLSessionConfiguration.default
+
+    /// How long the cards' images have to load before the carousel shows the ones that did, the same time the
+    /// Notification Service Extension gives them.
+    var cardWait: TimeInterval = 8
 
     /// One session per notification, so a newer notification or the extension going away cancels its downloads.
     private var downloads: URLSession?
@@ -53,8 +54,12 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     private var content: UNNotificationContent?
     private var requestIdentifier: String?
     private var carousel: PushCarousel?
-    /// Indexes of the carousel's cards still shown, in order. A card leaves when its image doesn't load.
+    /// Indexes of the carousel's cards whose image loaded, in order, once none is still loading. Empty until then.
     private var shownCards: [Int] = []
+    /// Cards whose image is still loading.
+    private(set) var loadingCards: Set<Int> = []
+    /// Ends the wait for cards still loading.
+    private var cardWaitEnd: DispatchWorkItem?
     private var position = 0
     private var attachedFiles: [String: URL] = [:]
     /// The file each card's image decoded from, so the card can decode again when the user comes back to it.
@@ -121,6 +126,8 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         self.requestIdentifier = requestIdentifier
         downloads?.invalidateAndCancel()
         downloads = nil
+        cardWaitEnd?.cancel()
+        loadingCards = []
         attachedFiles = Dictionary(content.attachments.map { ($0.identifier, $0.url) }) { first, _ in first }
         cardFiles = [:]
         images = [:]
@@ -132,25 +139,22 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
             return
         }
         self.carousel = carousel
-        shownCards = Array(carousel.cards.indices)
+        shownCards = []
         position = 0
-        // Apple calls didReceive again for a newer notification in the same thread, which may follow a fallback.
-        [previousButton, nextButton, cardBadge, imageView].forEach { $0.isHidden = false }
-        subtitleLabel.numberOfLines = 1
-        cardView.accessibilityHint = carouselAccessibilityLabels.openCardHint
-        cardView.accessibilityCustomActions = cardNavigationActions
-        titleLabel.isHidden = !carousel.cards.contains { $0.title != nil }
-        subtitleLabel.isHidden = !carousel.cards.contains { $0.subtitle != nil }
-        showCard()
-        // All cards load now, so a card whose image doesn't load leaves before the user reaches it.
+        showLoading(carousel, of: content)
+        // Every card loads before any shows, so a card whose image doesn't load is never shown.
+        loadingCards = Set(carousel.cards.indices)
         let downloads = URLSession(configuration: downloadConfiguration)
         self.downloads = downloads
         carousel.cards.indices.forEach { loadImage(forCard: $0, of: carousel, content: content, downloads: downloads) }
+        let cardWaitEnd = DispatchWorkItem { [weak self] in self?.showLoadedCards() }
+        self.cardWaitEnd = cardWaitEnd
+        DispatchQueue.main.asyncAfter(deadline: .now() + cardWait, execute: cardWaitEnd)
     }
 
     /// Records the card for the app, then opens the app as if the notification itself was tapped.
     @objc func openCurrentCard() {
-        if let carousel, let content, let requestIdentifier, let appGroup {
+        if let carousel, !shownCards.isEmpty, let content, let requestIdentifier, let appGroup {
             let index = shownCards[position]
             do {
                 try appGroup.save(cardId: carousel.cards[index].id, forRequestIdentifier: requestIdentifier, userInfo: content.userInfo)
@@ -168,13 +172,13 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     }
 
     @objc private func showNextCard() {
-        guard carousel != nil else { return }
+        guard carousel != nil, !shownCards.isEmpty else { return }
         position = (position + 1) % shownCards.count
         showCard()
     }
 
     @objc private func showPreviousCard() {
-        guard carousel != nil else { return }
+        guard carousel != nil, !shownCards.isEmpty else { return }
         position = (position + shownCards.count - 1) % shownCards.count
         showCard()
     }
@@ -192,6 +196,50 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
             return false
         }
         return true
+    }
+
+    /// The carousel's frame with a spinner while its cards load: no card text, arrows or position yet, and a tap
+    /// opens the push the way it would without the carousel.
+    private func showLoading(_ carousel: PushCarousel, of content: UNNotificationContent) {
+        // Apple calls didReceive again for a newer notification in the same thread, which may follow a fallback.
+        [previousButton, nextButton, cardBadge].forEach { $0.isHidden = true }
+        imageView.isHidden = false
+        imageView.image = nil
+        spinner.startAnimating()
+        subtitleLabel.numberOfLines = 1
+        // A space keeps each label's height, so the notification doesn't resize when the cards show.
+        titleLabel.text = " "
+        subtitleLabel.text = " "
+        titleLabel.isHidden = !carousel.cards.contains { $0.title != nil }
+        subtitleLabel.isHidden = !carousel.cards.contains { $0.subtitle != nil }
+        cardView.accessibilityLabel = Self.pushText(content)
+        cardView.accessibilityValue = nil
+        cardView.accessibilityHint = carouselAccessibilityLabels.openPushHint
+        cardView.accessibilityCustomActions = []
+    }
+
+    /// Shows the cards whose image loaded, in their order, once no card is loading or the card wait is over. With fewer
+    /// than two, the push shows as it would without the carousel.
+    private func showLoadedCards() {
+        guard let carousel, let content, shownCards.isEmpty else { return }
+        cardWaitEnd?.cancel()
+        loadingCards = []
+        // A card still loading now is left out, so its download stops.
+        downloads?.invalidateAndCancel()
+        downloads = nil
+        shownCards = carousel.cards.indices.filter { cardFiles[$0] != nil }
+        guard shownCards.count >= 2 else {
+            showFallback(content)
+            resizeToContent()
+            return
+        }
+        [previousButton, nextButton, cardBadge].forEach { $0.isHidden = false }
+        titleLabel.isHidden = !shownCards.contains { carousel.cards[$0].title != nil }
+        subtitleLabel.isHidden = !shownCards.contains { carousel.cards[$0].subtitle != nil }
+        cardView.accessibilityHint = carouselAccessibilityLabels.openCardHint
+        cardView.accessibilityCustomActions = cardNavigationActions
+        showCard()
+        resizeToContent()
     }
 
     private func showCard() {
@@ -227,7 +275,7 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         [previousButton, nextButton, cardBadge].forEach { $0.isHidden = true }
         spinner.stopAnimating()
         imageView.image = nil
-        cardView.accessibilityLabel = [content.title, content.body].filter { !$0.isEmpty }.joined(separator: ", ")
+        cardView.accessibilityLabel = Self.pushText(content)
         cardView.accessibilityValue = nil
         cardView.accessibilityHint = carouselAccessibilityLabels.openPushHint
         cardView.accessibilityCustomActions = []
@@ -264,10 +312,10 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         }
         // Without the Notification Service Extension, or when it ran out of time or attached no card that decodes,
         // cards download here the way it downloads them: to disk, so a large image isn't held in memory, and under the
-        // same rules. The task starts on the main queue, where a newer notification invalidates the session, so it's
-        // never created on an invalidated one.
+        // same rules. The task starts on the main queue, where a newer notification or the end of the card wait
+        // invalidates the session, so it's never created on an invalidated one.
         let download = { [weak self] in
-            guard self?.content === content else { return }
+            guard self?.downloads === downloads else { return }
             DIGraphShared.shared.httpRequestRunner.downloadFile(url: carousel.cards[index].image, fileType: .pushCarouselCard, session: downloads) { downloaded in
                 guard let downloaded else { return finish(nil, nil, false) }
                 Self.imageQueue.async {
@@ -294,13 +342,12 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         images = images.filter { nearby.contains($0.key) }
         let (size, scale) = (cardImageSize, screenScale)
         for index in nearby where images[index] == nil {
-            // A card still loading for the first time has no file yet, and shows when it loads.
             guard let file = cardFiles[index] else { continue }
             Self.imageQueue.async { [weak self] in
                 let image = Self.cardImage(atFile: file, size: size, scale: scale)
                 DispatchQueue.main.async {
-                    guard let self, self.content === content, self.images[index] == nil else { return }
-                    self.finishLoadingImage(image, from: file, forCard: index)
+                    guard let self, self.content === content, self.images[index] == nil, let image else { return }
+                    self.keep(image, forCard: index)
                 }
             }
         }
@@ -313,13 +360,24 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         return Set([position + count - 1, position, position + 1].map { shownCards[$0 % count] })
     }
 
+    /// Notes whether a card's image loaded, and shows the cards once none is still loading.
     private func finishLoadingImage(_ image: UIImage?, from file: URL?, forCard index: Int) {
-        guard carousel != nil else { return }
-        guard let image, let file else {
-            leaveOut(card: index)
-            return
+        guard let carousel, loadingCards.remove(index) != nil else { return }
+        if let image, let file {
+            cardFiles[index] = file
+            // Kept only for the first card and the ones either side of it, which show first when every card loads.
+            // The rest decode again when the user reaches them.
+            if [0, 1, carousel.cards.count - 1].contains(index) {
+                images[index] = image
+            }
         }
-        cardFiles[index] = file
+        if loadingCards.isEmpty {
+            showLoadedCards()
+        }
+    }
+
+    /// Keeps a card's decoded image while the card is next to the one showing, and fades it in on the one showing.
+    private func keep(_ image: UIImage, forCard index: Int) {
         guard nearbyCards.contains(index) else { return }
         images[index] = image
         guard shownCards[position] == index else { return }
@@ -329,19 +387,8 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         }
     }
 
-    private func leaveOut(card index: Int) {
-        guard let removed = shownCards.firstIndex(of: index), let content else { return }
-        shownCards.remove(at: removed)
-        guard shownCards.count >= 2 else {
-            showFallback(content)
-            resizeToContent()
-            return
-        }
-        if removed < position {
-            position -= 1
-        }
-        position %= shownCards.count
-        showCard()
+    private static func pushText(_ content: UNNotificationContent) -> String {
+        [content.title, content.body].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private static func remove(_ files: [URL]) {
@@ -449,3 +496,5 @@ private extension PushCarouselViewController {
         ])
     }
 }
+
+// swiftlint:enable file_length type_body_length

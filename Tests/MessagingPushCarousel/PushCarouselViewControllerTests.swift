@@ -41,7 +41,7 @@ class PushCarouselViewControllerTests: XCTestCase {
     }
 
     func test_show_givenCarousel_expectFirstCard() {
-        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: carouselPayload))
 
         XCTAssertEqual(viewController.titleLabel.text, "Summer sneakers")
         XCTAssertEqual(viewController.subtitleLabel.text, "New this week")
@@ -49,7 +49,7 @@ class PushCarouselViewControllerTests: XCTestCase {
     }
 
     func test_show_givenCardWithoutText_expectVoiceOverReadsThePushTitleAndPosition() {
-        viewController.show(content(userInfo: carouselPayload(textlessCards: [1])), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: carouselPayload(textlessCards: [1])))
 
         tap(viewController.nextButton)
 
@@ -63,7 +63,7 @@ class PushCarouselViewControllerTests: XCTestCase {
         viewController.downloadConfiguration = StubURLProtocol.configuration
         viewController.loadViewIfNeeded()
 
-        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: carouselPayload), in: viewController)
 
         XCTAssertEqual(viewController.nextButton.accessibilityLabel, "Carte suivante")
         XCTAssertEqual(viewController.previousButton.accessibilityLabel, "Carte précédente")
@@ -80,7 +80,7 @@ class PushCarouselViewControllerTests: XCTestCase {
         let attachments = try (0 ..< 5).map {
             try UNNotificationAttachment(identifier: "cio_sdk_carousel_\($0)", url: pngImageFile(color: .red))
         }
-        viewController.show(content(userInfo: fiveCardPayload(), attachments: attachments), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: fiveCardPayload(), attachments: attachments))
         letQueuedImageWorkFinish()
 
         XCTAssertEqual(Set(viewController.images.keys), [4, 0, 1])
@@ -95,7 +95,7 @@ class PushCarouselViewControllerTests: XCTestCase {
 
     func test_arrows_expectTouchTargetsOfAtLeast44Points() {
         viewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
-        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: carouselPayload))
 
         viewController.view.layoutIfNeeded()
 
@@ -106,7 +106,7 @@ class PushCarouselViewControllerTests: XCTestCase {
     }
 
     func test_arrows_expectCardsWrapAroundAtBothEnds() {
-        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: carouselPayload))
 
         tap(viewController.previousButton)
         XCTAssertEqual(viewController.titleLabel.text, "Weekend bags")
@@ -117,7 +117,7 @@ class PushCarouselViewControllerTests: XCTestCase {
     }
 
     func test_swipe_givenLeftToRightLanguage_expectSwipeLeftShowsNextCard() throws {
-        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: carouselPayload))
 
         try swipe(.left)
         XCTAssertEqual(viewController.titleLabel.text, "Rain jackets")
@@ -129,7 +129,7 @@ class PushCarouselViewControllerTests: XCTestCase {
 
     func test_swipe_givenRightToLeftLanguage_expectSwipeLeftShowsPreviousCard() throws {
         viewController.view.semanticContentAttribute = .forceRightToLeft
-        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: carouselPayload))
 
         try swipe(.left)
         XCTAssertEqual(viewController.titleLabel.text, "Weekend bags")
@@ -140,7 +140,7 @@ class PushCarouselViewControllerTests: XCTestCase {
     }
 
     func test_tapCard_expectAppSeesThatCardForThisNotification() {
-        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: carouselPayload))
         tap(viewController.nextButton)
 
         viewController.openCurrentCard()
@@ -160,7 +160,7 @@ class PushCarouselViewControllerTests: XCTestCase {
         ]]]]
         // The Notification Service Extension attaches the second card that has an image, p-3, as card 1.
         let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_1", url: pngImageFile(color: .red))
-        viewController.show(content(userInfo: payload, attachments: [attachment]), requestIdentifier: "request-1")
+        showCarousel(content(userInfo: payload, attachments: [attachment]))
 
         tap(viewController.nextButton)
 
@@ -191,14 +191,51 @@ class PushCarouselViewControllerTests: XCTestCase {
         XCTAssertEqual(viewController.titleLabel.text, "Weekend bags")
     }
 
-    func test_arrows_givenCurrentCardStillLoading_expectSpinnerStopsOnALoadedCard() throws {
-        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_1", url: pngImageFile(color: .red))
-        viewController.show(content(userInfo: carouselPayload(slowCards: [0]), attachments: [attachment]), requestIdentifier: "request-1")
+    func test_show_givenACardStillLoading_expectNoCardShownAndATapOpensThePush() {
+        viewController.show(content(userInfo: carouselPayload(slowCards: [0])), requestIdentifier: "request-1")
+
         XCTAssertTrue(viewController.spinner.isAnimating)
+        XCTAssertTrue(viewController.nextButton.isHidden)
+        XCTAssertEqual(viewController.titleLabel.text, " ")
+        XCTAssertEqual(viewController.cardView.accessibilityLabel, "This week's picks, Three picks for you")
+        XCTAssertNil(viewController.cardView.accessibilityValue)
+        XCTAssertEqual(viewController.cardView.accessibilityCustomActions?.count, 0)
 
         tap(viewController.nextButton)
+        viewController.openCurrentCard()
 
-        waitUntil { self.viewController.imageView.image != nil }
+        XCTAssertEqual(viewController.titleLabel.text, " ")
+        XCTAssertNil(appGroup.selection(forRequestIdentifier: "request-1", userInfo: carouselPayload(slowCards: [0])))
+    }
+
+    func test_show_givenACardStillLoadingWhenTheWaitEnds_expectOnlyTheLoadedCardsShownInOrder() throws {
+        let payload = carouselPayload(slowCards: [0])
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_1", url: pngImageFile(color: .red))
+        viewController.cardWait = 0.2
+
+        showCarousel(content(userInfo: payload, attachments: [attachment]))
+
+        XCTAssertEqual(viewController.titleLabel.text, "Rain jackets")
+        XCTAssertEqual(viewController.cardView.accessibilityValue, "Card 1 of 2")
+        // Only the card left out had a subtitle, so no line is kept for one.
+        XCTAssertTrue(viewController.subtitleLabel.isHidden)
+        XCTAssertTrue(try isRed(XCTUnwrap(viewController.imageView.image)))
+        XCTAssertFalse(viewController.spinner.isAnimating)
+        tap(viewController.nextButton)
+        tap(viewController.nextButton)
+        XCTAssertEqual(viewController.titleLabel.text, "Rain jackets")
+        tap(viewController.nextButton)
+        viewController.openCurrentCard()
+        XCTAssertEqual(appGroup.selection(forRequestIdentifier: "request-1", userInfo: payload)?.cardId, "p-3")
+    }
+
+    func test_show_givenFewerThanTwoCardsLoadedWhenTheWaitEnds_expectFallback() {
+        viewController.cardWait = 0.2
+
+        viewController.show(content(userInfo: carouselPayload(slowCards: [1, 2])), requestIdentifier: "request-1")
+
+        waitUntil { self.viewController.titleLabel.text == "This week's picks" }
+        XCTAssertTrue(viewController.nextButton.isHidden)
         XCTAssertFalse(viewController.spinner.isAnimating)
     }
 
@@ -360,6 +397,14 @@ class PushCarouselViewControllerTests: XCTestCase {
         )
         image.cgImage.map { context?.draw($0, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }
         return pixel[0] > 200 && pixel[2] < 50
+    }
+
+    /// Shows a carousel and waits until no card is loading, which is when its cards show.
+    private func showCarousel(_ content: UNNotificationContent, in viewController: PushCarouselViewController? = nil) {
+        let viewController = viewController ?? self.viewController!
+        viewController.show(content, requestIdentifier: "request-1")
+        XCTAssertFalse(viewController.loadingCards.isEmpty)
+        waitUntil { viewController.loadingCards.isEmpty }
     }
 
     private func waitForImage() -> UIImage? {
