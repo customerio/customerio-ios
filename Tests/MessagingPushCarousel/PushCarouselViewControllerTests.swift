@@ -1,3 +1,4 @@
+@testable import CioInternalCommon
 @_spi(Internal) @testable import CioMessagingPush
 @testable import CioMessagingPushCarousel
 import ImageIO
@@ -91,17 +92,18 @@ class PushCarouselViewControllerTests: XCTestCase {
     }
 
     func test_show_givenTheFirstCardsImageFails_expectTheCardsShownFirstDecodedOnce() throws {
-        try showHoldingRedecodes(content(userInfo: fiveCardPayload(brokenCards: [0]), attachments: redAttachments(forCards: 1 ..< 5)))
-
-        XCTAssertEqual(Set(viewController.images.keys), [4, 1, 2])
+        try checkFirstRender(content(userInfo: fiveCardPayload(), attachments: redAttachments(forCards: 1 ..< 5))) {
+            XCTAssertEqual(self.viewController.titleLabel.text, "Card 2")
+            XCTAssertEqual(Set(self.viewController.images.keys), [4, 1, 2])
+        }
     }
 
     func test_show_givenTheFirstTwoCardsImagesFail_expectTheFirstCardShownWithoutASpinner() throws {
-        try showHoldingRedecodes(content(userInfo: fiveCardPayload(brokenCards: [0, 1]), attachments: redAttachments(forCards: 2 ..< 5)))
-
-        XCTAssertEqual(viewController.titleLabel.text, "Card 3")
-        XCTAssertFalse(viewController.spinner.isAnimating)
-        XCTAssertTrue(try isRed(XCTUnwrap(viewController.imageView.image)))
+        try checkFirstRender(content(userInfo: fiveCardPayload(), attachments: redAttachments(forCards: 2 ..< 5))) {
+            XCTAssertEqual(self.viewController.titleLabel.text, "Card 3")
+            XCTAssertFalse(self.viewController.spinner.isAnimating)
+            XCTAssertEqual(self.viewController.imageView.image.map(self.isRed), true)
+        }
     }
 
     func test_arrows_expectTouchTargetsOfAtLeast44Points() {
@@ -418,15 +420,25 @@ class PushCarouselViewControllerTests: XCTestCase {
         waitUntil { viewController.loadingCards.isEmpty }
     }
 
-    /// Shows a carousel whose cards that load are all attached, and returns once its cards show, with the image queue
-    /// held behind their first decodes until the test ends. An image the carousel decodes again can't have arrived, so
-    /// the test sees only the images kept while the cards loaded.
-    private func showHoldingRedecodes(_ content: UNNotificationContent) {
+    /// Shows a carousel whose cards without an attachment fail to load at once, and runs `check` right after its cards
+    /// show. The failed cards report back during `show`, and the attached cards' first decodes report back before the
+    /// block queued here, so `check` runs once every card has loaded or failed. An image decoded again can only report
+    /// back after it, so `check` sees the cards as they first show.
+    private func checkFirstRender(_ content: UNNotificationContent, check: @escaping () -> Void) {
+        let graph = DIGraphShared.shared
+        let runner = graph.httpRequestRunner
+        graph.override(value: FailingDownloads() as HttpRequestRunner, forType: HttpRequestRunner.self)
         viewController.show(content, requestIdentifier: "request-1")
-        let release = DispatchSemaphore(value: 0)
-        PushCarouselViewController.imageQueue.async { _ = release.wait(timeout: .now() + 5) }
-        addTeardownBlock { release.signal() }
-        waitUntil { self.viewController.loadingCards.isEmpty }
+        graph.override(value: runner, forType: HttpRequestRunner.self)
+
+        let checked = expectation(description: "checked the cards as they first show")
+        PushCarouselViewController.imageQueue.async {
+            DispatchQueue.main.async {
+                check()
+                checked.fulfill()
+            }
+        }
+        wait(for: [checked], timeout: 5)
     }
 
     private func waitForImage() -> UIImage? {
@@ -514,13 +526,9 @@ class PushCarouselViewControllerTests: XCTestCase {
         return payload
     }
 
-    /// Cards titled "Card 1" to "Card 5", with the images of `brokenCards` (0-based) answered with an HTTP error.
-    private func fiveCardPayload(brokenCards: Set<Int> = []) -> [AnyHashable: Any] {
+    private func fiveCardPayload() -> [AnyHashable: Any] {
         var payload = carouselPayload
-        let cards = (0 ..< 5).map { index in
-            let file = brokenCards.contains(index) ? "broken-\(index + 1).png" : "\(index + 1).png"
-            return ["id": "p-\(index + 1)", "image": "https://cdn.example.com/\(file)", "title": "Card \(index + 1)"]
-        }
+        let cards = (1 ... 5).map { ["id": "p-\($0)", "image": "https://cdn.example.com/\($0).png", "title": "Card \($0)"] }
         payload["CIO"] = ["push": ["link": "app://picks", "carousel": ["v": 1, "cards": cards]]]
         return payload
     }
@@ -549,5 +557,12 @@ private class TranslatedPushCarouselViewController: PushCarouselViewController {
             openPushHint: "Ouvre l'app",
             cardPosition: { "Carte \($0) sur \($1)" }
         )
+    }
+}
+
+/// Fails every download at once, so a card without an attachment fails without waiting on URLSession.
+private final class FailingDownloads: UrlRequestHttpRequestRunner {
+    override func downloadFile(url: URL, fileType: DownloadFileType, session: URLSession, onComplete: @escaping (URL?) -> Void) {
+        onComplete(nil)
     }
 }
