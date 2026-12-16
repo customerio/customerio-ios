@@ -4,11 +4,10 @@ import XCTest
 
 class PushCarouselTests: XCTestCase {
     /// Each iOS route's device payload shows what services sent it, and each case's carousel as written (`sdk_input`,
-    /// where it differs from `device`) shows what the SDKs must show for it. A carousel that shows has the cards its
-    /// payload carries, which services may have finished from what was written (an image with a space arrives
-    /// percent-encoded).
+    /// where it differs from `device`) shows what the SDKs must show for it. A carousel that shows keeps the cards in
+    /// `sdk_cards`, in order, each as its payload entry has it.
     func test_contractFixtures_whenParsed_expectEachCaseShowsWhatItExpects() throws {
-        XCTAssertEqual(PushCarouselFixtures.all.count, 27)
+        XCTAssertEqual(PushCarouselFixtures.all.count, 34)
 
         for (name, json) in PushCarouselFixtures.all {
             let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
@@ -16,10 +15,11 @@ class PushCarouselTests: XCTestCase {
 
             for route in ["ios_apns", "ios_fcm"] {
                 let routeCase = try XCTUnwrap(routes[route], "\(name) \(route)")
-                try assertParsing(routeCase["device"], shows: routeCase["expect"], "\(name) \(route) device")
+                try assertParsing(routeCase["device"], shows: routeCase["expect"], keeping: fixture["sdk_cards"], "\(name) \(route) device")
                 try assertParsing(
                     routeCase["sdk_input"] ?? routeCase["device"],
                     shows: fixture["sdk_expect"],
+                    keeping: fixture["sdk_cards"],
                     "\(name) \(route) sdk_input"
                 )
             }
@@ -88,7 +88,7 @@ class PushCarouselTests: XCTestCase {
         return card
     }
 
-    private func assertParsing(_ payload: Any?, shows expected: Any?, _ label: String) throws {
+    private func assertParsing(_ payload: Any?, shows expected: Any?, keeping cardIds: Any?, _ label: String) throws {
         let userInfo = try XCTUnwrap(payload as? [AnyHashable: Any], label)
         let carousel = PushCarousel(userInfo: userInfo)
 
@@ -96,14 +96,18 @@ class PushCarouselTests: XCTestCase {
         case "carousel":
             let aps = userInfo["aps"] as? [String: Any]
             XCTAssertEqual(aps?["category"] as? String, PushCarousel.category, label)
+            XCTAssertEqual(carousel?.cards.map(\.id), try XCTUnwrap(cardIds as? [String], label), label)
+            // A title, subtitle or link that's empty or isn't text reads as absent.
+            let text = { (value: Any?) in (value as? String).flatMap { $0.isEmpty ? nil : $0 } }
             let push = (userInfo["CIO"] as? [String: Any])?["push"] as? [String: Any]
-            let cards = try XCTUnwrap((push?["carousel"] as? [String: Any])?["cards"] as? [[String: Any]], label)
-            XCTAssertEqual(carousel?.cards.map(\.id), cards.map { $0["id"] as? String }, label)
-            XCTAssertEqual(carousel?.cards.map(\.image.absoluteString), cards.map { $0["image"] as? String }, label)
-            XCTAssertEqual(carousel?.cards.map(\.title), cards.map { $0["title"] as? String }, label)
-            XCTAssertEqual(carousel?.cards.map(\.subtitle), cards.map { $0["subtitle"] as? String }, label)
-            let pushLink = push?["link"] as? String
-            XCTAssertEqual(carousel?.cards.map(\.link), cards.map { $0["link"] as? String ?? pushLink }, label)
+            let entries = ((push?["carousel"] as? [String: Any])?["cards"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+            for card in carousel?.cards ?? [] {
+                let entry = try XCTUnwrap(entries.first { $0["id"] as? String == card.id }, label)
+                XCTAssertEqual(card.image, (entry["image"] as? String).flatMap(URL.init(string:)), label)
+                XCTAssertEqual(card.title, text(entry["title"]), label)
+                XCTAssertEqual(card.subtitle, text(entry["subtitle"]), label)
+                XCTAssertEqual(card.link, text(entry["link"]) ?? text(push?["link"]), label)
+            }
         case "fallback":
             XCTAssertNil(carousel, label)
         default:
