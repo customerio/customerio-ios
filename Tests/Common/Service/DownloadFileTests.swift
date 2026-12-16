@@ -25,11 +25,12 @@ class DownloadFileTests: XCTestCase {
         XCTAssertNil(download(as: .pushCarouselCard))
     }
 
-    func test_downloadFile_givenCarouselCardWhoseLengthIsOver5MB_expectStoppedBeforeItsBodyArrives() {
+    func test_downloadFile_givenCarouselCardWhoseLengthIsOver5MB_expectStoppedAtItsFirstBytes() {
         LargeImageProtocol.serve(bytes: 6 * 1024 * 1024, sayingLength: true)
 
         XCTAssertNil(download(as: .pushCarouselCard, session: LargeImageProtocol.session))
-        XCTAssertLessThan(LargeImageProtocol.bytesSent, 5 * 1024 * 1024)
+        // URLSession gives the length with the first bytes, so the download stops after a piece or two of 1 MB.
+        XCTAssertLessThanOrEqual(LargeImageProtocol.bytesSent, 2 * 1024 * 1024)
     }
 
     func test_downloadFile_givenCarouselCardOver5MBWithoutALength_expectStoppedSoonAfter5MB() {

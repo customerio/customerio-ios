@@ -87,8 +87,9 @@ public class UrlRequestHttpRequestRunner: HttpRequestRunner {
             onComplete(destinationURL)
         }
         if let maxBytes = fileType.maxBytes {
-            // Stops as soon as the length the server gives or the bytes so far pass the limit, as Android does, so an
-            // oversized file doesn't use the user's data or the time the extension has.
+            // Stops once the length the server gives or the bytes so far pass the limit, as Android does, so an
+            // oversized file doesn't use the user's data or the time the extension has. URLSession reports the length
+            // with the first bytes of the body rather than with the headers, so that's when an oversized file stops.
             let stopWhenTooLarge = { (task: URLSessionDownloadTask, _: NSKeyValueObservedChange<Int64>) in
                 if task.countOfBytesExpectedToReceive > maxBytes || task.countOfBytesReceived > maxBytes {
                     task.cancel()
