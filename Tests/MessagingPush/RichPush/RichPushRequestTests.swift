@@ -186,27 +186,37 @@ class RichPushRequestTests: UnitTest {
         XCTAssertEqual(receivedPush?.cioAttachments.map(\.localFileUrl), [localFile(imageURL), localFile(cardURL(0))])
     }
 
-    func test_start_givenACardArrivesAfterThePushWentOut_expectItsFileRemoved() throws {
+    func test_start_givenCardsArriveAfterThePushWentOut_expectTheirFilesRemoved() throws {
         let delivered = expectation(description: "push delivered")
-        var finishCard: ((URL?) -> Void)?
+        var finishCards: [(URL?) -> Void] = []
         httpClientMock.downloadFileClosure = { url, _, onComplete in
-            if url == self.imageURL { onComplete(self.localFile(url)) } else { finishCard = onComplete }
+            if url == self.imageURL { onComplete(self.localFile(url)) } else { finishCards.append(onComplete) }
         }
-        let request = RichPushRequest(
+        var request: RichPushRequest? = RichPushRequest(
             push: PushNotificationStub.getPushSentFromCIO(imageUrl: imageURL.absoluteString),
-            images: [image, card(0)],
+            images: [image, card(0), card(1)],
             httpClient: httpClientMock,
             cardWait: 0.05,
             completionHandler: { _ in delivered.fulfill() }
         )
-        let lateCard = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try Data("late".utf8).write(to: lateCard)
+        let lateCards = try (0 ..< 2).map { _ in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data("late".utf8).write(to: file)
+            return file
+        }
 
-        request.start()
+        request?.start()
         wait(for: [delivered], timeout: 1.0)
-        finishCard?(lateCard)
+        finishCards[0](lateCards[0])
+        // The NSE lets go of the request once the push is out, while a card can still be downloading.
+        weak var releasedRequest = request
+        request = nil
+        XCTAssertNil(releasedRequest)
+        finishCards[1](lateCards[1])
 
-        XCTAssertFalse(FileManager.default.fileExists(atPath: lateCard.path))
+        for file in lateCards {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent)
+        }
     }
 
     private func cardURL(_ index: Int) -> URL {
