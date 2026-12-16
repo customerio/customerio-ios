@@ -34,8 +34,12 @@ public struct PushCarousel: Equatable {
 
     private static let cardAttachmentPrefix = "cio_sdk_carousel_"
 
-    /// The carousel in a push's payload, or `nil` when there is none or it breaks a v1 rule. A carousel is refused whole,
-    /// never card by card, since dropping a card would change what the marketer built.
+    /// The carousel in a push's payload, or `nil` when there is none or this SDK can't draw or track it: `v` isn't 1,
+    /// `cards` isn't a list of at most 10, a card's id is missing, empty or repeated, or fewer than two cards have an
+    /// image. Services checks everything else before it sends.
+    ///
+    /// A card that isn't an object or has no image is skipped, and the rest keep their order. A title, subtitle or link
+    /// that isn't text, or is empty, reads as absent.
     ///
     /// Services sends 2 to 5 cards; up to 10 are accepted so services can raise that without an app update.
     public init?(userInfo: [AnyHashable: Any]) {
@@ -43,18 +47,20 @@ public struct PushCarousel: Equatable {
               let push = cio["push"] as? [AnyHashable: Any],
               let carousel = push["carousel"] as? [AnyHashable: Any],
               Self.isVersion1(carousel["v"]),
-              let rawCards = carousel["cards"] as? [[AnyHashable: Any]],
-              (2 ... 10).contains(rawCards.count)
+              let entries = carousel["cards"] as? [Any],
+              entries.count <= 10
         else { return nil }
 
         var ids = Set<String>()
         var cards: [Card] = []
-        for rawCard in rawCards {
-            guard let id = rawCard["id"] as? String, Self.isValidCardId(id), ids.insert(id).inserted,
-                  let imageText = rawCard["image"] as? String, imageText.hasPrefix("https://"),
-                  let image = URL(string: imageText), image.host?.isEmpty == false,
-                  ["title", "subtitle", "link"].allSatisfy({ Self.isTextOrAbsent(rawCard[$0]) })
-            else { return nil }
+        for case let rawCard as [AnyHashable: Any] in entries {
+            // Every card's id counts, even one skipped below, since an open reports the tapped card by its id.
+            guard let id = rawCard["id"] as? String, !id.isEmpty, ids.insert(id).inserted else { return nil }
+            // A URL this iOS version can't read (iOS 15 and 16 refuse one with a space) is an image that can't load.
+            guard let imageText = rawCard["image"] as? String,
+                  !imageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let image = URL(string: imageText)
+            else { continue }
 
             cards.append(Card(
                 id: id,
@@ -64,6 +70,7 @@ public struct PushCarousel: Equatable {
                 link: Self.text(rawCard["link"]) ?? Self.text(push["link"])
             ))
         }
+        guard cards.count >= 2 else { return nil }
         self.cards = cards
     }
 
@@ -74,20 +81,8 @@ public struct PushCarousel: Equatable {
         return number.intValue == 1
     }
 
-    /// Services refuses a carousel whose optional card text isn't text, and reads `null` as absent.
-    private static func isTextOrAbsent(_ value: Any?) -> Bool {
-        value == nil || value is NSNull || value is String
-    }
-
     /// Empty text reads as absent, as it does on Android, so a card with an empty link opens the push's link.
     private static func text(_ value: Any?) -> String? {
         (value as? String).flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    /// The web push button id rule, so a card id can travel back as an `opened` metric's action name.
-    private static func isValidCardId(_ id: String) -> Bool {
-        (1 ... 32).contains(id.unicodeScalars.count) && id.unicodeScalars.allSatisfy {
-            ("a" ... "z").contains($0) || ("0" ... "9").contains($0) || $0 == "_" || $0 == "-"
-        }
     }
 }
