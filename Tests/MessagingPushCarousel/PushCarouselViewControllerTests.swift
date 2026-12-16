@@ -151,6 +151,26 @@ class PushCarouselViewControllerTests: XCTestCase {
         )
     }
 
+    func test_tapCard_givenCardWithoutImageBeforeIt_expectTappedCardsOwnIdAndImage() throws {
+        var payload = carouselPayload
+        payload["CIO"] = ["push": ["link": "app://picks", "carousel": ["v": 1, "cards": [
+            ["id": "p-1", "image": "https://cdn.example.com/1.png", "title": "Summer sneakers"],
+            ["id": "p-2", "title": "Rain jackets"],
+            ["id": "p-3", "image": "https://cdn.example.com/3.png", "title": "Weekend bags"]
+        ]]]]
+        // The Notification Service Extension attaches the second card that has an image, p-3, as card 1.
+        let attachment = try UNNotificationAttachment(identifier: "cio_sdk_carousel_1", url: pngImageFile(color: .red))
+        viewController.show(content(userInfo: payload, attachments: [attachment]), requestIdentifier: "request-1")
+
+        tap(viewController.nextButton)
+
+        XCTAssertEqual(viewController.titleLabel.text, "Weekend bags")
+        XCTAssertEqual(viewController.cardView.accessibilityValue, "Card 2 of 2")
+        XCTAssertTrue(try isRed(XCTUnwrap(waitForImage())))
+        viewController.openCurrentCard()
+        XCTAssertEqual(appGroup.selection(forRequestIdentifier: "request-1", userInfo: payload)?.cardId, "p-3")
+    }
+
     func test_show_givenRefusedCarousel_expectFallbackTitleAndBodyWithoutArrows() {
         var payload = carouselPayload
         payload["CIO"] = ["push": ["link": "app://picks", "carousel": ["v": 2, "cards": []]]]

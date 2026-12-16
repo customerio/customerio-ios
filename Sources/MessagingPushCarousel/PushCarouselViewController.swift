@@ -18,9 +18,9 @@ import UserNotificationsUI
 /// `didReceive(_:)` to it for `io.customer.push.carousel.v1` notifications, and size it from its
 /// `preferredContentSize`.
 ///
-/// The push's own title, body and image show instead when the carousel can't: it breaks a rule or has a newer version,
-/// fewer than two of its cards have an image that loads, or the App Group isn't the app's. A card whose image doesn't
-/// load is left out.
+/// The push's own title, body and image show instead when the carousel can't: it has a newer version, a card's id is
+/// missing or repeated, fewer than two of its cards have an image that loads, or the App Group isn't the app's. A card
+/// whose image doesn't load is left out, and the rest keep their order.
 open class PushCarouselViewController: UIViewController, UNNotificationContentExtension {
     /// The App Group the app passes to `MessagingPushConfigBuilder.appGroupId`.
     open var appGroupId: String? { nil }
