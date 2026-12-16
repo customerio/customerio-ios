@@ -57,6 +57,7 @@ public enum EventTypesRegistry {
             TrackGeofenceMetricEvent.self,
             RegisterDeviceTokenEvent.self,
             DeleteDeviceTokenEvent.self,
+            PushSetupStatusChangedEvent.self,
             NewSubscriptionEvent.self,
             LocationAcquiredEvent.self
         ]
@@ -243,6 +244,19 @@ public struct RegisterDeviceTokenEvent: EventRepresentable {
 }
 
 public struct DeleteDeviceTokenEvent: EventRepresentable {
+    public let storageId: String
+    public let params: [String: String]
+    public let timestamp: Date
+
+    public init(storageId: String = UUID().uuidString, timestamp: Date = Date(), params: [String: String] = [:]) {
+        self.storageId = storageId
+        self.timestamp = timestamp
+        self.params = params
+    }
+}
+
+/// Posted when the stored `PushSetupStatus` changes without a new token to register, so the status is sent on its own.
+public struct PushSetupStatusChangedEvent: EventRepresentable {
     public let storageId: String
     public let params: [String: String]
     public let timestamp: Date

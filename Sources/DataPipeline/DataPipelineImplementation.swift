@@ -3,15 +3,17 @@ import CioInternalCommon
 
 class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, BackgroundDeliveryCdpApiKeyProvider {
     let moduleConfig: DataPipelineConfigOptions
-    private let logger: Logger
-    private let dataPipelinesLogger: DataPipelinesLogger
+    let logger: Logger
+    let dataPipelinesLogger: DataPipelinesLogger
     let analytics: Analytics
     /// Every event and identity read goes through here, never `analytics` directly.
     let segment: SegmentGateway
     let eventBusHandler: EventBusHandler
 
-    private var globalDataStore: GlobalDataStore
+    var globalDataStore: GlobalDataStore
     let deviceTokenLock = Lock.unsafeInit()
+    /// Counts device deletions, so a device update started before one is dropped. Guarded by `deviceTokenLock`.
+    var deviceDeletionCount = 0
     private let deviceAttributesProvider: DeviceAttributesProvider
     private let dateUtil: DateUtil
     let deviceInfo: DeviceInfo
@@ -174,6 +176,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     func clearIdentify() {
         logger.info("clearing identified profile")
         commonClearIdentify()
+        forgetPushSetupStatusWithoutToken()
     }
 
     func track(name: String, properties: [String: Any]?) {
@@ -226,9 +229,8 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         let isChangingIdentifiedProfile = currentlyIdentifiedProfile != nil && currentlyIdentifiedProfile != userId
         let isFirstTimeIdentifying = currentlyIdentifiedProfile == nil
 
-        if isChangingIdentifiedProfile, let _ = registeredDeviceToken {
-            dataPipelinesLogger.logDeletingTokenDueToNewProfileIdentification()
-            deleteDeviceToken()
+        if isChangingIdentifiedProfile {
+            leaveIdentifiedProfile()
         }
 
         // Mirror for cold-wake direct-HTTP callers. Must precede `segment.identify`, which
@@ -271,22 +273,6 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         lastIdentifiedUserIdThisSession = nil
     }
 
-    func deleteDeviceToken() {
-        logger.info("deleting device token request made")
-
-        // Do not delete push token from device storage. The token is valid
-        // once given to SDK. We need it for future profile identifications.
-
-        if let storedToken = registeredDeviceToken {
-            // send delete device event to remove it from current profile only if the token was registered before
-            // The Context plugin adds the token when the event is processed, which can be after a newer token is
-            // set (events wait while settings refresh). Set the token being deleted on the event.
-            let token = contextPlugin.deviceToken ?? storedToken
-            segment.track(name: "Device Deleted", properties: nil, deviceToken: token)
-            forgetSentPushEnabled()
-        }
-    }
-
     func setDeviceAttributes(_ attributes: [String: Any]) {
         logger.info("updating device attributes")
         addDeviceAttributes(token: contextPlugin.deviceToken, attributes: attributes)
@@ -308,13 +294,16 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
 
         // The answer can come after later inputs; its hand-off still belongs to this one
         let call = DataPipelineLogTail.currentCall
+        deviceTokenLock.lock()
+        let deviceDeletionCountAtStart = deviceDeletionCount
+        deviceTokenLock.unlock()
         // Consolidate all Apple platforms under iOS
         deviceAttributesProvider.getDefaultDeviceAttributes { defaultDeviceAttributes in
-            // A token registered since then sends its own events. Tracking this one late would re-create the device just deleted.
-            // Registration holds this lock, so the token can't change between this check and tracking.
+            // A token registered since then sends its own events, and a device deleted since then must stay deleted. Tracking this one late
+            // would re-create the device. Registration holds this lock, and deletion counts under it before its event, so neither slips in.
             self.deviceTokenLock.lock()
             defer { self.deviceTokenLock.unlock() }
-            guard self.contextPlugin.deviceToken == token else {
+            guard self.contextPlugin.deviceToken == token, self.deviceDeletionCount == deviceDeletionCountAtStart else {
                 self.logger.debug("device token changed or removed, ignoring device attributes request")
                 return
             }
@@ -322,7 +311,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
             // Read here, as the same token can get a type while attributes load.
             // Sent even when automatic device attributes are off, as the backend uses it to tell FIDs from tokens.
             let tokenType = self.globalDataStore.pushDeviceToken == token ? self.globalDataStore.pushDeviceTokenType : nil
-            let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger))
+            let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger).withPushSetupStatus(self.globalDataStore.pushSetupStatus))
             self.contextPlugin.attributes = deviceAttributes
             // The SDK's value, not a custom one, so the push_enabled refresh keeps a custom value until the permission changes
             self.contextPlugin.attributes[DeviceAttributeKey.pushEnabled] = defaultDeviceAttributes[DeviceAttributeKey.pushEnabled]
