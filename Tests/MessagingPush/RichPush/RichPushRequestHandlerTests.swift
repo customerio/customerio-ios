@@ -54,6 +54,28 @@ class RichPushRequestHandlerTests: UnitTest {
         XCTAssertEqual(composed?.cioAttachments.map(\.localFileUrl), [localFile("fallback"), localFile("card-2")])
     }
 
+    func test_startRequest_givenCardWithoutImage_expectTheCardsAfterItAttachedAtTheirShownPositions() throws {
+        httpClientMock.downloadFileClosure = { url, _, onComplete in
+            onComplete(self.localFile(url.deletingPathExtension().lastPathComponent))
+        }
+        let payload: [AnyHashable: Any] = ["CIO": ["push": [
+            "image": fallbackImage.absoluteString,
+            "link": "app://picks",
+            "carousel": ["v": 1, "cards": [
+                ["id": "p-1", "image": card1Image.absoluteString],
+                ["id": "p-no-image"],
+                ["id": "p-2", "image": card2Image.absoluteString]
+            ]]
+        ]]]
+        var composed: PushNotification?
+
+        RichPushRequestHandler().startRequest(push: carouselPush(payload: payload), httpClient: httpClientMock) { composed = $0 }
+
+        let attachments = try XCTUnwrap(composed?.cioAttachments.dropFirst())
+        XCTAssertEqual(attachments.map(\.localFileUrl), [localFile("card-1"), localFile("card-2")])
+        XCTAssertEqual(attachments.map(\.identifier), ["cio_sdk_carousel_0", "cio_sdk_carousel_1"])
+    }
+
     func test_startRequest_givenCarouselFallbackImageFails_expectNoCardImageTakesItsPlace() {
         httpClientMock.downloadFileClosure = { [fallbackImage] url, _, onComplete in
             onComplete(url == fallbackImage ? nil : self.localFile(url.deletingPathExtension().lastPathComponent))

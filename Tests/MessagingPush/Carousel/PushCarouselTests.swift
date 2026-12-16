@@ -26,23 +26,66 @@ class PushCarouselTests: XCTestCase {
         }
     }
 
-    func test_init_givenEmptyCardText_expectReadAsAbsentAndThePushLinkUsed() throws {
-        var payload = PushCarouselFixtures.payload("valid_two_cards_minimal")
-        var cio = payload["CIO"] as? [String: Any] ?? [:]
-        var push = cio["push"] as? [String: Any] ?? [:]
-        var carousel = push["carousel"] as? [String: Any] ?? [:]
-        var cards = carousel["cards"] as? [[String: Any]] ?? []
-        cards[0].merge(["title": "", "subtitle": "", "link": ""]) { _, empty in empty }
+    func test_init_givenCarouselThisSdkCannotDrawOrTrack_expectNil() {
+        let cases: [String: [AnyHashable: Any]] = [
+            "carousel isn't an object": ["CIO": ["push": ["carousel": "{\"v\":1}"]]],
+            "cards missing": payload(cards: nil),
+            "cards isn't a list": payload(cards: card("p-1")),
+            "more than 10 cards as written": payload(cards: (1 ... 10).map { card("p-\($0)") as Any } + ["not a card"]),
+            "card id missing": payload(cards: [card(nil), card("p-2"), card("p-3")]),
+            "card id isn't text": payload(cards: [card(5), card("p-2"), card("p-3")]),
+            "card id empty": payload(cards: [card(""), card("p-2"), card("p-3")]),
+            "card id repeated by a card without an image": payload(cards: [card("p-1"), card("p-2"), card("p-1", image: nil)]),
+            "fewer than 2 cards with an image": payload(cards: [card("p-1"), card("p-2", image: nil)])
+        ]
+
+        for (name, userInfo) in cases {
+            XCTAssertNil(PushCarousel(userInfo: userInfo), name)
+        }
+    }
+
+    func test_init_givenCardsWithoutAnImage_expectThemSkippedAndTheRestKeptInOrder() {
+        let cards: [Any] = [
+            card("p-1"), "not a card", card("p-2", image: nil), card("p-3", image: 5), card("p-4", image: "  "),
+            card("p-5"), card("p-6")
+        ]
+
+        XCTAssertEqual(PushCarousel(userInfo: payload(cards: cards))?.cards.map(\.id), ["p-1", "p-5", "p-6"])
+    }
+
+    func test_init_givenIdsAndImagesInAnyFormat_expectCardsShownAsSent() {
+        let carousel = PushCarousel(userInfo: payload(cards: [
+            card("Summer Sale!", image: "http://cdn.example.com/1.png"), card("p-2", image: "cards/2.png")
+        ]))
+
+        XCTAssertEqual(carousel?.cards.map(\.id), ["Summer Sale!", "p-2"])
+        XCTAssertEqual(carousel?.cards.map(\.image.absoluteString), ["http://cdn.example.com/1.png", "cards/2.png"])
+    }
+
+    func test_init_givenEmptyOrNonTextCardText_expectReadAsAbsentAndThePushLinkUsed() throws {
+        let carousel = PushCarousel(userInfo: payload(cards: [
+            card("p-1", text: ["title": "", "subtitle": "", "link": ""]),
+            card("p-2", text: ["title": 5, "subtitle": true, "link": ["app://elsewhere"]])
+        ]))
+
+        for card in try XCTUnwrap(carousel?.cards) {
+            XCTAssertNil(card.title, card.id)
+            XCTAssertNil(card.subtitle, card.id)
+            XCTAssertEqual(card.link, "app://picks", card.id)
+        }
+    }
+
+    private func payload(cards: Any?) -> [AnyHashable: Any] {
+        var carousel: [String: Any] = ["v": 1]
         carousel["cards"] = cards
-        push["carousel"] = carousel
-        cio["push"] = push
-        payload["CIO"] = cio
+        return ["CIO": ["push": ["link": "app://picks", "carousel": carousel]]]
+    }
 
-        let card = try XCTUnwrap(PushCarousel(userInfo: payload)?.cards.first)
-
-        XCTAssertNil(card.title)
-        XCTAssertNil(card.subtitle)
-        XCTAssertEqual(card.link, "app://picks")
+    private func card(_ id: Any?, image: Any? = "https://cdn.example.com/card.png", text: [String: Any] = [:]) -> [String: Any] {
+        var card = text
+        card["id"] = id
+        card["image"] = image
+        return card
     }
 
     private func assertParsing(_ payload: Any?, shows expected: Any?, _ label: String) throws {
