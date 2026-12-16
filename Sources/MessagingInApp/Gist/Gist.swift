@@ -367,6 +367,9 @@ extension Gist {
                     }
 
                     handleQueueResponse(response)
+                    if case .success = response, currentState.failedInboxDeletes.values.contains(where: { !$0.inFlight }) {
+                        inAppMessageManager.dispatch(action: .retryFailedInboxDeletes)
+                    }
 
                     if refetch {
                         logger.logWithModuleTag("Gist: Fetching queue again for a caller that needed newer data", level: .debug)
