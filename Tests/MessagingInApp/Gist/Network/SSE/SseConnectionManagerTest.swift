@@ -210,8 +210,12 @@ class SseConnectionManagerTest: XCTestCase {
         let (stream, continuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
         sseServiceMock.connectReturnValue = stream
 
+        // The first start is the connection attempt's.
         let timerStarted = signal("the heartbeat timer to start")
-        heartbeatTimerMock.startTimerClosure = { _, _ in timerStarted.fulfill() }
+        heartbeatTimerMock.startTimerClosure = { [weak heartbeatTimerMock] _, _ in
+            guard heartbeatTimerMock?.startTimerCallsCount == 2 else { return }
+            timerStarted.fulfill()
+        }
 
         // Action
         await sut.startConnection()
@@ -224,7 +228,43 @@ class SseConnectionManagerTest: XCTestCase {
         continuation.finish()
 
         // Assert
-        XCTAssertTrue(heartbeatTimerMock.startTimerCalled)
+        XCTAssertEqual(heartbeatTimerMock.startTimerCallsCount, 2)
+    }
+
+    // An unanswered request times out on the heartbeat timer, and so does the retry's.
+    func test_connectionAttempt_givenServerNeverAnswers_expectHeartbeatTimeoutSchedulesRetry() async {
+        let (retryStream, retryContinuation) = AsyncStreamBackport.makeStream(of: (RetryDecision, UInt64).self)
+        retryHelperMock.createNewRetryStreamReturnValue = retryStream
+        let connections = StubConnections(onConnect: [])
+        sseServiceMock.connectClosure = { _, connectionId in connections.connect(connectionId: connectionId) }
+
+        let timerStarted = signal("the heartbeat timer to start")
+        heartbeatTimerMock.startTimerClosure = { _, _ in timerStarted.fulfill() }
+        let retryScheduled = signal("the retry to be scheduled")
+        retryHelperMock.scheduleRetryClosure = { _, _ in retryScheduled.fulfill() }
+
+        await sut.startConnection()
+        await fulfillment(of: [timerStarted], timeout: signalTimeout)
+
+        guard let timer = heartbeatTimerMock.startTimerReceivedArguments,
+              let expire = heartbeatTimerMock.setCallbackReceivedArguments
+        else {
+            return XCTFail("Expected the heartbeat timer to be started with a callback set")
+        }
+        XCTAssertEqual(timer.timeoutSeconds, HeartbeatTimer.initialTimeoutSeconds)
+
+        await expire(timer.generation)
+        await fulfillment(of: [retryScheduled], timeout: signalTimeout)
+        XCTAssertEqual(retryHelperMock.scheduleRetryReceivedArguments?.error, .timeoutError)
+
+        let retryTimerStarted = signal("the retry's heartbeat timer to start")
+        heartbeatTimerMock.startTimerClosure = { _, _ in retryTimerStarted.fulfill() }
+        retryContinuation.yield((.retryNow(attemptCount: 1), timer.generation))
+        await fulfillment(of: [retryTimerStarted], timeout: signalTimeout)
+
+        XCTAssertEqual(heartbeatTimerMock.startTimerReceivedArguments?.timeoutSeconds, HeartbeatTimer.initialTimeoutSeconds)
+        await sut.stopConnection()
+        retryContinuation.finish()
     }
 
     // The hook must fire on the SERVER's `connected` event only. setupSuccessfulConnection also runs
@@ -583,8 +623,12 @@ class SseConnectionManagerTest: XCTestCase {
         let (stream, continuation) = AsyncStreamBackport.makeStream(of: SseEvent.self)
         sseServiceMock.connectReturnValue = stream
 
+        // The first start is the connection attempt's.
         let timerStarted = signal("the heartbeat timer to start")
-        heartbeatTimerMock.startTimerClosure = { _, _ in timerStarted.fulfill() }
+        heartbeatTimerMock.startTimerClosure = { [weak heartbeatTimerMock] _, _ in
+            guard heartbeatTimerMock?.startTimerCallsCount == 2 else { return }
+            timerStarted.fulfill()
+        }
 
         // Action
         await sut.startConnection()
@@ -595,7 +639,7 @@ class SseConnectionManagerTest: XCTestCase {
         continuation.finish()
 
         // Assert
-        XCTAssertTrue(heartbeatTimerMock.startTimerCalled)
+        XCTAssertEqual(heartbeatTimerMock.startTimerCallsCount, 2)
     }
 
     func test_serverEvent_givenHeartbeatEvent_expectHeartbeatTimerRestarted() async {
@@ -604,11 +648,11 @@ class SseConnectionManagerTest: XCTestCase {
         sseServiceMock.connectReturnValue = stream
 
         // Set the closure before starting the connection to avoid a race condition where
-        // startTimerCallsCount reaches 2 before the closure is assigned.
-        let heartbeatTimerStartedTwice = XCTestExpectation(description: "Heartbeat timer started at least twice")
+        // startTimerCallsCount reaches 3 before the closure is assigned.
+        let heartbeatTimerStartedThrice = XCTestExpectation(description: "Heartbeat timer started at least three times")
         heartbeatTimerMock.startTimerClosure = { [weak heartbeatTimerMock] _, _ in
-            guard let mock = heartbeatTimerMock, mock.startTimerCallsCount == 2 else { return }
-            heartbeatTimerStartedTwice.fulfill()
+            guard let mock = heartbeatTimerMock, mock.startTimerCallsCount == 3 else { return }
+            heartbeatTimerStartedThrice.fulfill()
         }
 
         // Action
@@ -617,10 +661,10 @@ class SseConnectionManagerTest: XCTestCase {
         streamContinuation.yield(.serverEvent(ServerEvent(id: nil, type: "heartbeat", data: "{\"heartbeat\": 30}")))
         streamContinuation.finish()
 
-        await fulfillment(of: [heartbeatTimerStartedTwice], timeout: signalTimeout)
+        await fulfillment(of: [heartbeatTimerStartedThrice], timeout: signalTimeout)
 
-        // Assert: Timer started for connection open and again for heartbeat
-        XCTAssertGreaterThanOrEqual(heartbeatTimerMock.startTimerCallsCount, 2)
+        // Assert: Timer started for the connection attempt, connection open and again for heartbeat
+        XCTAssertGreaterThanOrEqual(heartbeatTimerMock.startTimerCallsCount, 3)
     }
 
     func test_serverEvent_givenMessagesEvent_expectMessagesDispatched() async {

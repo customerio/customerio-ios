@@ -85,6 +85,16 @@ class SseConnectionIntegrationTest: UnitTest {
         return signal
     }
 
+    /// The second timer start is the stream opening.
+    private func signalOnStreamOpen() -> XCTestExpectation {
+        let opened = signal("the connection to be established")
+        heartbeatTimerMock.startTimerClosure = { [weak heartbeatTimerMock] _, _ in
+            guard heartbeatTimerMock?.startTimerCallsCount == 2 else { return }
+            opened.fulfill()
+        }
+        return opened
+    }
+
     private func waitOutLibraryReconnectWindow() async throws {
         try await Task.sleep(nanoseconds: UInt64(libraryReconnectWindow * 1000000000))
     }
@@ -93,8 +103,7 @@ class SseConnectionIntegrationTest: UnitTest {
 
     func test_serverClosesOpenStream_expectOneRetryThroughRetryHelper() async throws {
         makeConnectionManager()
-        let connected = signal("the connection to be established")
-        heartbeatTimerMock.startTimerClosure = { _, _ in connected.fulfill() }
+        let connected = signalOnStreamOpen()
 
         await sut.startConnection()
         let firstConnection = try await server.waitForConnection(1, timeout: signalTimeout)
@@ -117,8 +126,7 @@ class SseConnectionIntegrationTest: UnitTest {
     func test_serverClosesOpenStream_expectNoErrorLogged() async throws {
         let loggerMock = LoggerMock()
         makeConnectionManager(logger: loggerMock)
-        let connected = signal("the connection to be established")
-        heartbeatTimerMock.startTimerClosure = { _, _ in connected.fulfill() }
+        let connected = signalOnStreamOpen()
 
         await sut.startConnection()
         let firstConnection = try await server.waitForConnection(1, timeout: signalTimeout)
@@ -208,8 +216,7 @@ class SseConnectionIntegrationTest: UnitTest {
 
     func test_stopConnection_givenOpenStream_expectNoRetry() async throws {
         makeConnectionManager()
-        let connected = signal("the connection to be established")
-        heartbeatTimerMock.startTimerClosure = { _, _ in connected.fulfill() }
+        let connected = signalOnStreamOpen()
 
         await sut.startConnection()
         let connection = try await server.waitForConnection(1, timeout: signalTimeout)
