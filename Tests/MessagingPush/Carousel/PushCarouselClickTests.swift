@@ -31,7 +31,7 @@ class PushCarouselClickTests: IntegrationTest {
         try handleClick(on: carouselPush)
 
         XCTAssertEqual(deepLinkUtilMock.handleDeepLinkReceivedArguments, URL(string: "https://shop.example.com/bags"))
-        let opened = try XCTUnwrap(eventBusHandlerMock.postEventReceivedInvocations.last as? TrackMetricEvent)
+        let opened = try onlyOpen()
         XCTAssertEqual(opened.event, "opened")
         XCTAssertEqual(opened.deliveryID, carouselPush.cioDelivery?.id)
         XCTAssertEqual(opened.params, ["actionName": "p-3"])
@@ -41,9 +41,16 @@ class PushCarouselClickTests: IntegrationTest {
         try handleClick(on: carouselPush)
 
         XCTAssertEqual(deepLinkUtilMock.handleDeepLinkReceivedArguments, URL(string: "app://picks"))
-        let opened = try XCTUnwrap(eventBusHandlerMock.postEventReceivedInvocations.last as? TrackMetricEvent)
+        let opened = try onlyOpen()
         XCTAssertEqual(opened.event, "opened")
         XCTAssertEqual(opened.params, [:])
+    }
+
+    /// The one metric the click sent, so a plain `opened` sent next to the card's can't pass unnoticed.
+    private func onlyOpen() throws -> TrackMetricEvent {
+        let metrics = eventBusHandlerMock.postEventReceivedInvocations.compactMap { $0 as? TrackMetricEvent }
+        XCTAssertEqual(metrics.count, 1)
+        return try XCTUnwrap(metrics.first)
     }
 
     private func handleClick(on push: PushNotification) throws {
