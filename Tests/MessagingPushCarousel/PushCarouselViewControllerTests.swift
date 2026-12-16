@@ -76,6 +76,23 @@ class PushCarouselViewControllerTests: XCTestCase {
         XCTAssertEqual(viewController.cardView.accessibilityHint, "Ouvre l'app")
     }
 
+    func test_show_givenFiveCards_expectOnlyTheShownCardAndTheOnesBesideItDecoded() throws {
+        let attachments = try (0 ..< 5).map {
+            try UNNotificationAttachment(identifier: "cio_sdk_carousel_\($0)", url: pngImageFile(color: .red))
+        }
+        viewController.show(content(userInfo: fiveCardPayload(), attachments: attachments), requestIdentifier: "request-1")
+        letQueuedImageWorkFinish()
+
+        XCTAssertEqual(Set(viewController.images.keys), [4, 0, 1])
+
+        tap(viewController.nextButton)
+        tap(viewController.nextButton)
+        letQueuedImageWorkFinish()
+
+        XCTAssertEqual(Set(viewController.images.keys), [1, 2, 3])
+        XCTAssertTrue(try isRed(XCTUnwrap(viewController.imageView.image)))
+    }
+
     func test_arrows_expectTouchTargetsOfAtLeast44Points() {
         viewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
         viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
@@ -406,6 +423,13 @@ class PushCarouselViewControllerTests: XCTestCase {
         carousel["cards"] = cards
         push["carousel"] = carousel
         payload["CIO"] = ["push": push]
+        return payload
+    }
+
+    private func fiveCardPayload() -> [AnyHashable: Any] {
+        var payload = carouselPayload
+        let cards = (1 ... 5).map { ["id": "p-\($0)", "image": "https://cdn.example.com/\($0).png", "title": "Card \($0)"] }
+        payload["CIO"] = ["push": ["link": "app://picks", "carousel": ["v": 1, "cards": cards]]]
         return payload
     }
 

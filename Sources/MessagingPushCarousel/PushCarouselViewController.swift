@@ -57,7 +57,13 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     private var shownCards: [Int] = []
     private var position = 0
     private var attachedFiles: [String: URL] = [:]
-    private var images: [Int: UIImage] = [:]
+    /// The file each card's image decoded from, so the card can decode again when the user comes back to it.
+    private var cardFiles: [Int: URL] = [:]
+    /// Files this extension downloaded for the notification showing, removed with it.
+    private var downloadedFiles: [URL] = []
+    /// Decoded images of the card showing and the cards either side of it, so a carousel holds at most three
+    /// whatever its card count.
+    private(set) var images: [Int: UIImage] = [:]
     /// Behind the arrows and the card badge: dark enough to read over bright, busy photos. Android uses the same
     /// colour, `#B3000000`.
     private static let overlayBackground = UIColor.black.withAlphaComponent(0.7)
@@ -76,6 +82,7 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
 
     deinit {
         downloads?.invalidateAndCancel()
+        Self.remove(downloadedFiles)
     }
 
     override open func viewDidLoad() {
@@ -115,7 +122,10 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         downloads?.invalidateAndCancel()
         downloads = nil
         attachedFiles = Dictionary(content.attachments.map { ($0.identifier, $0.url) }) { first, _ in first }
+        cardFiles = [:]
         images = [:]
+        Self.remove(downloadedFiles)
+        downloadedFiles = []
 
         guard let carousel = PushCarousel(userInfo: content.userInfo), appGroupIsSharedWithApp() else {
             showFallback(content)
@@ -198,6 +208,7 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         cardView.accessibilityLabel = cardText.isEmpty ? pushText : cardText.joined(separator: ", ")
         cardView.accessibilityValue = carouselAccessibilityLabels.cardPosition(position + 1, shownCards.count)
 
+        keepOnlyNearbyImages()
         imageView.image = images[index]
         if images[index] == nil {
             spinner.startAnimating()
@@ -240,11 +251,15 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
 
     private func loadImage(forCard index: Int, of carousel: PushCarousel, content: UNNotificationContent, downloads: URLSession) {
         let (size, scale) = (cardImageSize, screenScale)
-        let finish: (UIImage?) -> Void = { [weak self] image in
+        let finish: (UIImage?, URL?, _ downloaded: Bool) -> Void = { [weak self] image, file, downloaded in
             DispatchQueue.main.async {
                 // A later notification may have replaced this one while the image loaded.
-                guard self?.content === content else { return }
-                self?.finishLoadingImage(image, forCard: index)
+                guard let self, self.content === content else {
+                    if downloaded, let file { Self.remove([file]) }
+                    return
+                }
+                if downloaded, let file { self.downloadedFiles.append(file) }
+                self.finishLoadingImage(image, from: file, forCard: index)
             }
         }
         // Without the Notification Service Extension, or when it ran out of time or attached no card that decodes,
@@ -254,10 +269,13 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         let download = { [weak self] in
             guard self?.content === content else { return }
             DIGraphShared.shared.httpRequestRunner.downloadFile(url: carousel.cards[index].image, fileType: .pushCarouselCard, session: downloads) { downloaded in
-                guard let downloaded else { return finish(nil) }
+                guard let downloaded else { return finish(nil, nil, false) }
                 Self.imageQueue.async {
-                    finish(Self.cardImage(atFile: downloaded, size: size, scale: scale))
-                    try? FileManager.default.removeItem(at: downloaded)
+                    guard let image = Self.cardImage(atFile: downloaded, size: size, scale: scale) else {
+                        Self.remove([downloaded])
+                        return finish(nil, nil, false)
+                    }
+                    finish(image, downloaded, true)
                 }
             }
         }
@@ -265,16 +283,44 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         guard let file = attachedFiles[PushCarousel.attachmentIdentifier(forCard: index)] else { return download() }
         Self.imageQueue.async {
             guard let image = Self.cardImage(atFile: file, size: size, scale: scale) else { return DispatchQueue.main.async(execute: download) }
-            finish(image)
+            finish(image, file, false)
         }
     }
 
-    private func finishLoadingImage(_ image: UIImage?, forCard index: Int) {
+    /// Decodes again the images of the cards next to the one showing that were let go, and lets go of the rest.
+    private func keepOnlyNearbyImages() {
+        guard let content else { return }
+        let nearby = nearbyCards
+        images = images.filter { nearby.contains($0.key) }
+        let (size, scale) = (cardImageSize, screenScale)
+        for index in nearby where images[index] == nil {
+            // A card still loading for the first time has no file yet, and shows when it loads.
+            guard let file = cardFiles[index] else { continue }
+            Self.imageQueue.async { [weak self] in
+                let image = Self.cardImage(atFile: file, size: size, scale: scale)
+                DispatchQueue.main.async {
+                    guard let self, self.content === content, self.images[index] == nil else { return }
+                    self.finishLoadingImage(image, from: file, forCard: index)
+                }
+            }
+        }
+    }
+
+    /// The card showing and the cards either side of it, which the arrows and swipes reach next.
+    private var nearbyCards: Set<Int> {
+        let count = shownCards.count
+        guard count > 0 else { return [] }
+        return Set([position + count - 1, position, position + 1].map { shownCards[$0 % count] })
+    }
+
+    private func finishLoadingImage(_ image: UIImage?, from file: URL?, forCard index: Int) {
         guard carousel != nil else { return }
-        guard let image else {
+        guard let image, let file else {
             leaveOut(card: index)
             return
         }
+        cardFiles[index] = file
+        guard nearbyCards.contains(index) else { return }
         images[index] = image
         guard shownCards[position] == index else { return }
         spinner.stopAnimating()
@@ -296,6 +342,10 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
         }
         position %= shownCards.count
         showCard()
+    }
+
+    private static func remove(_ files: [URL]) {
+        files.forEach { try? FileManager.default.removeItem(at: $0) }
     }
 
     /// Lays out now so the notification takes the new height at once. Left to a later pass, an extension process the
