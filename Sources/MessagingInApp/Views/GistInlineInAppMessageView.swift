@@ -128,14 +128,31 @@ class GistInlineMessageUIView: UIView {
         guard let subscriber = inAppMessageStoreSubscriber else { return }
 
         logger.logWithModuleTag("Unsubscribing GistInlineMessageUIView from InAppMessageState", level: .debug)
-        if let message = inlineMessageManager?.currentMessage {
+        if let manager = inlineMessageManager {
+            let message = manager.currentMessage
             inAppMessageManager.dispatch(action: .dismissMessage(message: message, shouldLog: false, viaCloseAction: false))
+            // Clean up now instead of waiting for the store's `.dismissed` callback: the view can be
+            // released before that callback runs, and `deinit` would then dismiss the message again.
+            // Teardown runs on whichever thread released the view, and the web view is removed on main.
+            let dismissed: InlineMessageState = .dismissed(message: message)
+            if Thread.isMainThread {
+                stopShowingMessageAndCleanup(messageState: dismissed)
+            } else {
+                // The view can be gone before this runs (its last release was the one that called teardown),
+                // so the task owns the manager and doesn't rely on `self`.
+                Task { @MainActor [weak self] in
+                    Self.cleanUp(manager: manager, messageState: dismissed)
+                    if let self, inlineMessageManager === manager { inlineMessageManager = nil }
+                }
+            }
         }
         inAppMessageManager.unsubscribe(subscriber: subscriber)
         inAppMessageStoreSubscriber = nil
     }
 
     private func dismissCurrentMessage() {
+        // Teardown already dismissed the message and cleared the subscriber.
+        guard inAppMessageStoreSubscriber != nil else { return }
         if let message = inlineMessageManager?.currentMessage {
             logger.logWithModuleTag("Dismissing current inline message: \(message.messageId)", level: .debug)
             inAppMessageManager.dispatch(action: .dismissMessage(message: message, shouldLog: false, viaCloseAction: false))
@@ -167,6 +184,9 @@ class GistInlineMessageUIView: UIView {
             stopShowingMessageAndCleanup(messageState: embeddedMessageState)
             delegate?.onNoMessageToDisplay()
         case .readyToEmbed:
+            // Teardown clears the subscriber. A callback queued before it, holding an older state, must not
+            // render into a view that is already torn down: the new manager would dismiss the message again.
+            guard inAppMessageStoreSubscriber != nil else { break }
             displayInAppMessage(state: state, messageState: embeddedMessageState)
         case .embedded:
             // We are already displaying or rendering a messsage. Do not show another message until the current message is closed.
@@ -181,10 +201,13 @@ class GistInlineMessageUIView: UIView {
 
         // If a different message is currently being shown, we want to replace the currently shown message with new message.
         if isRenderingOrDisplayingAMessage {
-            delegate?.willChangeMessage(newTemplateId: message.messageId) {
+            delegate?.willChangeMessage(newTemplateId: message.messageId) { [weak self] in
+                // The host calls this when its transition ends, which can be after the view was torn down.
+                // Teardown has already cleaned up and dismissed the old message, so don't start the new one.
+                guard let self, inAppMessageStoreSubscriber != nil else { return }
                 // After the delegate is done, cleanup resources since we no longer need to show the previous message.
-                self.stopShowingMessageAndCleanup(messageState: messageState)
-                self.beginShowing(state: state, message: message)
+                stopShowingMessageAndCleanup(messageState: messageState)
+                beginShowing(state: state, message: message)
             }
         } else {
             beginShowing(state: state, message: message)
@@ -216,9 +239,15 @@ class GistInlineMessageUIView: UIView {
     private func stopShowingMessageAndCleanup(messageState: InlineMessageState) {
         // If a message is currently being shown, cleanup and remove the webview so we can begin showing a new message.
         // Cleanup needs to involve removing the WebView from it's superview and cleaning up the WebView's resources.
-        inlineMessageManager?.onMessageDismissed(messageState: messageState)
-        inlineMessageManager?.inlineMessageView.removeFromSuperview()
+        if let manager = inlineMessageManager {
+            Self.cleanUp(manager: manager, messageState: messageState)
+        }
         inlineMessageManager = nil
+    }
+
+    private static func cleanUp(manager: InlineMessageManager, messageState: InlineMessageState) {
+        manager.onMessageDismissed(messageState: messageState)
+        manager.inlineMessageView.removeFromSuperview()
     }
 }
 
