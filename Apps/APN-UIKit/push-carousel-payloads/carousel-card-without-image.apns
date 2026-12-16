@@ -3,7 +3,7 @@
   "aps": {
     "alert": {
       "title": "This week's picks",
-      "body": "A card without an image refuses the carousel"
+      "body": "Card 2 has no image, so it's skipped"
     },
     "category": "io.customer.push.carousel.v1",
     "mutable-content": 1,
