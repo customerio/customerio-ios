@@ -72,7 +72,8 @@ public struct PushCarouselAppGroup {
         try JSONEncoder().encode(selection).write(to: selectionFile, options: .atomic)
     }
 
-    /// The card tapped to open the notification `requestIdentifier`, while the carousel in `userInfo` still has it.
+    /// The card tapped to open the notification `requestIdentifier`, for one minute after the tap and while the carousel
+    /// in `userInfo` still has it.
     func selection(forRequestIdentifier requestIdentifier: String, userInfo: [AnyHashable: Any]) -> PushCarouselSelection? {
         guard let carousel = PushCarousel(userInfo: userInfo),
               let data = try? Data(contentsOf: selectionFile),
