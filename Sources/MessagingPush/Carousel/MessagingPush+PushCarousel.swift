@@ -13,6 +13,7 @@ public extension MessagingPush {
 
      The SDK's own push handling reads the same record. Call it when you handle notification responses yourself and only
      have the payload, then open the selection's `deepLink` and report the open with ``trackCarouselCardOpened(deliveryID:deviceToken:cardId:)``.
+     Call it while handling the response; a tap counts for one minute, after which this returns `nil`.
      */
     @available(iOSApplicationExtension, unavailable)
     func pushCarouselSelection(forRequestIdentifier requestIdentifier: String, userInfo: [AnyHashable: Any]) -> PushCarouselSelection? {
