@@ -79,8 +79,10 @@ final class LiveActivityReporter: @unchecked Sendable {
 
     // MARK: - Token registration events
 
-    func sendPushToStartToken(notificationType: String, attributesType: String, pushToStartToken: String) {
-        guard let deviceId = gatedDeviceId(for: "push_to_start token") else { return }
+    /// `deviceToken` is the token the registrar resolved for this registration, so the payload carries the
+    /// same device id as the dedup signature the registrar stores for it.
+    func sendPushToStartToken(notificationType: String, attributesType: String, pushToStartToken: String, deviceToken: String) {
+        guard let deviceId = gatedDeviceId(for: "push_to_start token", deviceToken: deviceToken) else { return }
         track(LiveActivityContract.Event.token, [
             LiveActivityContract.Key.registrationType: LiveActivityContract.RegistrationType.pushToStart,
             LiveActivityContract.Key.notificationType: notificationType,
@@ -95,8 +97,8 @@ final class LiveActivityReporter: @unchecked Sendable {
         )
     }
 
-    func sendInstanceToken(notificationType: String, instanceUUID: String, instanceToken: String) {
-        guard let deviceId = gatedDeviceId(for: "instance token") else { return }
+    func sendInstanceToken(notificationType: String, instanceUUID: String, instanceToken: String, deviceToken: String) {
+        guard let deviceId = gatedDeviceId(for: "instance token", deviceToken: deviceToken) else { return }
         track(LiveActivityContract.Event.token, [
             LiveActivityContract.Key.registrationType: LiveActivityContract.RegistrationType.instance,
             LiveActivityContract.Key.notificationType: notificationType,
@@ -115,14 +117,14 @@ final class LiveActivityReporter: @unchecked Sendable {
 
     /// Returns the device token when an identified user and a non-empty device token both
     /// exist; otherwise logs the reason and returns `nil` so the caller drops the event.
-    private func gatedDeviceId(for what: String) -> String? {
+    private func gatedDeviceId(for what: String, deviceToken explicitToken: String? = nil) -> String? {
         // isUserIdentified is updated synchronously on identify(), so an identify() immediately
         // followed by startLiveActivity() is reported rather than dropped by a stale flag.
         guard isUserIdentified() else {
             logger.debug("Live Notifications require an identified user; dropping \(what).", "LiveActivities")
             return nil
         }
-        guard let token = deviceToken(), !token.isEmpty else {
+        guard let token = explicitToken ?? deviceToken(), !token.isEmpty else {
             logger.debug("No device token available yet; dropping \(what).", "LiveActivities")
             return nil
         }

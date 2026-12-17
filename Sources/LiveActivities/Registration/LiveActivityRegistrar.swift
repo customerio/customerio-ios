@@ -149,7 +149,8 @@ final class LiveActivityRegistrar: @unchecked Sendable {
             reporter.sendPushToStartToken(
                 notificationType: notificationType,
                 attributesType: pending.attributesType,
-                pushToStartToken: pending.tokenHex
+                pushToStartToken: pending.tokenHex,
+                deviceToken: deviceToken
             )
             store.setRegistrationSignature(activityType: notificationType, signature: signature)
         }
@@ -165,7 +166,8 @@ final class LiveActivityRegistrar: @unchecked Sendable {
             reporter.sendInstanceToken(
                 notificationType: pending.notificationType,
                 instanceUUID: instanceUUID,
-                instanceToken: pending.tokenHex
+                instanceToken: pending.tokenHex,
+                deviceToken: deviceToken
             )
             store.setRegistrationSignature(activityType: storeKey, signature: sendKey)
         }
