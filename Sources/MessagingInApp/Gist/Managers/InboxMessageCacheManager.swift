@@ -49,6 +49,16 @@ class InboxMessageCacheManager {
         setAllOpenedStatuses(statusDict)
     }
 
+    /// Read-modify-write of one opened status under the cache lock; returning nil clears it.
+    func updateOpenedStatus(queueId: String, _ update: (Bool?) -> Bool?) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        var statusDict = getAllOpenedStatuses()
+        statusDict[queueId] = update(statusDict[queueId])
+        setAllOpenedStatuses(statusDict)
+    }
+
     /// Clears all cached opened statuses.
     /// Called when user logs out or state is reset.
     func clearAll() {
