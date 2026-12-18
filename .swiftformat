@@ -1,4 +1,4 @@
---exclude Pods, Package.swift, Apps/*/Pods, Apps/*/spm_packages, Sources/MessagingInbox/Vendor
+--exclude Package.swift, Apps/*/spm_packages, Sources/MessagingInbox/Vendor
 
 --binarygrouping none 
 --decimalgrouping none 
