@@ -40,7 +40,8 @@ public class MessagingPushConfigBuilder {
     private var appGroupId: String?
     private var apiHost: String?
 
-    // Public so both the app (AppDelegate) and a Notification Service Extension target can create a builder.
+    // Not marked unavailable in app extensions, because `MessagingPush.moduleConfig` builds its default with
+    // this initializer in code that also compiles for extensions. Extensions should use `init(cdpApiKey:)`.
     public init() {
         self.cdpApiKey = ""
     }
