@@ -30,6 +30,8 @@ protocol LiveActivityDemoDriving: AnyObject {
     func autoRun()
     /// End an active driver through the SDK and wait for ActivityKit cleanup.
     func endForCleanup() async
+    /// Adopt a still-running activity of this type (e.g. after a relaunch) so `toggle` ends it.
+    func reattachRunningActivity()
 }
 
 /// Drives one template through an ordered list of realistic phases via the SDK's local API.
@@ -134,6 +136,16 @@ final class LiveActivityDemoDriver<A: CIOActivityAttribute>: LiveActivityDemoDri
         log("\(title): cleanup end — id=\(id)")
     }
 
+    func reattachRunningActivity() {
+        guard handle == nil,
+              let running = Activity<A>.activities.first(where: { $0.activityState == .active }),
+              let adopted = module().adopt(running)
+        else { return }
+        handle = adopted
+        log("\(title): re-attached running activity — id=\(adopted.id)")
+        onChange?()
+    }
+
     private func prepareForEnd() -> CIOLiveActivity<A>? {
         autoTask?.cancel()
         autoTask = nil
@@ -199,6 +211,10 @@ class LiveActivitiesViewController: BaseViewController {
         title = "Live Activities"
         view.backgroundColor = .systemBackground
         buildUI()
+        // Activities outlive the app process; re-attach so "End" ends the one still running.
+        for driver in drivers {
+            driver.reattachRunningActivity()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
