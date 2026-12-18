@@ -40,8 +40,7 @@ public class MessagingPushConfigBuilder {
     private var appGroupId: String?
     private var apiHost: String?
 
-    // Need to be available for NotificationServiceExtension and AppDelegate
-    // otherwise, it will throw an error when we add this module in the NotificationServiceExtension target in podfile
+    // Public so both the app (AppDelegate) and a Notification Service Extension target can create a builder.
     public init() {
         self.cdpApiKey = ""
     }
