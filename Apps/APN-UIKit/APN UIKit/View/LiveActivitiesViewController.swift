@@ -30,7 +30,7 @@ protocol LiveActivityDemoDriving: AnyObject {
     func autoRun()
     /// End an active driver through the SDK and wait for ActivityKit cleanup.
     func endForCleanup() async
-    /// Adopt a still-running activity of this type (e.g. after a relaunch) so `toggle` ends it.
+    /// Adopt this driver's still-running activity (e.g. after a relaunch) so `toggle` ends it.
     func reattachRunningActivity()
 }
 
@@ -138,12 +138,26 @@ final class LiveActivityDemoDriver<A: CIOActivityAttribute>: LiveActivityDemoDri
 
     func reattachRunningActivity() {
         guard handle == nil,
-              let running = Activity<A>.activities.first(where: { $0.activityState == .active }),
+              let running = Activity<A>.activities.first(where: { $0.activityState == .active && startedHere($0) }),
               let adopted = module().adopt(running)
         else { return }
         handle = adopted
+        // Resume at the running phase so `advance` never rewinds; no match (ETAs differ per launch) means the last phase.
+        phaseIndex = phases.firstIndex(of: running.content.state) ?? phases.count - 1
         log("\(title): re-attached running activity — id=\(adopted.id)")
         onChange?()
+    }
+
+    /// Whether `activity` was started from this driver's attributes, the SDK-assigned `cioInstanceId` aside.
+    private func startedHere(_ activity: Activity<A>) -> Bool {
+        var candidate = activity.attributes
+        candidate.cioInstanceId = attributes.cioInstanceId
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let running = try? encoder.encode(candidate),
+              let own = try? encoder.encode(attributes)
+        else { return false }
+        return running == own
     }
 
     private func prepareForEnd() -> CIOLiveActivity<A>? {
