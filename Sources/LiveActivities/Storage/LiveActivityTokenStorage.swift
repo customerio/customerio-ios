@@ -1,5 +1,10 @@
 import Foundation
 
+#if os(iOS)
+import ActivityKit
+import CioLiveActivities_Attributes
+#endif
+
 /// Persists Live Activity token-registration state so unchanged tokens are not re-sent across
 /// app launches.
 ///
@@ -47,4 +52,27 @@ protocol LiveActivityTokenStorage {
     func resolveInstanceId(forActivityId activityId: String, orCreate: () -> String) -> String
     /// Remove the `Activity.id` → instance id mapping (on activity end).
     func clearInstanceId(forActivityId activityId: String)
+}
+
+extension LiveActivityTokenStorage {
+    /// The one rule for an activity the SDK didn't start itself (observed, adopted or force-ended on
+    /// reset): the persisted id if there is one, else the id the server stamped into the attributes
+    /// (`cioInstanceId`), else a new ULID.
+    func resolveInstanceId(forActivityId activityId: String, attributesInstanceId: String?) -> String {
+        resolveInstanceId(forActivityId: activityId) {
+            if let attributesInstanceId, !attributesInstanceId.isEmpty { return attributesInstanceId }
+            return ULID.generate()
+        }
+    }
+
+    #if os(iOS)
+    /// Same rule, reading the server's id from `attributes` when the type is a `CIOActivityAttribute`.
+    @available(iOS 16.2, *)
+    func resolveInstanceId(forActivityId activityId: String, attributes: some ActivityAttributes) -> String {
+        resolveInstanceId(
+            forActivityId: activityId,
+            attributesInstanceId: (attributes as? any CIOActivityAttribute)?.cioInstanceId
+        )
+    }
+    #endif
 }
