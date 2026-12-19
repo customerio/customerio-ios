@@ -18,6 +18,10 @@ public protocol MessagingPushInstance: AutoMockable {
         deviceToken: String
     )
 
+    /// Tracks `opened` for a push the user opened by tapping a card of a push carousel, with the card id as the metric's
+    /// action name.
+    func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String)
+
     #if canImport(UserNotifications)
     // Used for rich push
     @discardableResult
@@ -32,4 +36,11 @@ public protocol MessagingPushInstance: AutoMockable {
     // sourcery:IfCanImport=UserNotifications
     func serviceExtensionTimeWillExpire()
     #endif
+}
+
+public extension MessagingPushInstance {
+    /// Lets a conformer written before push carousels keep compiling. It reports a plain open, without the card.
+    func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String) {
+        trackMetric(deliveryID: deliveryID, event: .opened, deviceToken: deviceToken)
+    }
 }

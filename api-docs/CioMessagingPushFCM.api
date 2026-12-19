@@ -1,3 +1,13 @@
+public open class CioMessagingPushFCM.CioAppDelegate {
+	public fun convenience init();
+	public fun override func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: List<UIApplication.LaunchOptionsKey: Any>?) -> Boolean;
+	public open fun override func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data);
+	public fun func didReceiveRegistrationToken(_ token: String?);
+	public fun func didReceiveRegistration(_ installationId: String?);
+}
+public open class CioMessagingPushFCM.CioAppDelegateWrapper {
+	public fun init();
+}
 public interface CioMessagingPushFCM.FirebaseService {
 	public var apnsToken: Data?;
 	public var isInstallationIdEnabled: Boolean;
