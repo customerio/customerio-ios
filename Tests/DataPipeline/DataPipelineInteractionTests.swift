@@ -387,7 +387,9 @@ class CDPInteractionDefaultConfigTests: DataPipelineInteractionTests {
         let givenDeviceToken = String.random
         mockDeviceAttributes()
         customerIO.identify(userId: String.random)
-        dataPipelineImplementation.registerDeviceToken(givenDeviceToken, tokenType: .fid)
+        // Stored by an earlier launch, so this process hasn't sent it yet
+        globalDataStoreMock.pushDeviceToken = givenDeviceToken
+        globalDataStoreMock.pushDeviceTokenType = .fid
         outputReader.resetPlugin()
 
         customerIO.registerDeviceToken(givenDeviceToken)
@@ -797,12 +799,13 @@ class CDPInteractionDefaultConfigTests: DataPipelineInteractionTests {
 
     func test_registerDeviceToken_givenNoOsNameAvailable_expectDeviceCreateEvent() {
         let givenDeviceToken = String.random
-        globalDataStoreMock.pushDeviceToken = givenDeviceToken
 
         deviceInfoStub.osName = nil
         mockDeviceAttributes()
 
         customerIO.identify(userId: String.random)
+        // Stored after identify, so identify didn't already send it for this profile
+        globalDataStoreMock.pushDeviceToken = givenDeviceToken
         outputReader.resetPlugin()
 
         customerIO.registerDeviceToken(givenDeviceToken)
