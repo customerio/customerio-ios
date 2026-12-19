@@ -4,11 +4,17 @@ import XCTest
 
 public extension XCTestCase {
     /// A small PNG on disk, for code that reads image files such as notification attachments.
-    func pngImageFile() throws -> URL {
+    func pngImageFile(size: CGSize = CGSize(width: 2, height: 1), color: UIColor = .clear) throws -> URL {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 1)).image { _ in }
-        try XCTUnwrap(image.pngData()).write(to: file)
+        try XCTUnwrap(pngImage(size: size, color: color)).write(to: file)
         return file
+    }
+
+    func pngImage(size: CGSize, color: UIColor) -> Data? {
+        UIGraphicsImageRenderer(size: size).image { context in
+            color.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }.pngData()
     }
 
     func waitForExpectations(_ timeout: Double, file _: StaticString = #file, line _: UInt = #line) {

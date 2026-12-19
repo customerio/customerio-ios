@@ -21,6 +21,8 @@ var products: [PackageDescription.Product] = [
     .library(name: "MessagingPush", targets: ["CioMessagingPush"]),
     .library(name: "MessagingPushAPN", targets: ["CioMessagingPushAPN"]),
     .library(name: "MessagingPushFCM", targets: ["CioMessagingPushFCM"]),
+    // The Notification Content Extension that shows push carousels. Only the extension target links it.
+    .library(name: "MessagingPushCarousel", targets: ["CioMessagingPushCarousel"]),
     // Firebase adapter for MessagingPushFCM, previously the separate customerio-ios-fcm package. It declares no Firebase
     // dependency: the app links FirebaseMessaging, and the adapter finds it at runtime.
     .library(name: "CioFirebaseWrapper", targets: ["CioFirebaseWrapper"]),
@@ -172,6 +174,15 @@ let package = Package(
         .testTarget(name: "MessagingPushFCMTests",
                     dependencies: ["CioMessagingPushFCM", "SharedTests", "CioInternalCommonMocks", "CioMessagingPushMocks", "CioMessagingPushFCMMocks"],
                     path: "Tests/MessagingPushFCM"),
+        // Push carousel content extension
+        .target(name: "CioMessagingPushCarousel",
+                dependencies: ["CioMessagingPush"],
+                path: "Sources/MessagingPushCarousel",
+                // Without an explicit link the extension crashes on launch.
+                linkerSettings: [.linkedFramework("UserNotificationsUI")]),
+        .testTarget(name: "MessagingPushCarouselTests",
+                    dependencies: ["CioMessagingPushCarousel", "CioMessagingPush", "SharedTests"],
+                    path: "Tests/MessagingPushCarousel"),
         // FCM Firebase adapter. No package dependency on Firebase, so APN-only apps never resolve, fetch or build it.
         .target(name: "CioFirebaseWrapper",
                 dependencies: ["CioMessagingPushFCM", "CioMessagingPush", "CioInternalCommon"],
