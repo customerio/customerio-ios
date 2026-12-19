@@ -18,9 +18,13 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     /// How far the keyboard reaches up into this view. Zero while the keyboard is hidden.
     private(set) var keyboardOverlap: CGFloat = 0
 
-    func setup(position: MessagePosition) {
+    /// Content-sized, or filling the screen. Decided once, in `ModalMessageSizing.of`.
+    private(set) var sizing: ModalMessageSizing = .content(.center)
+
+    func setup(position: MessagePosition, fullScreen: Bool = false) {
         gistView.delegate = self
         self.position = position
+        sizing = ModalMessageSizing.of(position: position, fullScreen: fullScreen, idiom: UIDevice.current.userInterfaceIdiom)
         view.addSubview(gistView)
         setConstraints()
         NotificationCenter.default.addObserver(
@@ -38,6 +42,11 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     func setConstraints() {
         view.translatesAutoresizingMaskIntoConstraints = false
         gistView.translatesAutoresizingMaskIntoConstraints = false
+
+        if sizing == .fullScreen {
+            setFullScreenConstraints()
+            return
+        }
 
         let maxWidthConstraint = gistView.widthAnchor.constraint(lessThanOrEqualToConstant: 414)
         widthConstraint = gistView.widthAnchor.constraint(equalToConstant: view.frame.width)
@@ -64,6 +73,19 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
                                      heightConstraint])
     }
 
+    /// Pins the message to the safe area, with no width cap and no content-height cap. The view behind it, which
+    /// holds the overlay color, still reaches every edge of the screen.
+    private func setFullScreenConstraints() {
+        let safeArea = view.safeAreaLayoutGuide
+        bottomConstraint = gistView.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor)
+        NSLayoutConstraint.activate([
+            gistView.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
+            gistView.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
+            gistView.topAnchor.constraint(equalTo: safeArea.topAnchor),
+            bottomConstraint
+        ])
+    }
+
     func sizeChanged(message: Message, width: CGFloat, height: CGFloat) {
         currentHeight = height
         view.setNeedsLayout()
@@ -75,6 +97,10 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     }
 
     private func updateConstraintConstants() {
+        if sizing == .fullScreen {
+            updateFullScreenBottomConstant()
+            return
+        }
         guard let heightConstraint, let widthConstraint, let verticalConstraint else { return }
 
         let layout = Self.layout(
@@ -92,6 +118,18 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         }
         if widthConstraint.constant != view.frame.width {
             widthConstraint.constant = view.frame.width
+        }
+    }
+
+    /// Keeps a full-screen message above the keyboard. WebKit then scrolls the focused field into view.
+    private func updateFullScreenBottomConstant() {
+        guard let bottomConstraint else { return }
+        let inset = ModalMessageSizing.fullScreenBottomInset(
+            keyboardOverlap: keyboardOverlap,
+            safeAreaBottom: view.safeAreaInsets.bottom
+        )
+        if bottomConstraint.constant != -inset {
+            bottomConstraint.constant = -inset
         }
     }
 
