@@ -69,9 +69,13 @@ public protocol LiveActivitiesInstance: AnyObject {
         relevanceScore: Double
     ) throws -> CIOLiveActivity<Attributes>?
 
-    /// Wrap an activity your app created directly, so you can drive `update`/`end` through the
-    /// returned handle — only `end` is reported; `update` applies locally and is not reported.
-    /// Does not report a `start` event (use `start` for that).
+    /// Hand over an activity your app created directly with ActivityKit, so the SDK follows it and
+    /// you can drive `update`/`end` through the returned handle — only `end` is reported; `update`
+    /// applies locally and is not reported. The SDK reports a `start` for it, unless it already
+    /// knows the activity (one Customer.io started by push, or one already handed over).
+    ///
+    /// Call it as soon as you create the activity: one your app starts with ActivityKit and never
+    /// hands over is not followed, so no `start`, push tokens or `end` are recorded for it.
     ///
     /// `Attributes` must have been registered via `LiveActivityConfigBuilder.register`. An
     /// unregistered type has no identifier the backend can match, so there is no meaningful `end`

@@ -28,14 +28,26 @@ struct LiveActivityObservationSinks: Sendable {
     /// reaches `.dismissed` without an observed `.ended` (e.g. `.immediate` dismissal policy).
     let consumeLocalEnd: @Sendable (_ cioInstanceId: String) -> Bool
 
-    /// Resolves the stable CIO instance id for an observed activity, given the system `Activity.id`
-    /// and the id read from the activity's attributes (`cioInstanceId`) when the type conforms to
-    /// `CIOActivityAttribute`, or `nil` for a plain `ActivityAttributes` type. Backed by the token
-    /// store's persisted map so a locally-started activity keeps its minted id across relaunch.
-    let resolveInstanceId: @Sendable (_ activityId: String, _ attributesInstanceId: String?) -> String
+    /// Called when the bridge sees an activity, given its system `Activity.id` and the id read from
+    /// its attributes (`cioInstanceId`) when the type conforms to `CIOActivityAttribute` (`nil` for a
+    /// plain `ActivityAttributes` type). Returns its CIO instance id if the SDK follows it (the app
+    /// handed it over through `start` or `adopt`, or the server started it), or `nil` to leave it
+    /// alone: no id, tokens or end are recorded for it.
+    let trackedInstanceId: @Sendable (_ activityId: String, _ attributesInstanceId: String?) -> String?
+
+    /// Yields each activity `start` or `adopt` hands over, once its id is stored, so the bridge
+    /// follows it even if it saw the activity first and left it alone, or the activity is already
+    /// gone from `Activity.activities`.
+    let handedOver: AsyncStream<HandedOverActivity>
 
     /// Drops the `Activity.id` → instance id mapping when the activity reaches a terminal state.
     let clearInstanceIdMapping: @Sendable (_ activityId: String) -> Void
+}
+
+/// An `Activity` handed to the observer, type-erased so one signal serves every registered type;
+/// each type's bridge keeps the ones of its own type.
+struct HandedOverActivity: @unchecked Sendable {
+    let activity: Any
 }
 
 /// Type-erased descriptor for a single registered `ActivityAttributes` type.

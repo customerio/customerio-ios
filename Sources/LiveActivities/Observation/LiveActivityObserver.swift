@@ -24,10 +24,11 @@ func liveActivityTerminalAction(firstTerminalIsDismissed: Bool, wasLocalEnd: Boo
 /// Owns the ActivityKit observation lifecycle for all registered activity types.
 ///
 /// Starts one root task per registration, can `restart` after a reset, and cancels everything
-/// on `stop`/`deinit`. Observation only *captures tokens* (routed to the registrar) and surfaces
-/// appeared/ended signals — it never emits lifecycle events. Those come exclusively from the
-/// `start`/`end` API via `LiveActivityReporter` (a local `update` applies content but is not
-/// reported), so backend-initiated (push) changes are never echoed back.
+/// on `stop`/`deinit`. It follows only activities the app handed over through `start` or `adopt`
+/// and those the server started; one the app started with ActivityKit alone is left alone.
+/// Observation captures tokens (routed to the registrar) and surfaces appeared/ended signals. The
+/// one lifecycle event it raises is a user's swipe-away; backend-initiated (push) changes are never
+/// echoed back.
 final class LiveActivityObserver: @unchecked Sendable {
     private let registrations: [ActivityTypeRegistration]
     private let registrar: LiveActivityRegistrar
@@ -37,8 +38,20 @@ final class LiveActivityObserver: @unchecked Sendable {
     private let onContentMetadata: @Sendable (_ notificationType: String, _ cioInstanceId: String, _ metadata: CIOLiveActivityMetadata) -> Void
     private let onActivityEnded: @Sendable (_ cioInstanceId: String) -> Void
 
-    /// Running root tasks keyed by notificationType.
-    private let tasks = Synchronized<[String: Task<Void, Never>]>([:])
+    /// A registration's root task and the `handedOver` signal it listens to, kept as one entry so a
+    /// restart can't leave a running task paired with a finished signal.
+    private struct Running {
+        let task: Task<Void, Never>
+        let handedOver: AsyncStream<HandedOverActivity>.Continuation
+
+        func stop() {
+            task.cancel()
+            handedOver.finish()
+        }
+    }
+
+    /// Running observation keyed by notificationType.
+    private let running = Synchronized<[String: Running]>([:])
 
     init(
         registrations: [ActivityTypeRegistration],
@@ -71,11 +84,21 @@ final class LiveActivityObserver: @unchecked Sendable {
     }
 
     func stop() {
-        let running = tasks.wrappedValue
-        for (_, task) in running {
-            task.cancel()
+        let stopped = running.mutating { existing in
+            defer { existing = [:] }
+            return existing
         }
-        tasks.wrappedValue = [:]
+        for (_, observation) in stopped {
+            observation.stop()
+        }
+    }
+
+    /// Called after `start` or `adopt` stores an activity's id: the observer may have seen that
+    /// activity first and left it alone, so it is handed over to be followed now.
+    func follow(_ activity: Any) {
+        for (_, observation) in running.wrappedValue {
+            observation.handedOver.yield(HandedOverActivity(activity: activity))
+        }
     }
 
     deinit {
@@ -91,6 +114,8 @@ final class LiveActivityObserver: @unchecked Sendable {
         let onActivityEnded = self.onActivityEnded
         let identifier = registration.activityIdentifier
         let attributesType = registration.attributesTypeName
+        var handedOverSignal: AsyncStream<HandedOverActivity>.Continuation?
+        let handedOver = AsyncStream<HandedOverActivity> { handedOverSignal = $0 }
 
         let sinks = LiveActivityObservationSinks(
             onPushToStartToken: { token in
@@ -114,19 +139,23 @@ final class LiveActivityObserver: @unchecked Sendable {
             consumeLocalEnd: { instanceId in
                 localEndTracker.consume(instanceId)
             },
-            resolveInstanceId: { activityId, attributesInstanceId in
-                store.resolveInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
+            trackedInstanceId: { activityId, attributesInstanceId in
+                store.trackedInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
             },
+            handedOver: handedOver,
             clearInstanceIdMapping: { activityId in
                 store.clearInstanceId(forActivityId: activityId)
             }
         )
 
-        tasks.mutating { existing in
-            // Cancel any prior task for this type before replacing, so a repeated `start()`
+        guard let handedOverSignal else { return }
+        // Created and stored under one lock, which `follow` also takes, so a `start` or `adopt` racing
+        // this can't signal into nothing.
+        running.mutating { existing in
+            // Stop any prior observation for this type before replacing, so a repeated `start()`
             // (double init / re-entrancy) can't leave a second observer running in parallel.
-            existing[identifier]?.cancel()
-            existing[identifier] = registration.startObserving(sinks)
+            existing[identifier]?.stop()
+            existing[identifier] = Running(task: registration.startObserving(sinks), handedOver: handedOverSignal)
         }
     }
 }
@@ -159,9 +188,8 @@ enum LiveActivityObservation {
     }
 
     /// Shared observation wiring for both registration flavors. `attributesInstanceId` extracts the
-    /// id from an activity's attributes (conforming types) or returns `nil` (plain types); the
-    /// resolved id then comes from the token store's persisted map, falling back to that value or a
-    /// freshly minted ULID.
+    /// id from an activity's attributes (conforming types) or returns `nil` (plain types); the id
+    /// stored when the app handed the activity over takes precedence over it.
     @available(iOS 16.2, *)
     private static func makeRegistration<T: ActivityAttributes>(
         for type: T.Type,
@@ -189,32 +217,7 @@ enum LiveActivityObservation {
                             }
                         }
                         group.addTask {
-                            // Observe each activity instance exactly once, deduped by the system
-                            // `activity.id`, across BOTH sources:
-                            //   1. `Activity.activities` — the current snapshot, which resumes
-                            //      activities that started while the app was terminated (e.g.
-                            //      push-to-start) or that survive a relaunch.
-                            //   2. `activityUpdates` — activities started from now on.
-                            // `activityUpdates` alone does not reliably replay already-running
-                            // activities on a cold-launch subscription, so the snapshot is required
-                            // to avoid missing their instance-token updates and end. The shared
-                            // dedup set makes observing both sources safe.
-                            let observedIds = Synchronized<Set<String>>([])
-                            let claimUnobserved: @Sendable (String) -> Bool = { activityId in
-                                observedIds.mutating { ids -> Bool in
-                                    guard !ids.contains(activityId) else { return false }
-                                    ids.insert(activityId)
-                                    return true
-                                }
-                            }
-                            await withTaskGroup(of: Void.self) { perActivity in
-                                for activity in Activity<T>.activities where claimUnobserved(activity.id) {
-                                    perActivity.addTask { await observe(activity, attributesInstanceId: attributesInstanceId(activity), sinks: sinks) }
-                                }
-                                for await activity in Activity<T>.activityUpdates where claimUnobserved(activity.id) {
-                                    perActivity.addTask { await observe(activity, attributesInstanceId: attributesInstanceId(activity), sinks: sinks) }
-                                }
-                            }
+                            await observeFollowedActivities(of: T.self, sinks: sinks, attributesInstanceId: attributesInstanceId)
                         }
                     }
                 }
@@ -231,9 +234,57 @@ enum LiveActivityObservation {
         )
     }
 
+    /// Observes each followed activity exactly once, deduped by the system `activity.id`, across
+    /// three sources:
+    ///   1. `Activity.activities` — the current snapshot, which resumes activities that started while
+    ///      the app was terminated (e.g. push-to-start) or that survive a relaunch.
+    ///   2. `activityUpdates` — activities started from now on.
+    ///   3. each activity `start` or `adopt` hands over once its id is stored, in case the bridge saw
+    ///      it first and left it alone.
+    /// `activityUpdates` alone does not reliably replay already-running activities on a cold-launch
+    /// subscription, so the snapshot is required to avoid missing their instance-token updates and
+    /// end. An activity is claimed only once it is followed, so one left alone can still be handed
+    /// over later.
     @available(iOS 16.2, *)
-    private static func observe<T: ActivityAttributes>(_ activity: Activity<T>, attributesInstanceId: String?, sinks: LiveActivityObservationSinks) async {
-        let instanceId = sinks.resolveInstanceId(activity.id, attributesInstanceId)
+    private static func observeFollowedActivities<T: ActivityAttributes>(
+        of type: T.Type,
+        sinks: LiveActivityObservationSinks,
+        attributesInstanceId: @escaping @Sendable (Activity<T>) -> String?
+    ) async {
+        await withTaskGroup(of: Void.self) { group in
+            let observedIds = Synchronized<Set<String>>([])
+            @Sendable func observeIfFollowed(_ activity: Activity<T>, in perActivity: inout TaskGroup<Void>) {
+                guard let instanceId = sinks.trackedInstanceId(activity.id, attributesInstanceId(activity)) else { return }
+                let claimed = observedIds.mutating { ids -> Bool in
+                    ids.insert(activity.id).inserted
+                }
+                guard claimed else { return }
+                perActivity.addTask { await observe(activity, instanceId: instanceId, sinks: sinks) }
+            }
+            group.addTask {
+                await withTaskGroup(of: Void.self) { perActivity in
+                    for activity in Activity<T>.activities {
+                        observeIfFollowed(activity, in: &perActivity)
+                    }
+                    for await activity in Activity<T>.activityUpdates {
+                        observeIfFollowed(activity, in: &perActivity)
+                    }
+                }
+            }
+            group.addTask {
+                await withTaskGroup(of: Void.self) { perActivity in
+                    for await handed in sinks.handedOver {
+                        if let activity = handed.activity as? Activity<T> {
+                            observeIfFollowed(activity, in: &perActivity)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @available(iOS 16.2, *)
+    private static func observe<T: ActivityAttributes>(_ activity: Activity<T>, instanceId: String, sinks: LiveActivityObservationSinks) async {
         // The initial content-state (from the start push) may carry Customer.io delivery metadata;
         // surface it so a push-to-start `delivered` receipt is reported and the tap destination is
         // recorded — even on a cold-launch snapshot where no `contentUpdates` will replay.

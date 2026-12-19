@@ -361,7 +361,7 @@ class LiveActivitiesViewController: BaseViewController {
 
         return makeCard(
             title: "Adopt (escape hatch)",
-            description: "The app creates the activity itself with Activity.request, then hands it to the SDK via adopt() so update/end route through Customer.io.",
+            description: "The app creates the activity itself with Activity.request, then hands it to the SDK via adopt(), which reports its start and routes update/end through Customer.io.",
             buttons: [startButton, updateButton]
         )
     }

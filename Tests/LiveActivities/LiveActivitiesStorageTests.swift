@@ -173,46 +173,32 @@ struct LiveActivityDeliveredMarkerTests {
     }
 }
 
-// MARK: - resolveInstanceId
+// MARK: - trackedInstanceId
 
-#if os(iOS)
-import ActivityKit
-import CioLiveActivities_Attributes
+struct LiveActivityTrackedInstanceIdTests {
+    @Test func trackedInstanceId_givenStoredId_expectItOverServerIdAndAcrossRelaunch() {
+        let (store, kv) = makeStore()
+        _ = store.resolveInstanceId(forActivityId: "a1") { "stored-id" }
 
-@available(iOS 16.2, *)
-private struct ServerStartableAttributes: CIOActivityAttribute {
-    struct ContentState: Codable, Hashable {}
-    var cioInstanceId: String = ""
-}
+        let relaunched = KeyValueLiveActivityTokenStore(storage: kv)
 
-@available(iOS 16.2, *)
-private struct LocalOnlyAttributes: ActivityAttributes {
-    struct ContentState: Codable, Hashable {}
-}
-
-struct LiveActivityInstanceIdTests {
-    /// `adopt` can resolve a server-started activity before the observer sees it. It must take the
-    /// id the server stamped into the attributes, or the server's updates target an id the device
-    /// never reports.
-    @Test func resolveInstanceId_givenServerStartedAttributes_expectServerIdForEveryCaller() {
-        guard #available(iOS 16.2, *) else { return }
-        let (store, _) = makeStore()
-
-        let adopted = store.resolveInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes(cioInstanceId: "server-id"))
-
-        #expect(adopted == "server-id")
-        #expect(store.resolveInstanceId(forActivityId: "a1", attributesInstanceId: "server-id") == "server-id")
+        #expect(relaunched.trackedInstanceId(forActivityId: "a1", attributesInstanceId: "server-id") == "stored-id")
     }
 
-    @Test func resolveInstanceId_givenAttributesWithoutServerId_expectMintedIdKept() {
-        guard #available(iOS 16.2, *) else { return }
+    @Test func trackedInstanceId_givenOnlyServerId_expectServerIdWithoutStoringIt() {
         let (store, _) = makeStore()
 
-        let minted = store.resolveInstanceId(forActivityId: "a1", attributes: LocalOnlyAttributes())
+        #expect(store.trackedInstanceId(forActivityId: "a1", attributesInstanceId: "server-id") == "server-id")
+        #expect(store.instanceId(forActivityId: "a1") == nil)
+    }
 
-        #expect(!minted.isEmpty)
-        #expect(store.resolveInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes(cioInstanceId: "server-id")) == minted)
-        #expect(!store.resolveInstanceId(forActivityId: "a2", attributes: ServerStartableAttributes()).isEmpty)
+    @Test func trackedInstanceId_givenNeitherOrClearedMapping_expectNil() {
+        let (store, _) = makeStore()
+        _ = store.resolveInstanceId(forActivityId: "a2") { "stored-id" }
+        store.clearInstanceId(forActivityId: "a2")
+
+        #expect(store.trackedInstanceId(forActivityId: "a1", attributesInstanceId: nil) == nil)
+        #expect(store.trackedInstanceId(forActivityId: "a1", attributesInstanceId: "") == nil)
+        #expect(store.trackedInstanceId(forActivityId: "a2", attributesInstanceId: nil) == nil)
     }
 }
-#endif
