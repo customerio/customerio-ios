@@ -201,7 +201,9 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             sdk.logger.liveActivityTypeNotRegistered(String(describing: Attributes.self))
             return nil
         }
-        let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
+        // A server-started activity carries its id in the attributes. Read it here too, so the
+        // result doesn't depend on whether adopt or the observer sees the activity first.
+        let id = tokenStorage.resolveInstanceId(forActivityId: activity.id, attributes: activity.attributes)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -309,10 +311,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         // one-shot, and ULID-keyed, so keeping them is inert for any other activity.
         for registration in config.registrations {
             await registration.endAllActivities { [tokenStorage, localEndTracker] activityId, attributesInstanceId in
-                let instanceId = tokenStorage.resolveInstanceId(forActivityId: activityId) {
-                    if let attributesInstanceId, !attributesInstanceId.isEmpty { return attributesInstanceId }
-                    return ULID.generate()
-                }
+                let instanceId = tokenStorage.resolveInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
                 localEndTracker.markEnded(instanceId)
             }
         }
