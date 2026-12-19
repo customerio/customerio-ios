@@ -150,13 +150,12 @@ public class MessagingPush: ModuleTopLevelObject<MessagingPushInstance>, Messagi
             // Some part of the initialize is specific only to non-NSE targets.
             // Put those parts in this non-NSE initialize method.
             if config.autoTrackPushEvents {
-                Self.installNotificationCenterDelegate(
-                    centerProvider: { UNUserNotificationCenter.current() }
-                )
+                Self.installNotificationCenterDelegate(centerProvider: { UNUserNotificationCenter.current() })
             }
             DIGraphShared.shared.registerPendingPushDeliveryStore()
             Self.schedulePendingPushDeliveryMetricsFlush()
             Self.startBackgroundPushReceipts(config: config)
+            Self.prepareForPushCarousels()
 
             return shared.getImplementation(config: config)
         }

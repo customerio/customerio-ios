@@ -25,6 +25,7 @@ declare -a PUBLIC_MODULES=(
     "MessagingPush:CioMessagingPush"
     "MessagingPushAPN:CioMessagingPushAPN"
     "MessagingPushFCM:CioMessagingPushFCM"
+    "MessagingPushCarousel:CioMessagingPushCarousel"
     "CioFirebaseWrapper:CioFirebaseWrapper"
     "MessagingInApp:CioMessagingInApp"
     "MessagingInbox:CioMessagingInbox"

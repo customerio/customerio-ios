@@ -6,13 +6,13 @@ import UserNotifications
 
 #if canImport(UserNotifications)
 
-/// Snapshot of notification state when `cancel()` delivers best-effort content.
-struct NSEPushCancellationDelivery {
-    let content: UNNotificationContent
+/// What `cancel()` needs once it has claimed delivery of the notification.
+struct NSEPushCancellation {
+    let originalContent: UNNotificationContent
     let handler: (UNNotificationContent) -> Void
+    let isCarousel: Bool
     let deliveryId: String
     let requestId: String
-    let hasComposed: Bool
 }
 
 /// Thread-safe storage for `NSEPushCoordinator` notification state (`contentHandler`, composed content, ids).
@@ -26,6 +26,7 @@ final class NSEPushCoordinatorState {
         var didFinish = false
         var trackedDeliveryId: String?
         var trackedRequestIdentifier: String?
+        var isCarousel = false
     }
 
     private let lock = NSLock()
@@ -60,6 +61,7 @@ final class NSEPushCoordinatorState {
         state.contentHandler = contentHandler
         state.trackedDeliveryId = deliveryId
         state.trackedRequestIdentifier = requestIdentifier
+        state.isCarousel = PushCarousel(userInfo: originalContent.userInfo) != nil
     }
 
     func storeComposedRichContent(_ content: UNNotificationContent) {
@@ -96,7 +98,8 @@ final class NSEPushCoordinatorState {
         handler(finalContent)
     }
 
-    func takeCancellationDeliveryOrNil() -> NSEPushCancellationDelivery? {
+    /// Claims delivery for `cancel()`, so a normal completion that arrives after this delivers nothing.
+    func claimCancellationOrNil() -> NSEPushCancellation? {
         lock.lock()
         defer { lock.unlock() }
 
@@ -112,10 +115,9 @@ final class NSEPushCoordinatorState {
             return nil
         }
 
-        let content = state.composedRichContent ?? state.originalContent
-        guard let content else {
+        guard let originalContent = state.originalContent else {
             logger.error(
-                "NSE coordinator: cancel — missing original/composed content; cannot deliver (deliveryId: \(state.trackedDeliveryId ?? "unknown"))",
+                "NSE coordinator: cancel — missing original content; cannot deliver (deliveryId: \(state.trackedDeliveryId ?? "unknown"))",
                 Self.logTag,
                 nil
             )
@@ -125,17 +127,19 @@ final class NSEPushCoordinatorState {
         state.didFinish = true
         state.contentHandler = nil
 
-        let deliveryId = state.trackedDeliveryId ?? "unknown"
-        let requestId = state.trackedRequestIdentifier ?? "unknown"
-        let hasComposed = state.composedRichContent != nil
-
-        return NSEPushCancellationDelivery(
-            content: content,
+        return NSEPushCancellation(
+            originalContent: originalContent,
             handler: handler,
-            deliveryId: deliveryId,
-            requestId: requestId,
-            hasComposed: hasComposed
+            isCarousel: state.isCarousel,
+            deliveryId: state.trackedDeliveryId ?? "unknown",
+            requestId: state.trackedRequestIdentifier ?? "unknown"
         )
+    }
+
+    func composedRichContent() -> UNNotificationContent? {
+        lock.lock()
+        defer { lock.unlock() }
+        return state.composedRichContent
     }
 
     private func trackedIds() -> (deliveryId: String, requestId: String) {
