@@ -46,18 +46,22 @@ public final class CioMessagingPush.MessagingPush {
 	public var moduleConfig: MessagingPushConfigOptions;
 	public fun func initialize(withConfig config: MessagingPushConfigOptions = MessagingPushConfigBuilder().build()) -> MessagingPushInstance;
 	public fun func registerDeviceToken(_ deviceToken: String);
-	public fun func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?);
+	public fun func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?, confirmsPushSetup: Boolean = true);
 	public fun func deleteDeviceToken();
-	public fun func didFailToRegisterForRemoteNotifications(error: Error);
 	public fun func trackMetric(deliveryID: String, event: Metric, deviceToken: String);
 	public fun func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Unit) -> Boolean;
 	public fun func serviceExtensionTimeWillExpire();
 }
 public extension CioMessagingPush.MessagingPush {
 	public var wrapperBackgroundPushHandler: ((CustomerIOBackgroundPush, @escaping (UIBackgroundFetchResult) -> ()) -> Boolean)?;
+	public final val registeredTokenCount: Synchronized<Int>;
 	public fun func handleBackgroundPush(userInfo: List<AnyHashable: Any>) -> CustomerIOBackgroundPushResult;
 	public fun func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String);
 	public fun func pushCarouselSelection(forRequestIdentifier requestIdentifier: String, userInfo: List<AnyHashable: Any>) -> PushCarouselSelection?;
+	public fun func didFailToRegisterForRemoteNotifications(error: Error);
+	public fun func reportPushSetupFailure(_ status: PushSetupStatus);
+	public fun func isNetworkError(_ error: Error) -> Boolean;
+	public fun func confirmPushSetupForStoredToken();
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Unit) -> Boolean;
 	public fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) -> CustomerIOParsedPushPayload?;
 }

@@ -1,7 +1,7 @@
 # Moving from CocoaPods to Swift Package Manager
 
 CocoaPods support ended with **5.3.2**, the last version published to CocoaPods trunk. CocoaPods trunk
-stops accepting new versions in December 2026, so every later version is released only as a
+stopped accepting new versions on December 2, 2026, so every later version is released only as a
 Swift package: a git tag of this repository, plus a
 [GitHub Release](https://github.com/customerio/customerio-ios/releases). Apps that install the SDK with
 CocoaPods stay on 5.3.2 and get no further fixes until they move to Swift Package Manager.

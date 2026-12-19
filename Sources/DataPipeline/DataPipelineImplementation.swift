@@ -1,17 +1,20 @@
+// swiftlint:disable file_length
 import CioAnalytics
 import CioInternalCommon
 
 class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, BackgroundDeliveryCdpApiKeyProvider {
     let moduleConfig: DataPipelineConfigOptions
-    private let logger: Logger
-    private let dataPipelinesLogger: DataPipelinesLogger
+    let logger: Logger
+    let dataPipelinesLogger: DataPipelinesLogger
     let analytics: Analytics
     /// Every event and identity read goes through here, never `analytics` directly.
     let segment: SegmentGateway
     let eventBusHandler: EventBusHandler
 
-    private var globalDataStore: GlobalDataStore
+    var globalDataStore: GlobalDataStore
     let deviceTokenLock = Lock.unsafeInit()
+    /// Counts device deletions, so a device update started before one is dropped. Guarded by `deviceTokenLock`.
+    var deviceDeletionCount = 0
     private let deviceAttributesProvider: DeviceAttributesProvider
     private let dateUtil: DateUtil
     let deviceInfo: DeviceInfo
@@ -136,8 +139,12 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
                 // Events are delivered concurrently, and the same token can be posted again before it's stored
                 self.deviceTokenLock.lock()
                 defer { self.deviceTokenLock.unlock() }
-                guard !self.globalDataStore.isPushDeviceTokenStored(event.token, type: event.tokenType) else { return }
-                self.registerDeviceToken(event.token, tokenType: event.tokenType)
+                guard !event.isStoredByDataPipeline,
+                      !self.globalDataStore.isPushDeviceTokenStored(event.token, type: event.tokenType) else { return }
+                guard self.storeAndRegisterDeviceToken(event.token, tokenType: event.tokenType) else { return }
+                // Live Activities can apply a late direct-registration event before this token is stored and keep the
+                // older one. Announcing the stored token ends that: the last announcement reads the final stored value.
+                self.eventBusHandler.postEvent(RegisterDeviceTokenEvent(token: event.token, tokenType: event.tokenType, params: RegisterDeviceTokenEvent.storedByDataPipeline))
             }
         }
     }
@@ -174,6 +181,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     func clearIdentify() {
         logger.info("clearing identified profile")
         commonClearIdentify()
+        forgetPushSetupStatusWithoutToken()
     }
 
     func track(name: String, properties: [String: Any]?) {
@@ -226,9 +234,8 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         let isChangingIdentifiedProfile = currentlyIdentifiedProfile != nil && currentlyIdentifiedProfile != userId
         let isFirstTimeIdentifying = currentlyIdentifiedProfile == nil
 
-        if isChangingIdentifiedProfile, let _ = registeredDeviceToken {
-            dataPipelinesLogger.logDeletingTokenDueToNewProfileIdentification()
-            deleteDeviceToken()
+        if isChangingIdentifiedProfile {
+            leaveIdentifiedProfile()
         }
 
         // Mirror for cold-wake direct-HTTP callers. Must precede `segment.identify`, which
@@ -271,22 +278,6 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         lastIdentifiedUserIdThisSession = nil
     }
 
-    func deleteDeviceToken() {
-        logger.info("deleting device token request made")
-
-        // Do not delete push token from device storage. The token is valid
-        // once given to SDK. We need it for future profile identifications.
-
-        if let storedToken = registeredDeviceToken {
-            // send delete device event to remove it from current profile only if the token was registered before
-            // The Context plugin adds the token when the event is processed, which can be after a newer token is
-            // set (events wait while settings refresh). Set the token being deleted on the event.
-            let token = contextPlugin.deviceToken ?? storedToken
-            segment.track(name: "Device Deleted", properties: nil, deviceToken: token)
-            forgetSentPushEnabled()
-        }
-    }
-
     func setDeviceAttributes(_ attributes: [String: Any]) {
         logger.info("updating device attributes")
         addDeviceAttributes(token: contextPlugin.deviceToken, attributes: attributes)
@@ -308,13 +299,16 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
 
         // The answer can come after later inputs; its hand-off still belongs to this one
         let call = DataPipelineLogTail.currentCall
+        deviceTokenLock.lock()
+        let deviceDeletionCountAtStart = deviceDeletionCount
+        deviceTokenLock.unlock()
         // Consolidate all Apple platforms under iOS
         deviceAttributesProvider.getDefaultDeviceAttributes { defaultDeviceAttributes in
-            // A token registered since then sends its own events. Tracking this one late would re-create the device just deleted.
-            // Registration holds this lock, so the token can't change between this check and tracking.
+            // A token registered since then sends its own events, and a device deleted since then must stay deleted. Tracking this one late
+            // would re-create the device. Registration holds this lock, and deletion counts under it before its event, so neither slips in.
             self.deviceTokenLock.lock()
             defer { self.deviceTokenLock.unlock() }
-            guard self.contextPlugin.deviceToken == token else {
+            guard self.contextPlugin.deviceToken == token, self.deviceDeletionCount == deviceDeletionCountAtStart else {
                 self.logger.debug("device token changed or removed, ignoring device attributes request")
                 return
             }
@@ -322,7 +316,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
             // Read here, as the same token can get a type while attributes load.
             // Sent even when automatic device attributes are off, as the backend uses it to tell FIDs from tokens.
             let tokenType = self.globalDataStore.pushDeviceToken == token ? self.globalDataStore.pushDeviceTokenType : nil
-            let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger))
+            let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger).withPushSetupStatus(self.globalDataStore.pushSetupStatus))
             self.contextPlugin.attributes = deviceAttributes
             // The SDK's value, not a custom one, so the push_enabled refresh keeps a custom value until the permission changes
             self.contextPlugin.attributes[DeviceAttributeKey.pushEnabled] = defaultDeviceAttributes[DeviceAttributeKey.pushEnabled]
@@ -381,12 +375,21 @@ extension DataPipelineImplementation {
     }
 
     func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?) {
+        guard storeAndRegisterDeviceToken(deviceToken, tokenType: tokenType) else { return }
+        // Modules that track the token through the event bus (Live Activities) learn a directly registered token here.
+        // DataPipeline's own observer ignores this event: delivered late, it would replace a newer token.
+        eventBusHandler.postEvent(RegisterDeviceTokenEvent(token: deviceToken, tokenType: tokenType, params: RegisterDeviceTokenEvent.storedByDataPipeline))
+    }
+
+    /// Stores the token and sends it with device attributes. Returns false for a blank token.
+    @discardableResult
+    func storeAndRegisterDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?) -> Bool {
         // Apps can call this directly while the event handler registers a token
         deviceTokenLock.lock()
         defer { deviceTokenLock.unlock() }
         if deviceToken.isBlankOrEmpty() {
             dataPipelinesLogger.logStoringBlankPushToken()
-            return
+            return false
         }
         dataPipelinesLogger.logStoringDevicePushToken(token: deviceToken, userId: registeredUserId)
         // save the device token for later use.
@@ -396,5 +399,6 @@ extension DataPipelineImplementation {
 
         dataPipelinesLogger.logRegisteringPushToken(token: deviceToken, userId: registeredUserId)
         addDeviceAttributes(token: deviceToken)
+        return true
     }
 }

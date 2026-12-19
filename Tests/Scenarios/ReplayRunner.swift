@@ -257,7 +257,7 @@ final class ReplayRunner {
         deviceInfo.dropPendingReads()
         network.dropPending()
         spawner.processDied()
-        ProcessTeardown.stopSdk()
+        ProcessTeardown.stopSdk(writeKey: writeKey)
         ReplayNotificationCenter.stopProcess()
     }
 

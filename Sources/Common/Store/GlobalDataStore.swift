@@ -6,6 +6,8 @@ public protocol GlobalDataStore: AutoMockable {
     var pushDeviceToken: String? { get set }
     // Type of `pushDeviceToken`, when the SDK knows it
     var pushDeviceTokenType: DeviceTokenType? { get set }
+    // Result of the latest push registration, kept across launches so it's reported only when it changes
+    var pushSetupStatus: PushSetupStatus? { get set }
 
     // Used for testing
     func deleteAll()
@@ -46,6 +48,16 @@ public class CioSharedDataStore: GlobalDataStore {
         }
         set {
             keyValueStorage.setString(newValue?.rawValue, forKey: .pushDeviceTokenType)
+        }
+    }
+
+    // One key, so a read never mixes two statuses written from different threads
+    public var pushSetupStatus: PushSetupStatus? {
+        get {
+            keyValueStorage.string(.pushSetupStatus).flatMap(PushSetupStatus.init(stored:))
+        }
+        set {
+            keyValueStorage.setString(newValue?.stored, forKey: .pushSetupStatus)
         }
     }
 

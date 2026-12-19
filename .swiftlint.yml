@@ -11,7 +11,6 @@ disabled_rules:
 excluded: # paths or files to ignore during linting. Takes precedence over `included`.
   - .build
   - Package.swift
-  - Apps/*/Pods
   - Sources/MessagingInbox/Vendor # third-party code vendored verbatim (SVGPath, MIT)
 
 reporter: "emoji" # reporter type (xcode, json, csv, checkstyle, codeclimate, junit, html, emoji, sonarqube, markdown, github-actions-logging)

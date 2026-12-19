@@ -15,9 +15,17 @@ private final class LegacyThreadUtil: ThreadUtil {
     }
 }
 
+private final class RecordingThreadUtil: CioThreadUtil {
+    private(set) var dispatched: [(qos: DispatchQoS.QoSClass, block: () -> Void)] = []
+
+    override func dispatchToGlobalQueue(_ qos: DispatchQoS.QoSClass, _ block: @escaping () -> Void) {
+        dispatched.append((qos, block))
+    }
+}
+
 class ThreadUtilTest: UnitTest {
-    /// These tests verify queue selection, not dispatch latency. Shared CI runners can delay
-    /// main-queue and global-queue work when the full test suite is running concurrently.
+    /// Only the main-actor tests wait, because they need a real hop to the main thread. Shared CI
+    /// runners can delay that hop when the full test suite is running concurrently.
     private let queueSchedulingTimeout: TimeInterval = 10
 
     func test_runMainActor_expectBlockRunsOnMainThread() {
@@ -31,15 +39,28 @@ class ThreadUtilTest: UnitTest {
         wait(for: [blockExecuted], timeout: queueSchedulingTimeout)
     }
 
-    func test_runUtility_expectBlockRunsOffMainThread() {
-        let blockExecuted = expectation(description: "utility block executed")
+    func test_runUtility_expectBlockDispatchedToUtilityQueue() {
+        var blockExecuted = false
+        let threadUtil = RecordingThreadUtil()
 
-        CioThreadUtil().runUtility {
-            XCTAssertFalse(Thread.isMainThread)
-            blockExecuted.fulfill()
-        }
+        threadUtil.runUtility { blockExecuted = true }
 
-        wait(for: [blockExecuted], timeout: queueSchedulingTimeout)
+        XCTAssertEqual(threadUtil.dispatched.map(\.qos), [.utility])
+        XCTAssertFalse(blockExecuted)
+        threadUtil.dispatched.forEach { $0.block() }
+        XCTAssertTrue(blockExecuted)
+    }
+
+    func test_runBackground_expectBlockDispatchedToBackgroundQueue() {
+        var blockExecuted = false
+        let threadUtil = RecordingThreadUtil()
+
+        threadUtil.runBackground { blockExecuted = true }
+
+        XCTAssertEqual(threadUtil.dispatched.map(\.qos), [.background])
+        XCTAssertFalse(blockExecuted)
+        threadUtil.dispatched.forEach { $0.block() }
+        XCTAssertTrue(blockExecuted)
     }
 
     func test_defaultScheduling_givenLegacyConformer_expectNewSeamsRemainUsable() {
