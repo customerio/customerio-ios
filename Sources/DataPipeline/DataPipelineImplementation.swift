@@ -263,8 +263,9 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
             forgetSentDeviceUpdate()
             if let existingDeviceToken = registeredDeviceToken {
                 dataPipelinesLogger.automaticTokenRegistrationForNewProfile(token: existingDeviceToken, userId: userId)
-                // register device to newly identified profile
-                addDeviceAttributes(token: existingDeviceToken)
+                // register device to newly identified profile. The record was just forgotten, so this sends unless a
+                // registration of the same token for this profile finishes loading first.
+                addDeviceAttributes(token: existingDeviceToken, skipIfAlreadySent: true)
             }
         }
     }

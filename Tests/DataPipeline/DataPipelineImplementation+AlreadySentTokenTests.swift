@@ -50,9 +50,10 @@ class DataPipelineAlreadySentTokenTests: IntegrationTest {
         customerIO.implementation as! DataPipelineImplementation // swiftlint:disable:this force_cast
     }
 
-    private func finishLoadingDeviceAttributes() {
+    private func finishLoadingDeviceAttributes(newestFirst: Bool = false) {
         defersDeviceAttributes.wrappedValue = false
-        pendingDeviceAttributes.atomicSetAndFetch([]).forEach { $0() }
+        let pending = pendingDeviceAttributes.atomicSetAndFetch([])
+        (newestFirst ? Array(pending.reversed()) : pending).forEach { $0() }
     }
 
     // MARK: - Same registration again
@@ -72,6 +73,39 @@ class DataPipelineAlreadySentTokenTests: IntegrationTest {
         finishLoadingDeviceAttributes()
 
         XCTAssertEqual(outputReader.deviceUpdateEvents.count, 1)
+    }
+
+    func test_registerDeviceToken_givenSameTokenBeforeAttributesLoadNewestFirst_expectOneDeviceUpdate() {
+        defersDeviceAttributes.wrappedValue = true
+
+        customerIO.registerDeviceToken(token)
+        customerIO.registerDeviceToken(token)
+        finishLoadingDeviceAttributes(newestFirst: true)
+
+        XCTAssertEqual(outputReader.deviceUpdateEvents.count, 1)
+    }
+
+    // The usual login: identify, then the app forwards the token it already registered
+    func test_identifyThenRegisterSameToken_givenAttributesLoadInOrder_expectOneDeviceUpdateForProfile() {
+        customerIO.registerDeviceToken(token)
+        defersDeviceAttributes.wrappedValue = true
+
+        customerIO.identify(userId: userA)
+        customerIO.registerDeviceToken(token)
+        finishLoadingDeviceAttributes()
+
+        XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.userId), [nil, userA])
+    }
+
+    func test_identifyThenRegisterSameToken_givenRegistrationAttributesLoadFirst_expectOneDeviceUpdateForProfile() {
+        customerIO.registerDeviceToken(token)
+        defersDeviceAttributes.wrappedValue = true
+
+        customerIO.identify(userId: userA)
+        customerIO.registerDeviceToken(token)
+        finishLoadingDeviceAttributes(newestFirst: true)
+
+        XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.userId), [nil, userA])
     }
 
     func test_registerDeviceToken_givenTypedTokenThenAppRegistersIt_expectOneDeviceUpdateAndTypeKept() {
