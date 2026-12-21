@@ -1,0 +1,256 @@
+name: Data-pipelines replay
+
+# Replays the data-pipelines scenarios in the private harness (customerio/mobile-replay-harness) against
+# this checkout, then grades them with the harness gate. It runs what
+# scripts/datapipelines-replay/ci-local.sh runs locally.
+#
+# Advisory: a check of its own that is not required, so it reports and never blocks a merge. It also
+# keeps a harness problem from turning the main Tests run red.
+#   pull request  1 rep of every scenario when the PR touches what the suite builds on
+#   nightly       5 reps of every scenario on main
+#   race          Saturday: the scenarios the harness's tools/admission.py names, 200 reps each
+#
+# The harness is private and this repo's logs are public. Only the gate's public.log is printed:
+# scenario names, outcomes and counts. Never print or upload report.txt, run logs, dumps or scenario
+# files.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, 'feature/**']
+  schedule:
+    - cron: '53 4 * * *'   # nightly
+    - cron: '17 3 * * 6'   # race (Saturday)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'pr: 1 rep of every scenario; nightly: 5 reps; race: the race-prone scenarios, 200 reps each'
+        type: choice
+        options: [nightly, pr, race]
+        default: nightly
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.schedule || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  detect:
+    name: Detect data-pipelines changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      mode: ${{ steps.decide.outputs.mode }}
+      reps: ${{ steps.decide.outputs.reps }}
+      timeout: ${{ steps.decide.outputs.timeout }}
+    steps:
+      - name: Decide whether and how to replay
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.GEOFENCE_CORPUS_DEPLOY_KEY != '' }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          case "$EVENT" in
+            pull_request) mode='pr' ;;
+            schedule) if [ "$SCHEDULE" = '17 3 * * 6' ]; then mode='race'; else mode='nightly'; fi ;;
+            *) mode=${INPUT_MODE:-nightly} ;;
+          esac
+          case "$mode" in
+            pr) reps=1 timeout=45 ;;
+            nightly) reps=5 timeout=75 ;;
+            race) reps=200 timeout=180 ;;
+            *) echo "::error::Unknown mode: $mode"; exit 1 ;;
+          esac
+          { echo "mode=$mode"; echo "reps=$reps"; echo "timeout=$timeout"; } >> "$GITHUB_OUTPUT"
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::notice::Harness key unavailable (fork, bot, or secret not configured): skipping replay."
+            echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$EVENT" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if ! files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename'); then
+            echo "::notice::Could not list the PR files: replaying to be safe."
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # What the ScenarioTests target compiles (see Package.swift: CioDataPipelines,
+          # CioMessagingPushAPN, CioMessagingPush, CioInternalCommon, SharedTests and their
+          # dependencies), the Segment pin in Package.swift, the suite's scripts, the harness pin and
+          # this workflow.
+          if printf '%s\n' "$files" | grep -Eq '^(Sources/(Common|DataPipeline|Migration|MessagingPush|MessagingPushAPN)/|Tests/(Scenarios|Shared)/|Package\.swift$|scripts/datapipelines-replay/|\.github/replay-harness\.ref$|\.github/workflows/datapipelines-replay\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No data-pipelines, push or core changes: skipping replay."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  replay:
+    name: Replay (${{ needs.detect.outputs.mode }})
+    needs: detect
+    if: needs.detect.outputs.run == 'true'
+    runs-on: xcode-27
+    timeout-minutes: ${{ fromJSON(needs.detect.outputs.timeout) }}
+    env:
+      MODE: ${{ needs.detect.outputs.mode }}
+      REPS: ${{ needs.detect.outputs.reps }}
+      # The simulator runtime that ships with the Xcode below
+      IOS_RUNTIME: '27.0'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read harness pin
+        id: pin
+        run: |
+          ref=$(tr -d '[:space:]' < .github/replay-harness.ref)
+          if ! printf '%s' "$ref" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Harness setup failed: .github/replay-harness.ref must hold one full 40-character commit SHA, never a branch."
+            exit 1
+          fi
+          echo "sha=$ref" >> "$GITHUB_OUTPUT"
+
+      # Full history, so the next step can tell whether the pin is on the harness's main
+      - name: Fetch harness
+        id: harness
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          repository: customerio/mobile-replay-harness
+          ref: ${{ steps.pin.outputs.sha }}
+          ssh-key: ${{ secrets.GEOFENCE_CORPUS_DEPLOY_KEY }}
+          persist-credentials: false
+          fetch-depth: 0
+          path: .harness
+
+      - name: Check harness
+        env:
+          SHA: ${{ steps.pin.outputs.sha }}
+        run: |
+          if [ "${{ steps.harness.outcome }}" != "success" ]; then
+            echo "::error::Harness setup failed: could not fetch mobile-replay-harness@$SHA. Check the deploy key and that the pinned SHA exists."
+            exit 1
+          fi
+          # Not this repo's change: keeps the run manifest from calling the SDK checkout dirty
+          echo '.harness/' >> .git/info/exclude
+          if ! git -C .harness merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::warning::The harness pin $SHA is not on mobile-replay-harness main. Merge the harness change first, then pin its main commit."
+          fi
+
+      # Fails when the SDK starts work the runner can't wait for at a site the harness hasn't
+      # allowlisted. Prints SDK file and line only. Reported at the end, so the replay still runs.
+      - name: Uncounted-work guard
+        id: guard
+        if: env.MODE != 'race'
+        continue-on-error: true
+        run: python3 -I .harness/tools/uncounted_work_guard.py --platform ios --sdk .
+
+      # Same Xcode as the main Tests run (mobile-ci-tools ios-test.yml + Scanfile).
+      - name: Setup iOS
+        uses: customerio/mobile-ci-tools/github-actions/ios/setup-ios/v1@main
+        with:
+          xcode-version: '27.0'
+
+      # run.sh spreads runs over up to 3 simulators, one run at a time on each, and boots and shuts
+      # down the ones it was given. Two of the job's own, on the runtime the Xcode above ships.
+      - name: Create simulators
+        id: simulators
+        run: |
+          runtime=$(xcrun simctl list runtimes available -j | python3 -I -c 'import json, sys
+          ios = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["version"] == sys.argv[1]]
+          print(ios[0]["identifier"] if ios else "")' "$IOS_RUNTIME")
+          if [ -z "$runtime" ]; then
+            echo "::error::No iOS $IOS_RUNTIME simulator runtime is installed on this runner."
+            exit 1
+          fi
+          first=$(xcrun simctl create replay-1 com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          second=$(xcrun simctl create replay-2 com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          echo "Simulators on $runtime: $first, $second"
+          echo "list=$first,$second" >> "$GITHUB_OUTPUT"
+
+      # ci-local.sh keeps the build and run output in a file and prints only the gate's public.log.
+      - name: Replay every scenario
+        if: env.MODE != 'race'
+        env:
+          SHA: ${{ steps.pin.outputs.sha }}
+          CIO_DATAPIPELINES_SIMULATORS: ${{ steps.simulators.outputs.list }}
+          CIO_DATAPIPELINES_DERIVED_DATA: ${{ runner.temp }}/derived-data
+        run: |
+          CIO_DATAPIPELINES_REPS="$REPS" scripts/datapipelines-replay/ci-local.sh \
+            --harness-repo "$GITHUB_WORKSPACE/.harness" --harness-ref "$SHA" --out "$RUNNER_TEMP/replay"
+
+      # ci-local.sh gates every scenario, so a subset would read as missing ones. The race-prone set
+      # gets a scenarios directory of its own and goes through run.sh, whose output stays in a file.
+      - name: Replay race-prone scenarios
+        if: env.MODE == 'race'
+        env:
+          CIO_DATAPIPELINES_SIMULATORS: ${{ steps.simulators.outputs.list }}
+          CIO_DATAPIPELINES_DERIVED_DATA: ${{ runner.temp }}/derived-data
+        run: |
+          names=$(python3 -I .harness/tools/admission.py --platform ios 2> /dev/null)
+          if [ -z "$names" ]; then
+            echo "::error::Harness setup failed: tools/admission.py named no scenarios."
+            exit 1
+          fi
+          subset="$RUNNER_TEMP/race-scenarios"
+          mkdir -p "$subset"
+          for name in ${names//,/ }; do
+            cp ".harness/scenarios/datapipelines/$name.scenario.ndjson" "$subset/"
+          done
+          echo "Race-prone scenarios: $names"
+          set +e
+          CIO_DATAPIPELINES_REPS="$REPS" scripts/datapipelines-replay/run.sh --harness .harness --scenarios "$subset" \
+            --out "$RUNNER_TEMP/race" > "$RUNNER_TEMP/race.log" 2>&1
+          code=$?
+          # The gate's own lines are in public.log, printed below
+          grep -E "^(::error::(Replay stopped|Segment is pinned|no Segment pin found|The flaky list|The results can't)|BUILD FAILED|CANNOT LAUNCH TESTS|replayed [0-9]+ run)" "$RUNNER_TEMP/race.log" | head -20
+          grep -q 'replay or self-test cases failed' "$RUNNER_TEMP/race.log" \
+            && echo "::error::Replay test cases failed: a harness problem, not a grade. Details stay out of this public log."
+          mkdir -p "$RUNNER_TEMP/replay"
+          [ -f "$RUNNER_TEMP/race/gate/public.log" ] && cp "$RUNNER_TEMP/race/gate/public.log" "$RUNNER_TEMP/replay/public.log" \
+            && cat "$RUNNER_TEMP/replay/public.log"
+          exit $code
+
+      - name: Summary
+        if: always()
+        env:
+          SHA: ${{ steps.pin.outputs.sha }}
+        run: |
+          {
+            echo "### Data-pipelines replay (ios, $MODE, $REPS rep(s))"
+            echo "Harness \`$SHA\`. Guard: ${{ steps.guard.outcome || 'skipped' }}."
+            if [ -f "$RUNNER_TEMP/replay/public.log" ]; then
+              echo '```'; cat "$RUNNER_TEMP/replay/public.log"; echo '```'
+            else
+              echo "No gate result: see the replay step's log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete simulators
+        if: always() && steps.simulators.outputs.list != ''
+        env:
+          SIMULATORS: ${{ steps.simulators.outputs.list }}
+        run: |
+          for simulator in ${SIMULATORS//,/ }; do
+            xcrun simctl shutdown "$simulator" > /dev/null 2>&1 || true
+            xcrun simctl delete "$simulator" > /dev/null 2>&1 || true
+          done
+
+      - name: Report the guard
+        if: steps.guard.outcome == 'failure'
+        run: |
+          echo "::error::The uncounted-work guard failed: see its step. Route the new site through the seam, or allowlist it with a reason in the harness."
+          exit 1
+
+      - name: Notify #squad-mobile-alerts of a scheduled failure
+        timeout-minutes: 2
+        if: (failure() || cancelled()) && github.event_name == 'schedule'
+        uses: customerio/mobile-ci-tools/github-actions/slack-notify-scheduled-failure/v1@main
+        with:
+          slack_webhook_url: ${{ secrets.SLACK_NOTIFY_RELEASES_WEBHOOK_URL }}
+          label: data-pipelines replay (${{ env.MODE }})
