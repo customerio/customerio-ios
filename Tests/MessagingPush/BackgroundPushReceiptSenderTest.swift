@@ -52,13 +52,24 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
                 return ids.count == 1
             }
             if first {
-                held.hold(done)
+                // First: a late request is completed by `hold`, and the test can end right after.
                 held.inFlight.fulfill()
+                held.hold(done)
             } else {
                 done(.success(()))
             }
         }
         return held
+    }
+
+    /// Waits for the first send to start. A slow start passes, but is logged: the delay is the only sign of it.
+    private func waitForFirstRequest(_ request: HeldFirstRequest) async {
+        let startedAt = Date()
+        await fulfillment(of: [request.inFlight], timeout: sendTimeout)
+        let waited = Date().timeIntervalSince(startedAt)
+        if waited > 2 {
+            print("Slow receipt send: the request took \(waited) s to start")
+        }
     }
 
     /// A sender as `MessagingPush.initialize` leaves it: started, with automatic tracking on.
@@ -83,7 +94,7 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         XCTAssertEqual(store.loadAll().first?.deliveryId, "delivery")
         XCTAssertEqual(store.loadAll().first?.deviceToken, "original-target")
         XCTAssertEqual(store.loadAll().first?.timestamp, receivedAt)
-        await fulfillment(of: [request.inFlight], timeout: sendTimeout)
+        await waitForFirstRequest(request)
         XCTAssertEqual(client.sendTrackEventReceivedArguments?.request.anonymousId, "delivery")
         XCTAssertEqual(client.sendTrackEventReceivedArguments?.request.properties["metric"] as? String, "delivered")
         request.complete(.success(()))
@@ -266,7 +277,7 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         let firstRequest = holdFirstRequest(of: client)
         let sender = makeSender(store: store, client: client)
         sender.enqueue(deliveryID: "first", deviceToken: "target", receivedAt: Date())
-        await fulfillment(of: [firstRequest.inFlight], timeout: sendTimeout)
+        await waitForFirstRequest(firstRequest)
         sender.enqueue(deliveryID: "second", deviceToken: "target", receivedAt: Date())
         sender.enqueue(deliveryID: "third", deviceToken: "target", receivedAt: Date())
         XCTAssertEqual(firstRequest.deliveryIDs.wrappedValue, ["first"])
@@ -282,7 +293,7 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         let firstRequest = holdFirstRequest(of: client)
         let sender = makeSender(store: store, client: client)
         sender.enqueue(deliveryID: "first", deviceToken: "target", receivedAt: Date())
-        await fulfillment(of: [firstRequest.inFlight], timeout: sendTimeout)
+        await waitForFirstRequest(firstRequest)
         sender.enqueue(deliveryID: "second", deviceToken: "target", receivedAt: Date())
         firstRequest.complete(.failure(.transport))
         await sender.waitUntilIdle()
