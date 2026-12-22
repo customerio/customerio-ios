@@ -85,6 +85,37 @@ final class LiveActivityRegistrar: @unchecked Sendable {
         flushPending()
     }
 
+    // MARK: - Start
+
+    /// Reports an activity's `start`, once. A start the reporter drops (no identified user or device
+    /// token yet) is recorded as dropped, so adopting the activity again reports it. Customer.io rejects
+    /// the token of an activity it has no start for, so one already sent goes out again after the start.
+    ///
+    /// Runs under `flushLock` so every caller returns with the start already sent, and an `end` from
+    /// one of them can't get ahead of it.
+    func reportStart(instanceUUID: String, notificationType: String, attributes: [String: Any]?, contentState: [String: Any]?) {
+        flushLock.withLock {
+            let startKey = Self.startStoreKey(instanceUUID)
+            guard store.registrationSignature(activityType: startKey) != Self.startSent else { return }
+            let isSent = reporter.reportStart(
+                instanceUUID: instanceUUID,
+                notificationType: notificationType,
+                attributes: attributes,
+                contentState: contentState
+            )
+            store.setRegistrationSignature(activityType: startKey, signature: isSent ? Self.startSent : Self.startDropped)
+            if isSent {
+                store.clearRegistrationSignature(activityType: Self.instanceStoreKey(instanceUUID))
+            }
+        }
+        flushPending()
+    }
+
+    /// Whether the activity's start was dropped and hasn't been sent since.
+    func isStartDropped(instanceUUID: String) -> Bool {
+        store.registrationSignature(activityType: Self.startStoreKey(instanceUUID)) == Self.startDropped
+    }
+
     // MARK: - Observation callbacks
 
     func handlePushToStartToken(notificationType: String, attributesType: String, token: Data) {
@@ -114,7 +145,16 @@ final class LiveActivityRegistrar: @unchecked Sendable {
     func handleActivityEnded(instanceUUID: String) {
         pendingInstance.mutating { $0[instanceUUID] = nil }
         store.clearRegistrationSignature(activityType: Self.instanceStoreKey(instanceUUID))
+        store.clearRegistrationSignature(activityType: Self.startStoreKey(instanceUUID))
     }
+
+    /// Store key for whether an activity's start was sent or dropped. Namespaced like the others.
+    private static func startStoreKey(_ instanceUUID: String) -> String {
+        "start:\(instanceUUID)"
+    }
+
+    private static let startSent = "sent"
+    private static let startDropped = "dropped"
 
     /// Store key for a per-instance signature. Namespaced so it can't collide with a
     /// push-to-start key (an activity type identifier).

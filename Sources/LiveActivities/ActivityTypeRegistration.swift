@@ -28,14 +28,29 @@ struct LiveActivityObservationSinks: Sendable {
     /// reaches `.dismissed` without an observed `.ended` (e.g. `.immediate` dismissal policy).
     let consumeLocalEnd: @Sendable (_ cioInstanceId: String) -> Bool
 
-    /// Resolves the stable CIO instance id for an observed activity, given the system `Activity.id`
-    /// and the id read from the activity's attributes (`cioInstanceId`) when the type conforms to
-    /// `CIOActivityAttribute`, or `nil` for a plain `ActivityAttributes` type. Backed by the token
-    /// store's persisted map so a locally-started activity keeps its minted id across relaunch.
-    let resolveInstanceId: @Sendable (_ activityId: String, _ attributesInstanceId: String?) -> String
+    /// Called when the bridge sees an activity, given its system `Activity.id` and the id read from
+    /// its attributes (`cioInstanceId`) when the type conforms to `CIOActivityAttribute` (`nil` for a
+    /// plain `ActivityAttributes` type). Returns its CIO instance id if the SDK follows it (the app
+    /// handed it over through `start` or `adopt`, or the server started it), or `nil` to leave it
+    /// alone: no id, tokens or end are recorded for it.
+    let trackedInstanceId: @Sendable (_ activityId: String, _ attributesInstanceId: String?) -> String?
+
+    /// Every activity of this type the SDK might follow: the ones the bridge sees through ActivityKit
+    /// and passes to `onCandidate`, and the ones `start` and `adopt` hand over once their id is stored.
+    /// One activity can come through several times, so one left alone at first is followed after it is
+    /// handed over.
+    let candidates: AsyncStream<CandidateActivity>
+
+    /// Adds an activity to `candidates`.
+    let onCandidate: @Sendable (CandidateActivity) -> Void
 
     /// Drops the `Activity.id` → instance id mapping when the activity reaches a terminal state.
     let clearInstanceIdMapping: @Sendable (_ activityId: String) -> Void
+}
+
+/// An `Activity` on its way to its type's bridge, type-erased because the observer isn't generic.
+struct CandidateActivity: @unchecked Sendable {
+    let activity: Any
 }
 
 /// Type-erased descriptor for a single registered `ActivityAttributes` type.

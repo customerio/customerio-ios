@@ -31,7 +31,7 @@ final class CapturingEventBusHandler: EventBusHandler, @unchecked Sendable {
 
 final class FakeLiveActivitiesSDK: CIOLiveActivitiesSDKProviding, @unchecked Sendable {
     let registeredDeviceToken: String?
-    let isUserIdentified: Bool
+    var isUserIdentified: Bool
     let eventBusHandler: EventBusHandler
     let logger: Logger = NoopLogger()
     let sharedKeyValueStorage: SharedKeyValueStorage = InMemoryKeyValueStorage()
@@ -46,7 +46,11 @@ final class FakeLiveActivitiesSDK: CIOLiveActivitiesSDKProviding, @unchecked Sen
         self.eventBusHandler = eventBusHandler
     }
 
-    func track(name: String, properties: [String: Any]?) {}
+    let tracked = TrackCapture()
+
+    func track(name: String, properties: [String: Any]?) {
+        tracked.record(name, properties ?? [:])
+    }
 }
 
 // MARK: - Reset suppression (account-switch regression)
@@ -110,18 +114,22 @@ struct LiveActivitiesResetTests {
         #expect(tracker.consume("in-flight-1") == true)
     }
 
-    /// Sanity: when the type carries no attributes instance id, reset still marks a (minted) local
-    /// end for the activity, keyed by the token store's resolved id.
-    @Test func reset_marksLocalEnd_whenNoAttributesInstanceId() async {
+    /// When the type carries no attributes instance id, reset marks the local end under the id
+    /// stored when the app handed the activity over, and stores none for an activity it never did.
+    @Test func reset_marksLocalEndUnderStoredId_andStoresNoIdForUntrackedActivity() async {
         let tracker = LiveActivityLocalEndTracker()
         let store = FakeTokenStore()
+        _ = store.resolveInstanceId(forActivityId: "adopted-1") { "inst-adopted" }
         var config = LiveActivityConfig()
         config.registrations = [
             ActivityTypeRegistration(
                 activityIdentifier: "io.customer.livenotifications.custom",
                 attributesTypeName: "Custom",
                 startObserving: { _ in Task {} },
-                endAllActivities: { prepareLocalEnd in prepareLocalEnd("activitykit-id-2", nil) }
+                endAllActivities: { prepareLocalEnd in
+                    prepareLocalEnd("adopted-1", nil)
+                    prepareLocalEnd("untracked-1", nil)
+                }
             )
         ]
         let sdk = FakeLiveActivitiesSDK(isUserIdentified: true)
@@ -129,9 +137,7 @@ struct LiveActivitiesResetTests {
 
         await module.handleReset()
 
-        // The minted id is the one the store resolved for the activity; it must be marked local.
-        let resolved = store.resolveInstanceId(forActivityId: "activitykit-id-2") { "" }
-        #expect(!resolved.isEmpty)
-        #expect(tracker.consume(resolved) == true)
+        #expect(tracker.consume("inst-adopted") == true)
+        #expect(store.instanceId(forActivityId: "untracked-1") == nil)
     }
 }

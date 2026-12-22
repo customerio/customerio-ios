@@ -33,8 +33,9 @@ final class LiveActivityReporter: @unchecked Sendable {
     // MARK: - Lifecycle events (local operations only)
 
     /// Reports a `start`: sends both the static `attributes` object and the dynamic
-    /// `contentState` object (both nil-omitted if not encodable).
-    func reportStart(instanceUUID: String, notificationType: String, attributes: [String: Any]?, contentState: [String: Any]?) {
+    /// `contentState` object (both nil-omitted if not encodable). Returns `false` if it was dropped.
+    @discardableResult
+    func reportStart(instanceUUID: String, notificationType: String, attributes: [String: Any]?, contentState: [String: Any]?) -> Bool {
         reportLifecycle(
             eventType: LiveActivityContract.EventType.start,
             instanceUUID: instanceUUID,
@@ -55,8 +56,9 @@ final class LiveActivityReporter: @unchecked Sendable {
         )
     }
 
-    private func reportLifecycle(eventType: String, instanceUUID: String, notificationType: String, attributes: [String: Any]?, contentState: [String: Any]?) {
-        guard let deviceId = gatedDeviceId(for: "\(eventType) event") else { return }
+    @discardableResult
+    private func reportLifecycle(eventType: String, instanceUUID: String, notificationType: String, attributes: [String: Any]?, contentState: [String: Any]?) -> Bool {
+        guard let deviceId = gatedDeviceId(for: "\(eventType) event") else { return false }
         var properties: [String: Any] = [
             LiveActivityContract.Key.eventType: eventType,
             LiveActivityContract.Key.cioInstanceId: instanceUUID,
@@ -75,6 +77,7 @@ final class LiveActivityReporter: @unchecked Sendable {
             "Sent 'Live Notification Event' eventType=\(eventType) instanceUUID=\(instanceUUID) notificationType=\(notificationType)",
             "LiveActivities"
         )
+        return true
     }
 
     // MARK: - Token registration events
