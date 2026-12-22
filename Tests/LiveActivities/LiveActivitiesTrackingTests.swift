@@ -76,28 +76,30 @@ struct LiveActivitiesTrackingTests {
             module?.handOver(activity, attributes: attributes, contentState: contentState, notificationType: "io.test.order")
         }
 
-        /// The instance ids followed among everything the SDK was shown or handed. Releases the module,
-        /// which ends the stream, so this returns once every activity has been worked through.
-        func followed() async -> [String] {
+        /// Works through everything the SDK was shown or handed and returns the instance ids it followed.
+        /// `whenLeftAlone` runs right after the SDK has passed over an activity.
+        func followed(whenLeftAlone: (FakeActivity) -> Void = { _ in }) async -> [String] {
             guard let sinks else { return [] }
-            module = nil
-            return await LiveActivitiesTrackingTests.observed(sinks.candidates) {
-                sinks.trackedInstanceId($0.id, $0.serverInstanceId)
-            }
+            see(Self.last)
+            let followed = Synchronized<[String]>([])
+            await LiveActivityObservation.observeFollowed(
+                sinks.candidates,
+                trackedInstanceId: { (activity: FakeActivity) in
+                    if activity.id == Self.last.id {
+                        // Releasing the module ends the stream.
+                        module = nil
+                        return nil
+                    }
+                    let instanceId = sinks.trackedInstanceId(activity.id, activity.serverInstanceId)
+                    if instanceId == nil { whenLeftAlone(activity) }
+                    return instanceId
+                },
+                observe: { _, instanceId in followed.mutating { $0.append(instanceId) } }
+            )
+            return followed.wrappedValue
         }
-    }
 
-    private static func observed(
-        _ candidates: AsyncStream<CandidateActivity>,
-        trackedInstanceId: (FakeActivity) -> String?
-    ) async -> [String] {
-        let observed = Synchronized<[String]>([])
-        await LiveActivityObservation.observeFollowed(
-            candidates,
-            trackedInstanceId: trackedInstanceId,
-            observe: { _, instanceId in observed.mutating { $0.append(instanceId) } }
-        )
-        return observed.wrappedValue
+        private static let last = FakeActivity(id: "last")
     }
 
     // MARK: - Observing
@@ -124,23 +126,21 @@ struct LiveActivitiesTrackingTests {
         #expect(app.starts.isEmpty)
     }
 
-    /// The observer can see an activity before `start` or `adopt` has stored its id. Skipping it then
-    /// must not stop it from being followed when it is handed over.
-    @Test func observe_givenActivitySeenBeforeItWasHandedOver_expectFollowedOnce() async {
-        let candidates = AsyncStream<CandidateActivity> { continuation in
-            for _ in 0 ..< 3 {
-                continuation.yield(CandidateActivity(activity: FakeActivity(id: "activitykit-1")))
-            }
-            continuation.finish()
-        }
-        var isHandedOver = false
+    /// The observer can see an activity before `adopt` has stored its id. Passing over it then must
+    /// not stop it from being followed once it is handed over.
+    @Test func observe_givenActivityLeftAloneThenAdopted_expectFollowedOnce() async throws {
+        guard #available(iOS 16.2, *) else { return }
+        let app = App()
+        var adoptedId: String?
+        app.see(FakeActivity(id: "activitykit-1"))
 
-        let observed = await Self.observed(candidates) { _ in
-            defer { isHandedOver = true }
-            return isHandedOver ? "instance-1" : nil
-        }
+        let followed = await app.followed(whenLeftAlone: { activity in
+            adoptedId = app.adopt(activity, OrderAttributes(), .init())
+            app.see(activity)
+        })
 
-        #expect(observed == ["instance-1"])
+        #expect(try followed == [#require(adoptedId)])
+        #expect(app.starts.count == 1)
     }
 
     // MARK: - Adopting
@@ -191,6 +191,19 @@ struct LiveActivitiesTrackingTests {
         app.sdk.isUserIdentified = true
         #expect(app.adopt(activity, OrderAttributes(), .init()) == instanceId)
         #expect(app.starts.map { $0[LiveActivityContract.Key.cioInstanceId] as? String } == [instanceId])
+    }
+
+    /// `start` stamps its own id into a `CIOActivityAttribute` type, which looks like a server's id.
+    @Test func adopt_givenIdInAttributesButStartDropped_expectStartReported() throws {
+        guard #available(iOS 16.2, *) else { return }
+        let app = App(identified: false)
+        let activity = FakeActivity(id: "activitykit-1")
+        let instanceId = try #require(app.adopt(activity, ServerStartableAttributes(), .init()))
+        #expect(app.starts.isEmpty)
+
+        app.sdk.isUserIdentified = true
+        #expect(app.adopt(activity, ServerStartableAttributes(cioInstanceId: instanceId), .init()) == instanceId)
+        #expect(app.starts.count == 1)
     }
 
     /// Earlier versions stored an id for every activity they observed, without reporting a start.

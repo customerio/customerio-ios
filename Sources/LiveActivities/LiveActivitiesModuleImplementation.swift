@@ -217,7 +217,8 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
 
     /// The part of `adopt` that doesn't need a real `Activity`, so tests can drive it. Returns the
     /// activity's instance id: the stored one, else the server's (`cioInstanceId`), else a new one.
-    /// The server already knows an activity that carries its id, so only the others report a start.
+    /// An activity that carries an id came from the server or from `start`, so Customer.io already has
+    /// its start unless that one was dropped.
     @available(iOS 16.2, *)
     func handOver<Attributes: ActivityAttributes>(
         _ activity: some Identifiable<String>,
@@ -229,7 +230,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) {
             serverId.isEmpty ? ULID.generate() : serverId
         }
-        if serverId.isEmpty {
+        if serverId.isEmpty || registrar.isStartDropped(instanceUUID: id) {
             registrar.reportStart(
                 instanceUUID: id,
                 notificationType: notificationType,
