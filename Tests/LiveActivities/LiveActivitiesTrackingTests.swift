@@ -136,7 +136,6 @@ struct LiveActivitiesTrackingTests {
 
         let followed = await app.followed(whenLeftAlone: { activity in
             adoptedId = app.adopt(activity, OrderAttributes(), .init())
-            app.see(activity)
         })
 
         #expect(try followed == [#require(adoptedId)])
