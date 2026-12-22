@@ -88,8 +88,4 @@ class EventTypesRegistryTest: UnitTest {
         XCTAssertTrue(allTypes.contains { $0 == PushSetupStatusChangedEvent.self })
         XCTAssertTrue(allTypes.contains { $0 == NewSubscriptionEvent.self })
     }
-
-    func test_temporary_failsOnPurpose() {
-        XCTFail("Temporary: checks how long CI takes to finish after a failed test")
-    }
 }
