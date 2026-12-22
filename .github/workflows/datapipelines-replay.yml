@@ -46,6 +46,7 @@ jobs:
       mode: ${{ steps.decide.outputs.mode }}
       reps: ${{ steps.decide.outputs.reps }}
       timeout: ${{ steps.decide.outputs.timeout }}
+      replay-timeout: ${{ steps.decide.outputs.replay-timeout }}
     steps:
       - name: Decide whether and how to replay
         id: decide
@@ -68,7 +69,9 @@ jobs:
             race) reps=200 timeout=180 ;;
             *) echo "::error::Unknown mode: $mode"; exit 1 ;;
           esac
-          { echo "mode=$mode"; echo "reps=$reps"; echo "timeout=$timeout"; } >> "$GITHUB_OUTPUT"
+          # The replay step stops 10 minutes before the job does, so the job ends on its own and keeps
+          # its log: a job cancelled at its own limit loses it.
+          { echo "mode=$mode"; echo "reps=$reps"; echo "timeout=$timeout"; echo "replay-timeout=$((timeout - 10))"; } >> "$GITHUB_OUTPUT"
           if [ "$HAS_KEY" != "true" ]; then
             echo "::notice::Harness key unavailable (fork, bot, or secret not configured): skipping replay."
             echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
@@ -176,13 +179,24 @@ jobs:
       # ci-local.sh keeps the build and run output in a file and prints only the gate's public.log.
       - name: Replay every scenario
         if: env.MODE != 'race'
+        timeout-minutes: ${{ fromJSON(needs.detect.outputs.replay-timeout) }}
         env:
           SHA: ${{ steps.pin.outputs.sha }}
           CIO_DATAPIPELINES_SIMULATORS: ${{ steps.simulators.outputs.list }}
           CIO_DATAPIPELINES_DERIVED_DATA: ${{ runner.temp }}/derived-data
         run: |
+          # run.sh notes each phase and each run (names, timings, exit status) in progress.log;
+          # following it here shows where a slow or stuck replay is.
+          progress="$RUNNER_TEMP/replay/run/progress.log"
+          mkdir -p "$(dirname "$progress")" && : > "$progress"
+          tail -n +1 -f "$progress" &
+          follower=$!
+          code=0
           CIO_DATAPIPELINES_REPS="$REPS" scripts/datapipelines-replay/ci-local.sh \
-            --harness-repo "$GITHUB_WORKSPACE/.harness" --harness-ref "$SHA" --out "$RUNNER_TEMP/replay"
+            --harness-repo "$GITHUB_WORKSPACE/.harness" --harness-ref "$SHA" --out "$RUNNER_TEMP/replay" || code=$?
+          sleep 1
+          kill "$follower" 2> /dev/null || true
+          exit "$code"
 
       # ci-local.sh gates every scenario, so a subset would read as missing ones. The race-prone set
       # gets a scenarios directory of its own and goes through run.sh, whose output stays in a file.
@@ -233,6 +247,7 @@ jobs:
 
       - name: Delete simulators
         if: always() && steps.simulators.outputs.list != ''
+        timeout-minutes: 3
         env:
           SIMULATORS: ${{ steps.simulators.outputs.list }}
         run: |

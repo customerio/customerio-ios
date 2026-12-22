@@ -93,6 +93,10 @@ mkdir -p "$out" && out=$(cd "$out" && pwd)
 # This script's own output from the last run
 rm -rf "$out/results" "$out/gate" "$out/logs"
 mkdir -p "$out/results" "$out/logs"
+# One line per phase and per run (names, timings and exit status only), for a caller to follow live
+progress=$out/progress.log
+: > "$progress"
+note() { echo "$(date -u +%H:%M:%S) $*" >> "$progress"; }
 
 cd "$repo"
 build() {
@@ -102,11 +106,15 @@ build() {
 if [ -z "${CIO_DATAPIPELINES_SKIP_BUILD:-}" ]; then
   # Xcode sometimes loses a resource bundle's Info.plist task context between builds; a second build
   # finds it again. Any other failure is real.
+  note "build: started"
+  build_started=$SECONDS
   if ! build && ! { grep -q 'failed to deserialize Info.plist task context' "$out/build.log" && build; }; then
+    note "build: failed after $((SECONDS - build_started))s"
     grep -E 'error:' "$out/build.log" | sort -u | head -10
     echo "BUILD FAILED (log: $out/build.log)"
     exit 3
   fi
+  note "build: done in $((SECONDS - build_started))s"
 fi
 
 # The xctest agent the simulator runtime ships, and the bundle the build made
@@ -137,9 +145,11 @@ for simulator in "${simulators[@]}"; do
   xcrun simctl boot "$simulator" > /dev/null 2>&1 || { echo "CANNOT LAUNCH TESTS: could not boot simulator $simulator" >&2; exit 3; }
   booted_here+=("$simulator")
 done
+note "simulators: waiting for ${#simulators[@]} to finish booting"
 for simulator in "${simulators[@]}"; do
   xcrun simctl bootstatus "$simulator" > /dev/null 2>&1
 done
+note "simulators: booted"
 
 # One test process in the booted simulator: the test environment goes through SIMCTL_CHILD_
 spawn_tests() {
@@ -158,7 +168,14 @@ spawn_tests() {
 
 failed=()
 if [ -z "${CIO_DATAPIPELINES_SKIP_SELF_TESTS:-}" ]; then
-  spawn_tests "${simulators[0]}" ScenarioTests.ReplayFileSelfTests > "$out/logs/self-tests.log" 2>&1 || failed+=("self-tests")
+  note "self-tests: started"
+  self_tests_started=$SECONDS
+  if spawn_tests "${simulators[0]}" ScenarioTests.ReplayFileSelfTests > "$out/logs/self-tests.log" 2>&1; then
+    note "self-tests: ok in $((SECONDS - self_tests_started))s"
+  else
+    failed+=("self-tests")
+    note "self-tests: failed in $((SECONDS - self_tests_started))s"
+  fi
 fi
 
 # This suite's scenarios, as the tests discover them: module datapipelines, platform ios or any, in
@@ -228,9 +245,16 @@ for ((worker = 0; worker < count; worker++)); do
   (
     for ((index = worker; index < ${#runs[@]}; index += count)); do
       set -- ${runs[$index]}
-      spawn_tests "${simulators[$worker]}" ScenarioTests.ReplayFileTests \
+      note "$1 rep $2: started on simulator $((worker + 1))"
+      run_started=$SECONDS
+      if spawn_tests "${simulators[$worker]}" ScenarioTests.ReplayFileTests \
         SIMCTL_CHILD_CIO_DATAPIPELINES_ONLY="$1" SIMCTL_CHILD_CIO_DATAPIPELINES_REP="$2" SIMCTL_CHILD_CIO_DATAPIPELINES_REPS="$reps" \
-        > "$out/logs/$1-$2.log" 2>&1 || echo "$1 rep $2" >> "$out/logs/failed-$worker.txt"
+        > "$out/logs/$1-$2.log" 2>&1; then
+        note "$1 rep $2: ok in $((SECONDS - run_started))s"
+      else
+        echo "$1 rep $2" >> "$out/logs/failed-$worker.txt"
+        note "$1 rep $2: test process failed in $((SECONDS - run_started))s"
+      fi
     done
   ) &
 done
