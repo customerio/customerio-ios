@@ -169,9 +169,15 @@ private final class ThreadRecorder: @unchecked Sendable {
 
 /// Gives each manager its own engine mock, as production gives each its own `EngineWeb`.
 private final class FreshEngineWebProvider: EngineWebProvider {
+    private let lock = NSLock()
+    // Weak, so the provider doesn't keep a released manager alive through its engine's delegate.
+    private weak var _lastEngine: EngineWebInstanceMock?
+    var lastEngine: EngineWebInstanceMock? { lock.withLock { _lastEngine } }
+
     func getEngineWebInstance(configuration: EngineWebConfiguration, state: InAppMessageState, message: Message) -> any EngineWebInstance {
         let engine = EngineWebInstanceMock()
         engine.underlyingView = UIView()
+        lock.withLock { _lastEngine = engine }
         return engine
     }
 }
@@ -472,6 +478,9 @@ class InlineMessageTeardownTest: IntegrationTest {
         try? await Task.sleep(nanoseconds: 500000000)
         XCTAssertEqual(dismissCount, 0)
         let engine = view?.inlineMessageManager?.engine as? EngineWebInstanceMock
+        if view != nil, engine == nil {
+            XCTFail("The view on screen has no engine mock, so its cleanup can't be counted")
+        }
         return Counts(
             engine: engine,
             cleanEngineWeb: engine?.cleanEngineWebCallsCount ?? 0,
@@ -489,6 +498,10 @@ class InlineMessageTeardownTest: IntegrationTest {
 
         XCTAssertEqual(dismissCount, 1, "dismissMessage dispatched for the inline message", file: file, line: line)
         XCTAssertEqual(globalEventListener.messageDismissedCallsCount, 1, "messageDismissed listener calls", file: file, line: line)
+        if let engine = baseline.engine {
+            // A manager created after the baseline would make the counted engine a replaced one, whose cleanup isn't teardown's.
+            XCTAssertTrue(engineWebProvider.lastEngine === engine, "the baseline engine is the last one created", file: file, line: line)
+        }
         XCTAssertEqual((baseline.engine?.cleanEngineWebCallsCount ?? 0) - baseline.cleanEngineWeb, 1, "engine cleanup after the dismissal", file: file, line: line)
         XCTAssertEqual(gistProviderMock.fetchUserMessagesFromRemoteQueueCallsCount - baseline.refetch, 1, "queue refetch after the dismissal", file: file, line: line)
     }
