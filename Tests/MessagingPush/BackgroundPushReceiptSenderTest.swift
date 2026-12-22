@@ -13,20 +13,35 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
 
     /// Holds the first request open until the test completes it. Later requests succeed.
     private final class HeldFirstRequest {
+        typealias Completion = (Result<Void, BackgroundDeliveryHttpError>) -> Void
+
         let inFlight: XCTestExpectation
         let deliveryIDs = Synchronized<[String]>([])
-        let completion = Synchronized<((Result<Void, BackgroundDeliveryHttpError>) -> Void)?>(nil)
+        private let state = Synchronized<(done: Completion?, result: Result<Void, BackgroundDeliveryHttpError>?)>((nil, nil))
 
         init(inFlight: XCTestExpectation) {
             self.inFlight = inFlight
         }
 
+        /// A request arriving after `complete` gets its result at once: a test whose wait ran out fails rather than hangs.
+        func hold(_ done: @escaping Completion) {
+            let result = state.mutating { s in
+                s.done = done
+                return s.result
+            }
+            if let result { done(result) }
+        }
+
         func complete(_ result: Result<Void, BackgroundDeliveryHttpError>) {
-            completion.wrappedValue?(result)
+            let done = state.mutating { s in
+                s.result = result
+                return s.done
+            }
+            done?(result)
         }
     }
 
-    /// Sending runs at utility priority, which can take several seconds to start on a busy CI machine.
+    /// Generous: the send has taken over 20 seconds to reach the client, against milliseconds normally.
     private let sendTimeout: TimeInterval = 30
 
     private func holdFirstRequest(of client: BackgroundDeliveryHttpClientMock) -> HeldFirstRequest {
@@ -37,7 +52,7 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
                 return ids.count == 1
             }
             if first {
-                held.completion.wrappedValue = done
+                held.hold(done)
                 held.inFlight.fulfill()
             } else {
                 done(.success(()))
