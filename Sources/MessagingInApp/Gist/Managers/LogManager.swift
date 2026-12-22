@@ -58,26 +58,34 @@ class LogManager {
     }
 
     func updateInboxMessageOpened(state: InAppMessageState, queueId: String, opened: Bool, completionHandler: @escaping (Result<Void, Error>) -> Void) {
+        // Saved before the request, so a 304 poll while it's in flight keeps the new status.
+        let previous = inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
+        let rollBack = { [inboxMessageCache] in
+            inboxMessageCache.replaceOpenedStatus(queueId: queueId, expected: opened, with: previous)
+        }
         do {
             try gistQueueNetwork.request(
                 state: state,
                 request: LogEndpoint.updateInboxMessageOpened(queueId: queueId, opened: opened),
-                completionHandler: { [weak self] response in
+                completionHandler: { [inboxMessageCache] response in
                     switch response {
                     case .success(let (_, response)):
                         if response.statusCode == 200 {
-                            // Save opened status locally for cached responses only after successful update
-                            self?.inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
+                            // A 200 poll during the request may have cleared the saved opened status.
+                            inboxMessageCache.replaceOpenedStatus(queueId: queueId, expected: nil, with: opened)
                             completionHandler(.success(()))
                         } else {
+                            rollBack()
                             completionHandler(.failure(GistNetworkError.requestFailed))
                         }
                     case .failure(let error):
+                        rollBack()
                         completionHandler(.failure(error))
                     }
                 }
             )
         } catch {
+            rollBack()
             completionHandler(.failure(error))
         }
     }

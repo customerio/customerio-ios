@@ -359,6 +359,36 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "q1"))
     }
 
+    func test_fetchUserQueue_givenNotModifiedWhileOpenRequestInFlight_expectOpenedUntilRequestFails() async {
+        let user = InAppMessageState(userId: "user-a")
+        stubResponse(statusCode: 200, body: body)
+        _ = await fetchUserQueue(state: user)
+
+        let finishOpenRequest = startOpenRequest("q1", state: user)
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+        XCTAssertEqual(dispatchedInboxOpened.last, [true])
+
+        finishOpenRequest(500)
+        _ = await fetchUserQueue(state: user)
+        XCTAssertEqual(dispatchedInboxOpened.last, [false])
+    }
+
+    // The queue fetch's 200 clears the opened status that was saved when the mark-as-opened request was sent. That
+    // request therefore saves the status again when it succeeds.
+    func test_fetchUserQueue_givenResponseWhileOpenRequestInFlight_expectOpenedReplayedAfterRequestSucceeds() async {
+        let user = InAppMessageState(userId: "user-a")
+        let finishOpenRequest = startOpenRequest("q1", state: user)
+        stubResponse(statusCode: 200, body: body)
+        _ = await fetchUserQueue(state: user)
+        finishOpenRequest(200)
+
+        stubResponse(statusCode: 304, body: Data())
+        _ = await fetchUserQueue(state: user)
+
+        XCTAssertEqual(dispatchedInboxOpened.last, [true])
+    }
+
     // The server answers 304 from what it last sent the user, not from what this device cached.
     func test_fetchUserQueue_givenSseBeforeAnyCachedResponseThenNotModified_expectSseMessagesReplayed() async {
         let user = InAppMessageState(userId: "user-a")
@@ -623,6 +653,17 @@ class QueueManagerCachedResponseTest: UnitTest {
 
     private func inAppJson(_ queueId: String, persistent: Bool = false) -> String {
         #"{"queueId":"\#(queueId)","priority":1,"messageId":"m-\#(queueId)","properties":{"gist":{"persistent":\#(persistent)}}}"#
+    }
+
+    /// Sends a mark-as-opened request and returns a closure that completes it with a status code.
+    private func startOpenRequest(_ queueId: String, state: InAppMessageState) -> (Int) -> Void {
+        var complete: ((Result<GistNetworkResponse, Error>) -> Void)?
+        gistQueueNetworkMock.requestClosure = { _, _, completionHandler in complete = completionHandler }
+        logManager.updateInboxMessageOpened(state: state, queueId: queueId, opened: true) { _ in }
+        return { statusCode in
+            let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+            complete?(.success((Data(), response)))
+        }
     }
 
     /// Caches `list` as an SSE stream opened for `user` delivers it, while `user` is current.

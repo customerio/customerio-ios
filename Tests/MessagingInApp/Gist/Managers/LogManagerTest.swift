@@ -170,6 +170,28 @@ class LogManagerTest: UnitTest {
         wait(for: [expectation2], timeout: 1.0)
     }
 
+    // MARK: - updateInboxMessageOpened Overlapping Requests Tests
+
+    func test_updateInboxMessageOpened_givenOlderRequestFails_expectNewerStatusKept() {
+        assertNewerStatusKept(whenOlderRequestReturns: 500)
+    }
+
+    func test_updateInboxMessageOpened_givenOlderRequestSucceeds_expectNewerStatusKept() {
+        assertNewerStatusKept(whenOlderRequestReturns: 200)
+    }
+
+    private func assertNewerStatusKept(whenOlderRequestReturns statusCode: Int, file: StaticString = #filePath, line: UInt = #line) {
+        var completions: [(Result<GistNetworkResponse, Error>) -> Void] = []
+        gistQueueNetworkMock.requestClosure = { _, _, completionHandler in completions.append(completionHandler) }
+
+        logManager.updateInboxMessageOpened(state: state, queueId: "queue-1", opened: true) { _ in }
+        logManager.updateInboxMessageOpened(state: state, queueId: "queue-1", opened: false) { _ in }
+        let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+        completions.first?(.success((Data(), response)))
+
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), false, file: file, line: line)
+    }
+
     // MARK: - markInboxMessageDeleted Success Tests
 
     func test_markInboxMessageDeleted_givenSuccessResponse_expectCacheCleared() {

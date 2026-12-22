@@ -29,12 +29,26 @@ class InboxMessageCacheManager {
     /// - Parameters:
     ///   - queueId: The unique identifier for the inbox message
     ///   - opened: The opened status to cache
-    func saveOpenedStatus(queueId: String, opened: Bool) {
+    /// - Returns: The previously cached status, or nil if there was none
+    @discardableResult
+    func saveOpenedStatus(queueId: String, opened: Bool) -> Bool? {
         lock.lock()
         defer { lock.unlock() }
 
         var statusDict = getAllOpenedStatuses()
-        statusDict[queueId] = opened
+        let previous = statusDict.updateValue(opened, forKey: queueId)
+        setAllOpenedStatuses(statusDict)
+        return previous
+    }
+
+    /// Swaps the cached opened status for `status`, only if it is still `expected` (nil means not cached).
+    func replaceOpenedStatus(queueId: String, expected: Bool?, with status: Bool?) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        var statusDict = getAllOpenedStatuses()
+        guard statusDict[queueId] == expected else { return }
+        statusDict[queueId] = status
         setAllOpenedStatuses(statusDict)
     }
 
