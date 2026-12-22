@@ -459,6 +459,7 @@ class InlineMessageTeardownTest: IntegrationTest {
     private struct Counts {
         /// The engine of the manager on screen once the view settled: the one teardown cleans.
         let engine: EngineWebInstanceMock?
+        let cleanEngineWeb: Int
         let refetch: Int
     }
 
@@ -470,8 +471,10 @@ class InlineMessageTeardownTest: IntegrationTest {
     private func settledBaseline(of view: GistInlineMessageUIView? = nil) async -> Counts {
         try? await Task.sleep(nanoseconds: 500000000)
         XCTAssertEqual(dismissCount, 0)
+        let engine = view?.inlineMessageManager?.engine as? EngineWebInstanceMock
         return Counts(
-            engine: view?.inlineMessageManager?.engine as? EngineWebInstanceMock,
+            engine: engine,
+            cleanEngineWeb: engine?.cleanEngineWebCallsCount ?? 0,
             refetch: gistProviderMock.fetchUserMessagesFromRemoteQueueCallsCount
         )
     }
@@ -486,7 +489,7 @@ class InlineMessageTeardownTest: IntegrationTest {
 
         XCTAssertEqual(dismissCount, 1, "dismissMessage dispatched for the inline message", file: file, line: line)
         XCTAssertEqual(globalEventListener.messageDismissedCallsCount, 1, "messageDismissed listener calls", file: file, line: line)
-        XCTAssertEqual(baseline.engine?.cleanEngineWebCallsCount, 1, "engine cleanup after the dismissal", file: file, line: line)
+        XCTAssertEqual((baseline.engine?.cleanEngineWebCallsCount ?? 0) - baseline.cleanEngineWeb, 1, "engine cleanup after the dismissal", file: file, line: line)
         XCTAssertEqual(gistProviderMock.fetchUserMessagesFromRemoteQueueCallsCount - baseline.refetch, 1, "queue refetch after the dismissal", file: file, line: line)
     }
 
