@@ -69,30 +69,21 @@ class EngineWebNavigationPolicyTests: XCTestCase {
     }
 }
 
-/// Drives the real `WKNavigationDelegate` method, so the wiring (the frame lookup, the decision
-/// handler) is covered and not only the predicate above.
+/// Drives the real `WKNavigationDelegate` method, so the wiring (the URL lookup, the decision
+/// handler) is covered and not only the predicate above. Only the new-window case (no target frame)
+/// is driven here: a `WKFrameInfo` subclass built outside WebKit crashes the test process, so the
+/// main-frame/subframe split is covered by the predicate tests.
 class EngineWebNavigationDelegateTests: IntegrationTest {
-    private final class FakeFrame: WKFrameInfo {
-        private let main: Bool
-        init(isMainFrame: Bool) {
-            self.main = isMainFrame
-            super.init()
-        }
-
-        override var isMainFrame: Bool { main }
-    }
-
+    /// A new-window navigation: no target frame.
     private final class FakeNavigationAction: WKNavigationAction {
         private let urlRequest: URLRequest
-        private let frame: WKFrameInfo?
-        init(url: String, targetFrame: WKFrameInfo?) {
+        init(url: String) {
             self.urlRequest = URLRequest(url: URL(string: url)!)
-            self.frame = targetFrame
             super.init()
         }
 
         override var request: URLRequest { urlRequest }
-        override var targetFrame: WKFrameInfo? { frame }
+        override var targetFrame: WKFrameInfo? { nil }
     }
 
     private var engine: EngineWeb!
@@ -123,34 +114,24 @@ class EngineWebNavigationDelegateTests: IntegrationTest {
     }
 
     @MainActor
-    private func decision(for url: String, targetFrame: WKFrameInfo?) -> WKNavigationActionPolicy? {
+    private func decision(for url: String) -> WKNavigationActionPolicy? {
         makeEngine()
         var result: WKNavigationActionPolicy?
         engine.webView(
             engine.webView,
-            decidePolicyFor: FakeNavigationAction(url: url, targetFrame: targetFrame)
+            decidePolicyFor: FakeNavigationAction(url: url)
         ) { result = $0 }
         return result
     }
 
     @MainActor
-    func test_decidePolicyFor_givenMainFrameLinkToOtherSite_expectCancelled() {
-        XCTAssertEqual(decision(for: "https://example.com/", targetFrame: FakeFrame(isMainFrame: true)), .cancel)
-    }
-
-    @MainActor
     func test_decidePolicyFor_givenNewWindowToOtherSite_expectCancelled() {
-        XCTAssertEqual(decision(for: "https://example.com/", targetFrame: nil), .cancel)
+        XCTAssertEqual(decision(for: "https://example.com/"), .cancel)
     }
 
     @MainActor
-    func test_decidePolicyFor_givenRendererLoad_expectAllowed() {
-        XCTAssertEqual(decision(for: "https://renderer.gist.build/3.0/index.html", targetFrame: FakeFrame(isMainFrame: true)), .allow)
-        XCTAssertEqual(decision(for: "https://code.gist.build/renderer/0.9.4/index.html", targetFrame: FakeFrame(isMainFrame: true)), .allow)
-    }
-
-    @MainActor
-    func test_decidePolicyFor_givenSubframeLoad_expectAllowed() {
-        XCTAssertEqual(decision(for: "https://example.com/", targetFrame: FakeFrame(isMainFrame: false)), .allow)
+    func test_decidePolicyFor_givenNewWindowToRenderer_expectAllowed() {
+        XCTAssertEqual(decision(for: "https://renderer.gist.build/3.0/index.html"), .allow)
+        XCTAssertEqual(decision(for: "https://code.gist.build/renderer/0.9.4/index.html"), .allow)
     }
 }
