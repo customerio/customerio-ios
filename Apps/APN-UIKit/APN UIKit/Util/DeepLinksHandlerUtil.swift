@@ -72,7 +72,8 @@ extension AppDeepLinksHandlerUtil {
     func handleUniversalLinkDeepLink(_ url: URL) -> Bool {
         guard doesMatchUniversalLink(url) else { return false }
 
-        let userInfo = ["linkType": "Universal link", "link": url.path]
+        // The query tells push carousel cards apart, as they share the one universal link path.
+        let userInfo = ["linkType": "Universal link", "link": url.query.map { "\(url.path)?\($0)" } ?? url.path]
         if let _ = storage.userEmailId {
             post(name: .showDeepLinkScreenOnDashboard, userInfo: userInfo)
         } else {

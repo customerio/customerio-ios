@@ -5,6 +5,30 @@ public enum CioMessagingPush.AppDelegateSwizzler {
 	public fun func swizzleDidRegisterForRemoteNotifications(of appDelegate: UIApplicationDelegate?, handler: @escaping (UIApplication, Data) -> Unit);
 	public fun func swizzleDidFailToRegisterForRemoteNotifications(of appDelegate: UIApplicationDelegate?, handler: @escaping (UIApplication, Error) -> Unit);
 }
+public open class CioMessagingPush.CioNotificationCenterDelegate {
+	public fun init(messagingPush: MessagingPushInstance, config: ConfigInstance?, wrappedDelegate: UNUserNotificationCenterDelegate?);
+	public open fun func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Unit);
+	public open fun func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Unit);
+	public open fun func userNotificationCenter(_ center: UNUserNotificationCenter, openSettingsFor notification: UNNotification?);
+}
+public open class CioMessagingPush.CioProviderAgnosticAppDelegate {
+	public final val messagingPush: any MessagingPushInstance;
+	public final val logger: any Logger;
+	public var implementedOptionalMethods: Set<Selector>;
+	public var config: (() -> MessagingPushConfigOptions)?;
+	public fun override convenience init();
+	public fun init(messagingPush: MessagingPushInstance, appDelegate: CioAppDelegateType? = nil, config: ConfigInstance? = nil, logger: Logger);
+	public open fun func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: List<UIApplication.LaunchOptionsKey: Any>?) -> Boolean;
+	public open fun func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data);
+	public open fun func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error);
+	public fun override func conforms(to aProtocol: Protocol) -> Boolean;
+	public fun override func responds(to aSelector: Selector!) -> Boolean;
+	public fun override func forwardingTarget(for aSelector: Selector!) -> Any?;
+}
+public extension CioMessagingPush.CioProviderAgnosticAppDelegate {
+	public open fun func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping (List<any UIUserActivityRestoring>?) -> Unit) -> Boolean;
+	public open fun func application(_ app: UIApplication, open url: URL, options: List<UIApplication.OpenURLOptionsKey: Any> = List<:>) -> Boolean;
+}
 public final class CioMessagingPush.CustomerIOBackgroundPush {
 	public final val deliveryID: String;
 	public final val deliveryToken: String;
@@ -32,6 +56,8 @@ public extension CioMessagingPush.MessagingPush {
 	public var wrapperBackgroundPushHandler: ((CustomerIOBackgroundPush, @escaping (UIBackgroundFetchResult) -> ()) -> Boolean)?;
 	public final val registeredTokenCount: Synchronized<Int>;
 	public fun func handleBackgroundPush(userInfo: List<AnyHashable: Any>) -> CustomerIOBackgroundPushResult;
+	public fun func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String);
+	public fun func pushCarouselSelection(forRequestIdentifier requestIdentifier: String, userInfo: List<AnyHashable: Any>) -> PushCarouselSelection?;
 	public fun func didFailToRegisterForRemoteNotifications(error: Error);
 	public fun func reportPushSetupFailure(_ status: PushSetupStatus);
 	public fun func isNetworkError(_ error: Error) -> Boolean;
@@ -64,12 +90,32 @@ public interface CioMessagingPush.MessagingPushInstance {
 	public fun func registerDeviceToken(_ deviceToken: String);
 	public fun func deleteDeviceToken();
 	public fun func trackMetric(deliveryID: String, event: Metric, deviceToken: String);
+	public fun func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String);
 	public fun func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Unit) -> Boolean;
 	public fun func serviceExtensionTimeWillExpire();
+}
+public extension CioMessagingPush.MessagingPushInstance {
+	public fun func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String);
 }
 public final class CioMessagingPush.PushAttachment {
 	public final val identifier: String;
 	public final val localFileUrl: URL;
+}
+public final class CioMessagingPush.PushCarousel {
+	public final val category: String;
+	public final val cards: List<PushCarousel.Card>;
+	public fun func attachmentIdentifier(forCard index: Int) -> String;
+	public fun func isCardAttachment(_ identifier: String) -> Boolean;
+	public fun init?(userInfo: List<AnyHashable: Any>);
+}
+public final class CioMessagingPush.PushCarouselAppGroup {
+	public var isSharedWithApp: Boolean;
+	public fun init?(appGroupId: String);
+	public fun func save(cardId: String, forRequestIdentifier requestIdentifier: String, userInfo: List<AnyHashable: Any>) throws;
+}
+public final class CioMessagingPush.PushCarouselSelection {
+	public final val cardId: String;
+	public final val deepLink: URL?;
 }
 public interface CioMessagingPush.PushNotification {
 	public var pushId: String;

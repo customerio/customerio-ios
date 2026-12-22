@@ -62,6 +62,17 @@ class DataPipelineEventBustTests: IntegrationTest {
         )
     }
 
+    func testSubscribeToJourneyEvents_givenPushCarouselCardOpened_expectCardIdSentAsActionName() async {
+        await eventBusHandler.postEventAndWait(
+            TrackMetricEvent(deliveryID: "delivery-1", event: Metric.opened.rawValue, deviceToken: "token-1", params: ["actionName": "p-2"])
+        )
+
+        let properties = (outputReader.lastEvent as? TrackEvent)?.properties?.dictionaryValue ?? [:]
+        XCTAssertEqual(properties["metric"] as? String, "opened")
+        XCTAssertEqual(properties["deliveryId"] as? String, "delivery-1")
+        XCTAssertEqual(properties["actionName"] as? String, "p-2")
+    }
+
     func testSubscribeToJourneyEvents_DataPipelineHandlesTrackGeofenceMetricEvent_enter() async {
         let givenGeofenceId = String.random
         let capturedAt = Date(timeIntervalSince1970: 1700000000)
