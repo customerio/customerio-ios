@@ -35,18 +35,21 @@ struct LiveActivityObservationSinks: Sendable {
     /// alone: no id, tokens or end are recorded for it.
     let trackedInstanceId: @Sendable (_ activityId: String, _ attributesInstanceId: String?) -> String?
 
-    /// Yields each activity `start` or `adopt` hands over, once its id is stored, so the bridge
-    /// follows it even if it saw the activity first and left it alone, or the activity is already
-    /// gone from `Activity.activities`.
-    let handedOver: AsyncStream<HandedOverActivity>
+    /// Every activity of this type the SDK might follow: the ones the bridge sees through ActivityKit
+    /// and passes to `onCandidate`, and the ones `start` and `adopt` hand over once their id is stored.
+    /// One activity can come through several times, so one left alone at first is followed after it is
+    /// handed over.
+    let candidates: AsyncStream<CandidateActivity>
+
+    /// Adds an activity to `candidates`.
+    let onCandidate: @Sendable (CandidateActivity) -> Void
 
     /// Drops the `Activity.id` → instance id mapping when the activity reaches a terminal state.
     let clearInstanceIdMapping: @Sendable (_ activityId: String) -> Void
 }
 
-/// An `Activity` handed to the observer, type-erased so one signal serves every registered type;
-/// each type's bridge keeps the ones of its own type.
-struct HandedOverActivity: @unchecked Sendable {
+/// An `Activity` on its way to its type's bridge, type-erased because the observer isn't generic.
+struct CandidateActivity: @unchecked Sendable {
     let activity: Any
 }
 

@@ -412,7 +412,7 @@ class LiveActivitiesViewController: BaseViewController {
                 estimatedArrival: EpochSecondsDate(Date().addingTimeInterval(1800))
             )
             let content = ActivityContent(state: state, staleDate: nil)
-            let activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
+            let activity = try Activity.request(attributes: attributes, content: content, pushType: .token)
             guard let adopted = CustomerIO.liveActivities.adopt(activity) else {
                 // adopt returned nil = module not initialized: don't leave the just-created system
                 // activity orphaned, and don't flip the UI to "End Adopted" with no handle to end.

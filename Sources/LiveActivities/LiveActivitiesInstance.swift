@@ -69,10 +69,14 @@ public protocol LiveActivitiesInstance: AnyObject {
         relevanceScore: Double
     ) throws -> CIOLiveActivity<Attributes>?
 
-    /// Hand over an activity your app created directly with ActivityKit, so the SDK follows it and
-    /// you can drive `update`/`end` through the returned handle — only `end` is reported; `update`
-    /// applies locally and is not reported. The SDK reports a `start` for it, unless it already
-    /// knows the activity (one Customer.io started by push, or one already handed over).
+    /// Hand over an activity your app created directly with ActivityKit, so the SDK follows it: it
+    /// reports a `start`, registers the push token, and reports the `end` when you end it through the
+    /// returned handle or the user swipes it away. The handle's `update` applies locally and is not
+    /// reported. An activity Customer.io already has a `start` for (one it started by push, or one you
+    /// already handed over) doesn't get a second one.
+    ///
+    /// Like `start`, this needs an identified user and a registered device token to report anything.
+    /// If either is missing, adopt the activity again once both are there.
     ///
     /// Call it as soon as you create the activity: one your app starts with ActivityKit and never
     /// hands over is not followed, so no `start`, push tokens or `end` are recorded for it.
@@ -81,9 +85,9 @@ public protocol LiveActivitiesInstance: AnyObject {
     /// unregistered type has no identifier the backend can match, so there is no meaningful `end`
     /// to report and `nil` is returned.
     ///
-    /// - Returns: A handle, or `nil` when the module isn't initialized or `Attributes` wasn't
-    ///   registered (both logged, never thrown) — so the caller can end the just-created activity
-    ///   rather than leaking it.
+    /// - Returns: A handle, or `nil` when the module isn't initialized, `Attributes` wasn't
+    ///   registered, or the activity has already ended (all logged, never thrown) — so the caller can
+    ///   end the just-created activity rather than leaking it.
     @available(iOS 16.2, *)
     @discardableResult
     func adopt<Attributes: ActivityAttributes>(_ activity: Activity<Attributes>) -> CIOLiveActivity<Attributes>?

@@ -123,13 +123,13 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         // Mint (and persist) the correlation id keyed by the system Activity.id, so the observer and
         // relaunch recovery resolve the identical id.
         let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
-        reporter.reportStart(
+        registrar.reportStart(
             instanceUUID: id,
             notificationType: notificationType,
             attributes: LiveActivityReporter.encode(attributes),
             contentState: LiveActivityReporter.encode(contentState)
         )
-        observer.follow(activity)
+        observer.follow(activity, notificationType: notificationType)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -170,13 +170,13 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             pushType: .token
         )
         _ = tokenStorage.resolveInstanceId(forActivityId: activity.id) { id }
-        reporter.reportStart(
+        registrar.reportStart(
             instanceUUID: id,
             notificationType: notificationType,
             attributes: LiveActivityReporter.encode(attributes),
             contentState: LiveActivityReporter.encode(contentState)
         )
-        observer.follow(activity)
+        observer.follow(activity, notificationType: notificationType)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -187,18 +187,6 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         )
     }
 
-    /// Hand over an activity your app created directly with ActivityKit, so the SDK follows it and
-    /// you can drive `update`/`end` through the returned handle — only `end` is reported; `update`
-    /// applies locally and is not reported. The SDK reports a `start` for it, unless it already
-    /// knows the activity (one Customer.io started by push, or one already handed over). Activities
-    /// your app starts with ActivityKit and never hands over are not followed: no `start`, tokens or
-    /// `end` are recorded for them.
-    ///
-    /// `Attributes` must have been registered via `LiveActivityConfigBuilder.register`; an
-    /// unregistered type returns `nil` (logged, not thrown), matching `start`. Reporting an `end`
-    /// for an unregistered type would have to invent a `notificationType` the backend cannot match,
-    /// so there is nothing meaningful to hand back. An activity that has already ended also returns
-    /// `nil`: there is nothing left to follow, and its start would arrive after its end.
     @available(iOS 16.2, *)
     @discardableResult
     func adopt<Attributes: ActivityAttributes>(_ activity: Activity<Attributes>) -> CIOLiveActivity<Attributes>? {
@@ -206,17 +194,17 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             sdk.logger.liveActivityTypeNotRegistered(String(describing: Attributes.self))
             return nil
         }
+        // Nothing is left to follow once it has ended, and its start would arrive after its end.
         guard activity.activityState != .ended, activity.activityState != .dismissed else {
             sdk.logger.debug("adopt: activity \(activity.id) has already ended; not following it.", "LiveActivities")
             return nil
         }
-        let id = track(
-            activityId: activity.id,
+        let id = handOver(
+            activity,
             attributes: activity.attributes,
             contentState: activity.content.state,
             notificationType: notificationType
         )
-        observer.follow(activity)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -227,32 +215,29 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         )
     }
 
-    /// The part of `adopt` that doesn't need a live `Activity`, so tests can drive it. Returns the
-    /// activity's instance id: the stored one, else the one the server stamped into the attributes
-    /// (`cioInstanceId`), else a new one, in which case this is the first Customer.io hears of the
-    /// activity and its start is reported.
+    /// The part of `adopt` that doesn't need a real `Activity`, so tests can drive it. Returns the
+    /// activity's instance id: the stored one, else the server's (`cioInstanceId`), else a new one.
+    /// The server already knows an activity that carries its id, so only the others report a start.
     @available(iOS 16.2, *)
-    func track<Attributes: ActivityAttributes>(
-        activityId: String,
+    func handOver<Attributes: ActivityAttributes>(
+        _ activity: some Identifiable<String>,
         attributes: Attributes,
         contentState: Attributes.ContentState,
         notificationType: String
     ) -> String {
-        let serverId = (attributes as? any CIOActivityAttribute)?.cioInstanceId
-        var minted = false
-        let id = tokenStorage.resolveInstanceId(forActivityId: activityId) {
-            if let serverId, !serverId.isEmpty { return serverId }
-            minted = true
-            return ULID.generate()
+        let serverId = (attributes as? any CIOActivityAttribute)?.cioInstanceId ?? ""
+        let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) {
+            serverId.isEmpty ? ULID.generate() : serverId
         }
-        if minted {
-            reporter.reportStart(
+        if serverId.isEmpty {
+            registrar.reportStart(
                 instanceUUID: id,
                 notificationType: notificationType,
                 attributes: LiveActivityReporter.encode(attributes),
                 contentState: LiveActivityReporter.encode(contentState)
             )
         }
+        observer.follow(activity, notificationType: notificationType)
         return id
     }
     #endif

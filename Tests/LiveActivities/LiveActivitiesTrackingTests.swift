@@ -22,18 +22,39 @@ private struct OrderAttributes: ActivityAttributes {
     var orderNumber = "42"
 }
 
+/// Stands in for an ActivityKit `Activity`, which a package test can't create.
+private struct FakeActivity: Identifiable, Sendable {
+    let id: String
+    var serverInstanceId: String?
+}
+
 /// Which activities the SDK follows: those the app handed it through `start` or `adopt`, and those
 /// the server started with a `cioInstanceId`. An activity the app started with ActivityKit and never
 /// handed over is left alone.
 struct LiveActivitiesTrackingTests {
-    private final class CapturedSinks: @unchecked Sendable {
-        var sinks: LiveActivityObservationSinks?
-    }
-
-    private struct App {
+    private final class App {
         let sdk: FakeLiveActivitiesSDK
-        let sinks: LiveActivityObservationSinks
-        let module: LiveActivitiesModuleImplementation
+        private var module: LiveActivitiesModuleImplementation?
+        private var sinks: LiveActivityObservationSinks?
+
+        init(store: FakeTokenStore = FakeTokenStore(), identified: Bool = true) {
+            self.sdk = FakeLiveActivitiesSDK(isUserIdentified: identified)
+            var config = LiveActivityConfig()
+            config.registrations = [
+                ActivityTypeRegistration(
+                    activityIdentifier: "io.test.order",
+                    attributesTypeName: "OrderAttributes",
+                    startObserving: { [unowned self] sinks in
+                        self.sinks = sinks
+                        return Task {}
+                    },
+                    endAllActivities: { _ in }
+                )
+            ]
+            let module = LiveActivitiesModuleImplementation(config: config, sdk: sdk, tokenStorage: store)
+            self.module = module
+            module.performInitialization()
+        }
 
         var starts: [[String: Any]] {
             sdk.tracked.events
@@ -41,112 +62,161 @@ struct LiveActivitiesTrackingTests {
                 .map(\.properties)
         }
 
-        /// What the observer does when it first sees an activity.
-        @discardableResult
-        func observe(_ activityId: String, attributesInstanceId: String? = nil) -> String? {
-            sinks.trackedInstanceId(activityId, attributesInstanceId)
+        /// ActivityKit shows the activity to the SDK.
+        func see(_ activity: FakeActivity) {
+            sinks?.onCandidate(CandidateActivity(activity: activity))
         }
 
-        /// What `adopt` does with the activity it is handed.
         @available(iOS 16.2, *)
         func adopt<Attributes: ActivityAttributes>(
-            _ activityId: String,
+            _ activity: FakeActivity,
             _ attributes: Attributes,
             _ contentState: Attributes.ContentState
-        ) -> String {
-            module.track(activityId: activityId, attributes: attributes, contentState: contentState, notificationType: "io.test.order")
+        ) -> String? {
+            module?.handOver(activity, attributes: attributes, contentState: contentState, notificationType: "io.test.order")
+        }
+
+        /// The instance ids followed among everything the SDK was shown or handed. Releases the module,
+        /// which ends the stream, so this returns once every activity has been worked through.
+        func followed() async -> [String] {
+            guard let sinks else { return [] }
+            module = nil
+            return await LiveActivitiesTrackingTests.observed(sinks.candidates) {
+                sinks.trackedInstanceId($0.id, $0.serverInstanceId)
+            }
         }
     }
 
-    /// A module over `store`.
-    private func launch(identified: Bool = true, store: FakeTokenStore) -> App {
-        let captured = CapturedSinks()
-        var config = LiveActivityConfig()
-        config.registrations = [
-            ActivityTypeRegistration(
-                activityIdentifier: "io.test.order",
-                attributesTypeName: "OrderAttributes",
-                startObserving: { sinks in
-                    captured.sinks = sinks
-                    return Task {}
-                },
-                endAllActivities: { _ in }
-            )
-        ]
-        let sdk = FakeLiveActivitiesSDK(isUserIdentified: identified)
-        let module = LiveActivitiesModuleImplementation(config: config, sdk: sdk, tokenStorage: store)
-        module.performInitialization()
-        return App(sdk: sdk, sinks: captured.sinks!, module: module)
+    private static func observed(
+        _ candidates: AsyncStream<CandidateActivity>,
+        trackedInstanceId: (FakeActivity) -> String?
+    ) async -> [String] {
+        let observed = Synchronized<[String]>([])
+        await LiveActivityObservation.observeFollowed(
+            candidates,
+            trackedInstanceId: trackedInstanceId,
+            observe: { _, instanceId in observed.mutating { $0.append(instanceId) } }
+        )
+        return observed.wrappedValue
     }
 
-    @Test func observe_givenActivityTheAppNeverHandedOver_expectLeftAlone() {
-        let store = FakeTokenStore()
-        let app = launch(store: store)
+    // MARK: - Observing
 
-        #expect(app.observe("activitykit-1") == nil)
-        #expect(app.observe("activitykit-2", attributesInstanceId: "") == nil)
+    @Test func observe_givenActivityTheAppNeverHandedOver_expectLeftAlone() async {
+        let store = FakeTokenStore()
+        let app = App(store: store)
+
+        app.see(FakeActivity(id: "activitykit-1"))
+        app.see(FakeActivity(id: "activitykit-2", serverInstanceId: ""))
+
+        #expect(await app.followed().isEmpty)
         #expect(store.instanceId(forActivityId: "activitykit-1") == nil)
         #expect(store.instanceId(forActivityId: "activitykit-2") == nil)
+        #expect(app.sdk.tracked.isEmpty)
+    }
+
+    @Test func observe_givenServerStartedActivity_expectFollowedUnderServerIdWithoutStart() async {
+        let app = App()
+
+        app.see(FakeActivity(id: "activitykit-1", serverInstanceId: "server-id"))
+
+        #expect(await app.followed() == ["server-id"])
         #expect(app.starts.isEmpty)
     }
 
-    @Test func observe_givenServerStartedActivity_expectServerIdAndNoStart() {
-        let app = launch(store: FakeTokenStore())
+    /// The observer can see an activity before `start` or `adopt` has stored its id. Skipping it then
+    /// must not stop it from being followed when it is handed over.
+    @Test func observe_givenActivitySeenBeforeItWasHandedOver_expectFollowedOnce() async {
+        let candidates = AsyncStream<CandidateActivity> { continuation in
+            for _ in 0 ..< 3 {
+                continuation.yield(CandidateActivity(activity: FakeActivity(id: "activitykit-1")))
+            }
+            continuation.finish()
+        }
+        var isHandedOver = false
 
-        #expect(app.observe("activitykit-1", attributesInstanceId: "server-id") == "server-id")
-        #expect(app.starts.isEmpty)
+        let observed = await Self.observed(candidates) { _ in
+            defer { isHandedOver = true }
+            return isHandedOver ? "instance-1" : nil
+        }
+
+        #expect(observed == ["instance-1"])
     }
 
-    @Test func adopt_givenActivityWithoutServerId_expectStartReportedOnce() throws {
+    // MARK: - Adopting
+
+    @Test func adopt_givenActivityWithoutServerId_expectFollowedAndStartReportedOnce() async throws {
         guard #available(iOS 16.2, *) else { return }
-        let app = launch(store: FakeTokenStore())
+        let app = App()
+        let activity = FakeActivity(id: "activitykit-1")
 
-        let instanceId = app.adopt("activitykit-1", OrderAttributes(), .init())
+        let instanceId = try #require(app.adopt(activity, OrderAttributes(), .init()))
 
-        #expect(app.adopt("activitykit-1", OrderAttributes(), .init()) == instanceId)
-        #expect(app.observe("activitykit-1") == instanceId)
+        #expect(app.adopt(activity, OrderAttributes(), .init()) == instanceId)
         #expect(app.starts.count == 1)
         let start = try #require(app.starts.first)
         #expect(start[LiveActivityContract.Key.cioInstanceId] as? String == instanceId)
         #expect(start[LiveActivityContract.Key.notificationType] as? String == "io.test.order")
         #expect((start[LiveActivityContract.Key.attributes] as? [String: String]) == ["orderNumber": "42"])
         #expect((start[LiveActivityContract.Key.contentState] as? [String: String]) == ["status": "packing"])
+        #expect(await app.followed() == [instanceId])
     }
 
-    @Test func adopt_givenConcurrentCallsForOneActivity_expectOneIdAndOneStart() {
+    /// Every caller must return with the start already sent, or the `end` of one could get ahead of it.
+    @Test func adopt_givenConcurrentCallsForOneActivity_expectOneIdAndStartSentBeforeAnyReturns() {
         guard #available(iOS 16.2, *) else { return }
-        let app = launch(store: FakeTokenStore())
-        let ids = Synchronized<Set<String>>([])
+        let app = App()
+        let ids = Synchronized<Set<String?>>([])
+        let startsOnReturn = Synchronized<Set<Int>>([])
 
         DispatchQueue.concurrentPerform(iterations: 50) { _ in
-            let id = app.adopt("activitykit-1", OrderAttributes(), .init())
-            ids.mutating { $0.insert(id) }
+            let id = app.adopt(FakeActivity(id: "activitykit-1"), OrderAttributes(), .init())
+            let starts = app.starts.count
+            _ = ids.mutating { $0.insert(id) }
+            _ = startsOnReturn.mutating { $0.insert(starts) }
         }
 
         #expect(ids.wrappedValue.count == 1)
-        #expect(app.starts.count == 1)
+        #expect(startsOnReturn.wrappedValue == [1])
     }
 
-    @Test func adopt_givenAnonymousUser_expectFollowedWithoutStart() {
+    @Test func adopt_givenStartDroppedWhileAnonymous_expectNextAdoptReportsItUnderSameId() {
         guard #available(iOS 16.2, *) else { return }
-        let app = launch(identified: false, store: FakeTokenStore())
+        let app = App(identified: false)
+        let activity = FakeActivity(id: "activitykit-1")
 
-        let instanceId = app.adopt("activitykit-1", OrderAttributes(), .init())
-
-        #expect(app.observe("activitykit-1") == instanceId)
+        let instanceId = app.adopt(activity, OrderAttributes(), .init())
         #expect(app.starts.isEmpty)
+
+        app.sdk.isUserIdentified = true
+        #expect(app.adopt(activity, OrderAttributes(), .init()) == instanceId)
+        #expect(app.starts.map { $0[LiveActivityContract.Key.cioInstanceId] as? String } == [instanceId])
+    }
+
+    /// Earlier versions stored an id for every activity they observed, without reporting a start.
+    @Test func adopt_givenIdStoredByEarlierVersion_expectStartReportedUnderIt() {
+        guard #available(iOS 16.2, *) else { return }
+        let store = FakeTokenStore()
+        _ = store.resolveInstanceId(forActivityId: "activitykit-1") { "stored-id" }
+        let app = App(store: store)
+
+        #expect(app.adopt(FakeActivity(id: "activitykit-1"), OrderAttributes(), .init()) == "stored-id")
+        #expect(app.starts.count == 1)
     }
 
     /// `adopt` can see a server-started activity before the observer does. It must take the id the
     /// server stamped into the attributes, or the server's updates target an id the device never
     /// reports.
-    @Test func adopt_givenServerStartedActivity_expectServerIdAndNoStart() {
+    @Test func adopt_givenServerStartedActivity_expectFollowedUnderServerIdWithoutStart() async {
         guard #available(iOS 16.2, *) else { return }
-        let app = launch(store: FakeTokenStore())
+        let app = App()
+        let activity = FakeActivity(id: "activitykit-1", serverInstanceId: "server-id")
 
-        #expect(app.adopt("activitykit-1", ServerStartableAttributes(cioInstanceId: "server-id"), .init()) == "server-id")
-        #expect(app.observe("activitykit-1", attributesInstanceId: "server-id") == "server-id")
+        #expect(app.adopt(activity, ServerStartableAttributes(cioInstanceId: "server-id"), .init()) == "server-id")
+        app.see(activity)
+
         #expect(app.starts.isEmpty)
+        #expect(await app.followed() == ["server-id"])
     }
 }
 #endif

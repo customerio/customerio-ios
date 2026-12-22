@@ -38,15 +38,15 @@ final class LiveActivityObserver: @unchecked Sendable {
     private let onContentMetadata: @Sendable (_ notificationType: String, _ cioInstanceId: String, _ metadata: CIOLiveActivityMetadata) -> Void
     private let onActivityEnded: @Sendable (_ cioInstanceId: String) -> Void
 
-    /// A registration's root task and the `handedOver` signal it listens to, kept as one entry so a
-    /// restart can't leave a running task paired with a finished signal.
+    /// A registration's root task and the `candidates` stream it reads, kept as one entry so a restart
+    /// can't leave a running task paired with a finished stream.
     private struct Running {
         let task: Task<Void, Never>
-        let handedOver: AsyncStream<HandedOverActivity>.Continuation
+        let candidates: AsyncStream<CandidateActivity>.Continuation
 
         func stop() {
             task.cancel()
-            handedOver.finish()
+            candidates.finish()
         }
     }
 
@@ -95,10 +95,8 @@ final class LiveActivityObserver: @unchecked Sendable {
 
     /// Called after `start` or `adopt` stores an activity's id: the observer may have seen that
     /// activity first and left it alone, so it is handed over to be followed now.
-    func follow(_ activity: Any) {
-        for (_, observation) in running.wrappedValue {
-            observation.handedOver.yield(HandedOverActivity(activity: activity))
-        }
+    func follow(_ activity: Any, notificationType: String) {
+        running.wrappedValue[notificationType]?.candidates.yield(CandidateActivity(activity: activity))
     }
 
     deinit {
@@ -114,8 +112,9 @@ final class LiveActivityObserver: @unchecked Sendable {
         let onActivityEnded = self.onActivityEnded
         let identifier = registration.activityIdentifier
         let attributesType = registration.attributesTypeName
-        var handedOverSignal: AsyncStream<HandedOverActivity>.Continuation?
-        let handedOver = AsyncStream<HandedOverActivity> { handedOverSignal = $0 }
+        var continuation: AsyncStream<CandidateActivity>.Continuation?
+        let candidates = AsyncStream<CandidateActivity> { continuation = $0 }
+        guard let continuation else { return }
 
         let sinks = LiveActivityObservationSinks(
             onPushToStartToken: { token in
@@ -142,20 +141,20 @@ final class LiveActivityObserver: @unchecked Sendable {
             trackedInstanceId: { activityId, attributesInstanceId in
                 store.trackedInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
             },
-            handedOver: handedOver,
+            candidates: candidates,
+            onCandidate: { continuation.yield($0) },
             clearInstanceIdMapping: { activityId in
                 store.clearInstanceId(forActivityId: activityId)
             }
         )
 
-        guard let handedOverSignal else { return }
         // Created and stored under one lock, which `follow` also takes, so a `start` or `adopt` racing
         // this can't signal into nothing.
         running.mutating { existing in
             // Stop any prior observation for this type before replacing, so a repeated `start()`
             // (double init / re-entrancy) can't leave a second observer running in parallel.
             existing[identifier]?.stop()
-            existing[identifier] = Running(task: registration.startObserving(sinks), handedOver: handedOverSignal)
+            existing[identifier] = Running(task: registration.startObserving(sinks), candidates: continuation)
         }
     }
 }
@@ -217,7 +216,27 @@ enum LiveActivityObservation {
                             }
                         }
                         group.addTask {
-                            await observeFollowedActivities(of: T.self, sinks: sinks, attributesInstanceId: attributesInstanceId)
+                            // `activityUpdates` alone does not reliably replay already-running activities
+                            // on a cold-launch subscription, so the current snapshot comes first. It
+                            // resumes activities that started while the app was terminated (e.g.
+                            // push-to-start) or that survive a relaunch.
+                            for activity in Activity<T>.activities {
+                                sinks.onCandidate(CandidateActivity(activity: activity))
+                            }
+                            for await activity in Activity<T>.activityUpdates {
+                                sinks.onCandidate(CandidateActivity(activity: activity))
+                            }
+                        }
+                        group.addTask {
+                            await observeFollowed(
+                                sinks.candidates,
+                                trackedInstanceId: { (activity: Activity<T>) in
+                                    sinks.trackedInstanceId(activity.id, attributesInstanceId(activity))
+                                },
+                                observe: { activity, instanceId in
+                                    await observe(activity, instanceId: instanceId, sinks: sinks)
+                                }
+                            )
                         }
                     }
                 }
@@ -234,51 +253,23 @@ enum LiveActivityObservation {
         )
     }
 
-    /// Observes each followed activity exactly once, deduped by the system `activity.id`, across
-    /// three sources:
-    ///   1. `Activity.activities` — the current snapshot, which resumes activities that started while
-    ///      the app was terminated (e.g. push-to-start) or that survive a relaunch.
-    ///   2. `activityUpdates` — activities started from now on.
-    ///   3. each activity `start` or `adopt` hands over once its id is stored, in case the bridge saw
-    ///      it first and left it alone.
-    /// `activityUpdates` alone does not reliably replay already-running activities on a cold-launch
-    /// subscription, so the snapshot is required to avoid missing their instance-token updates and
-    /// end. An activity is claimed only once it is followed, so one left alone can still be handed
-    /// over later.
-    @available(iOS 16.2, *)
-    private static func observeFollowedActivities<T: ActivityAttributes>(
-        of type: T.Type,
-        sinks: LiveActivityObservationSinks,
-        attributesInstanceId: @escaping @Sendable (Activity<T>) -> String?
+    /// Runs `observe` once for each candidate the SDK follows, deduped by the system activity id. A
+    /// candidate that isn't followed is skipped without being remembered, so it can still be handed
+    /// over later. Generic over the activity so tests can drive it without ActivityKit.
+    static func observeFollowed<Candidate: Identifiable<String>>(
+        _ candidates: AsyncStream<CandidateActivity>,
+        trackedInstanceId: (Candidate) -> String?,
+        observe: @escaping @Sendable (Candidate, _ instanceId: String) async -> Void
     ) async {
         await withTaskGroup(of: Void.self) { group in
-            let observedIds = Synchronized<Set<String>>([])
-            @Sendable func observeIfFollowed(_ activity: Activity<T>, in perActivity: inout TaskGroup<Void>) {
-                guard let instanceId = sinks.trackedInstanceId(activity.id, attributesInstanceId(activity)) else { return }
-                let claimed = observedIds.mutating { ids -> Bool in
-                    ids.insert(activity.id).inserted
-                }
-                guard claimed else { return }
-                perActivity.addTask { await observe(activity, instanceId: instanceId, sinks: sinks) }
-            }
-            group.addTask {
-                await withTaskGroup(of: Void.self) { perActivity in
-                    for activity in Activity<T>.activities {
-                        observeIfFollowed(activity, in: &perActivity)
-                    }
-                    for await activity in Activity<T>.activityUpdates {
-                        observeIfFollowed(activity, in: &perActivity)
-                    }
-                }
-            }
-            group.addTask {
-                await withTaskGroup(of: Void.self) { perActivity in
-                    for await handed in sinks.handedOver {
-                        if let activity = handed.activity as? Activity<T> {
-                            observeIfFollowed(activity, in: &perActivity)
-                        }
-                    }
-                }
+            var observedIds: Set<String> = []
+            for await candidate in candidates {
+                guard
+                    let activity = candidate.activity as? Candidate,
+                    let instanceId = trackedInstanceId(activity),
+                    observedIds.insert(activity.id).inserted
+                else { continue }
+                group.addTask { await observe(activity, instanceId) }
             }
         }
     }

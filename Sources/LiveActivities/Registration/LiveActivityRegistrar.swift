@@ -85,6 +85,32 @@ final class LiveActivityRegistrar: @unchecked Sendable {
         flushPending()
     }
 
+    // MARK: - Start
+
+    /// Reports an activity's `start`, once. A start the reporter drops (no identified user or device
+    /// token yet) isn't recorded, so adopting the activity again reports it. Customer.io rejects the
+    /// token of an activity it has no start for, so one already sent goes out again after the start.
+    ///
+    /// Runs under `flushLock` so every caller returns with the start already sent, and an `end` from
+    /// one of them can't get ahead of it.
+    func reportStart(instanceUUID: String, notificationType: String, attributes: [String: Any]?, contentState: [String: Any]?) {
+        flushLock.withLock {
+            let startKey = Self.startStoreKey(instanceUUID)
+            guard
+                store.registrationSignature(activityType: startKey) == nil,
+                reporter.reportStart(
+                    instanceUUID: instanceUUID,
+                    notificationType: notificationType,
+                    attributes: attributes,
+                    contentState: contentState
+                )
+            else { return }
+            store.setRegistrationSignature(activityType: startKey, signature: notificationType)
+            store.clearRegistrationSignature(activityType: Self.instanceStoreKey(instanceUUID))
+        }
+        flushPending()
+    }
+
     // MARK: - Observation callbacks
 
     func handlePushToStartToken(notificationType: String, attributesType: String, token: Data) {
@@ -114,6 +140,12 @@ final class LiveActivityRegistrar: @unchecked Sendable {
     func handleActivityEnded(instanceUUID: String) {
         pendingInstance.mutating { $0[instanceUUID] = nil }
         store.clearRegistrationSignature(activityType: Self.instanceStoreKey(instanceUUID))
+        store.clearRegistrationSignature(activityType: Self.startStoreKey(instanceUUID))
+    }
+
+    /// Store key marking an activity's start as reported. Namespaced like the others.
+    private static func startStoreKey(_ instanceUUID: String) -> String {
+        "start:\(instanceUUID)"
     }
 
     /// Store key for a per-instance signature. Namespaced so it can't collide with a

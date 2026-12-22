@@ -191,6 +191,36 @@ struct LiveActivityRegistrarTests {
         #expect(h.cap.count == 2)
     }
 
+    /// Customer.io rejected the token it got without a start, so it has to go out again after one.
+    @Test func reportStart_givenTokenAlreadySent_expectStartOnceThenTokenAgain() {
+        let h = makeHarness()
+        h.identity.userId = "user-1"
+        h.stored.value = "dev"
+        h.registrar.handleInstanceToken(notificationType: "t", instanceUUID: "i1", token: token)
+
+        h.registrar.reportStart(instanceUUID: "i1", notificationType: "t", attributes: nil, contentState: nil)
+        h.registrar.reportStart(instanceUUID: "i1", notificationType: "t", attributes: nil, contentState: nil)
+
+        #expect(h.cap.events.map(\.name) == [
+            LiveActivityContract.Event.token,
+            LiveActivityContract.Event.lifecycle,
+            LiveActivityContract.Event.token
+        ])
+    }
+
+    @Test func handleActivityEnded_expectNothingLeftStoredForTheActivity() {
+        let h = makeHarness()
+        h.identity.userId = "user-1"
+        h.stored.value = "dev"
+        h.registrar.reportStart(instanceUUID: "i1", notificationType: "t", attributes: nil, contentState: nil)
+        h.registrar.handleInstanceToken(notificationType: "t", instanceUUID: "i1", token: token)
+        #expect(!h.store.signatures.isEmpty)
+
+        h.registrar.handleActivityEnded(instanceUUID: "i1")
+
+        #expect(h.store.signatures.isEmpty)
+    }
+
     @Test func handleReset_clearsDedupSignatures_keepsPersistedPushToStartTokens() {
         let h = makeHarness()
         h.identity.userId = "user-1"

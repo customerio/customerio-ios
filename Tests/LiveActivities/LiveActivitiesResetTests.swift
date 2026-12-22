@@ -31,7 +31,7 @@ final class CapturingEventBusHandler: EventBusHandler, @unchecked Sendable {
 
 final class FakeLiveActivitiesSDK: CIOLiveActivitiesSDKProviding, @unchecked Sendable {
     let registeredDeviceToken: String?
-    let isUserIdentified: Bool
+    var isUserIdentified: Bool
     let eventBusHandler: EventBusHandler
     let logger: Logger = NoopLogger()
     let sharedKeyValueStorage: SharedKeyValueStorage = InMemoryKeyValueStorage()
