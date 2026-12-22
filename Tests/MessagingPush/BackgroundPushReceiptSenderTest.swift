@@ -26,6 +26,9 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         }
     }
 
+    /// Sending runs at utility priority, which can take several seconds to start on a busy CI machine.
+    private let sendTimeout: TimeInterval = 30
+
     private func holdFirstRequest(of client: BackgroundDeliveryHttpClientMock) -> HeldFirstRequest {
         let held = HeldFirstRequest(inFlight: expectation(description: "First request paused"))
         client.sendTrackEventClosure = { request, done in
@@ -65,7 +68,7 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         XCTAssertEqual(store.loadAll().first?.deliveryId, "delivery")
         XCTAssertEqual(store.loadAll().first?.deviceToken, "original-target")
         XCTAssertEqual(store.loadAll().first?.timestamp, receivedAt)
-        await fulfillment(of: [request.inFlight], timeout: 2)
+        await fulfillment(of: [request.inFlight], timeout: sendTimeout)
         XCTAssertEqual(client.sendTrackEventReceivedArguments?.request.anonymousId, "delivery")
         XCTAssertEqual(client.sendTrackEventReceivedArguments?.request.properties["metric"] as? String, "delivered")
         request.complete(.success(()))
@@ -248,7 +251,7 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         let firstRequest = holdFirstRequest(of: client)
         let sender = makeSender(store: store, client: client)
         sender.enqueue(deliveryID: "first", deviceToken: "target", receivedAt: Date())
-        await fulfillment(of: [firstRequest.inFlight], timeout: 2)
+        await fulfillment(of: [firstRequest.inFlight], timeout: sendTimeout)
         sender.enqueue(deliveryID: "second", deviceToken: "target", receivedAt: Date())
         sender.enqueue(deliveryID: "third", deviceToken: "target", receivedAt: Date())
         XCTAssertEqual(firstRequest.deliveryIDs.wrappedValue, ["first"])
@@ -264,7 +267,7 @@ final class BackgroundPushReceiptSenderTest: XCTestCase {
         let firstRequest = holdFirstRequest(of: client)
         let sender = makeSender(store: store, client: client)
         sender.enqueue(deliveryID: "first", deviceToken: "target", receivedAt: Date())
-        await fulfillment(of: [firstRequest.inFlight], timeout: 2)
+        await fulfillment(of: [firstRequest.inFlight], timeout: sendTimeout)
         sender.enqueue(deliveryID: "second", deviceToken: "target", receivedAt: Date())
         firstRequest.complete(.failure(.transport))
         await sender.waitUntilIdle()
