@@ -171,10 +171,11 @@ jobs:
             echo "::error::No iOS $IOS_RUNTIME simulator runtime is installed on this runner."
             exit 1
           fi
+          # One simulator, like the geofence job: with two, the replay stalled the whole runner (steps
+          # overran their limits and an echo step never finished), and one runs the suite in minutes.
           first=$(xcrun simctl create replay-1 com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
-          second=$(xcrun simctl create replay-2 com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
-          echo "Simulators on $runtime: $first, $second"
-          echo "list=$first,$second" >> "$GITHUB_OUTPUT"
+          echo "Simulator on $runtime: $first"
+          echo "list=$first" >> "$GITHUB_OUTPUT"
 
       # ci-local.sh keeps the build and run output in a file and prints only the gate's public.log.
       - name: Replay every scenario
