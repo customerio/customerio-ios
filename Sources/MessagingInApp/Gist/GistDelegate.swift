@@ -77,7 +77,8 @@ class GistDelegateImpl: GistDelegate {
     }
 
     public func action(message: Message, currentRoute: String, action: String, name: String) {
-        logger.logWithModuleTag("Message action: \(action), \(message.describeForLogs)", level: .debug)
+        let actionForLogs = ReservedAction(action: action).map { "reserved \($0.describeForLogs)" } ?? action
+        logger.logWithModuleTag("Message action: \(actionForLogs), \(message.describeForLogs)", level: .debug)
 
         // a close action does not count as a clicked action.
         if action != "gist://close" {
