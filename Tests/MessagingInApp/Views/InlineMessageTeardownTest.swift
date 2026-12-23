@@ -167,10 +167,25 @@ private final class ThreadRecorder: @unchecked Sendable {
     }
 }
 
+/// Gives each manager its own engine mock, as production gives each its own `EngineWeb`.
+private final class FreshEngineWebProvider: EngineWebProvider {
+    private let lock = NSLock()
+    // Weak, so the provider doesn't keep a released manager alive through its engine's delegate.
+    private weak var _lastEngine: EngineWebInstanceMock?
+    var lastEngine: EngineWebInstanceMock? { lock.withLock { _lastEngine } }
+
+    func getEngineWebInstance(configuration: EngineWebConfiguration, state: InAppMessageState, message: Message) -> any EngineWebInstance {
+        let engine = EngineWebInstanceMock()
+        engine.underlyingView = UIView()
+        lock.withLock { _lastEngine = engine }
+        return engine
+    }
+}
+
 /// MBL-2993: a released inline view must dismiss its message once, and run the cleanup that
 /// follows a dismissal, whichever order its teardown and the store's callback run in.
 class InlineMessageTeardownTest: IntegrationTest {
-    private let engineWebMock = EngineWebInstanceMock()
+    private let engineWebProvider = FreshEngineWebProvider()
     private let gistProviderMock = GistProviderMock()
     private let globalEventListener = InAppEventListenerMock()
     private var inAppMessageManager: ComparatorOwningInAppMessageManager!
@@ -179,14 +194,13 @@ class InlineMessageTeardownTest: IntegrationTest {
 
     override func setUp() {
         super.setUp()
-        // The engine mock keeps its delegate strongly, so it is left out of `mockCollection`: resetting it
+        // The engine mocks keep their delegate strongly, so they are left out of `mockCollection`: resetting one
         // there would release an `InlineMessageManager` from inside the mock's setter.
-        engineWebMock.underlyingView = UIView()
         MessagingInApp.shared.setEventListener(globalEventListener)
         mockCollection.add(mocks: [globalEventListener, gistProviderMock])
 
         diGraphShared.override(value: CioThreadUtil(), forType: ThreadUtil.self)
-        diGraphShared.override(value: EngineWebProviderStub(engineWebMock: engineWebMock), forType: EngineWebProvider.self)
+        diGraphShared.override(value: engineWebProvider, forType: EngineWebProvider.self)
         diGraphShared.override(value: gistProviderMock, forType: GistProvider.self)
 
         let realManager = InAppMessageStoreManager(
@@ -215,7 +229,7 @@ class InlineMessageTeardownTest: IntegrationTest {
         var wrapper: InlineMessageUIView? = InlineMessageUIView(elementId: "banner")
         await waitUntil { wrapper?.inAppMessageView?.inlineMessageManager != nil }
         weak var innerView = wrapper?.inAppMessageView
-        let baseline = await settledBaseline()
+        let baseline = await settledBaseline(of: wrapper?.inAppMessageView)
 
         wrapper = nil // InlineMessageUIView.deinit -> teardownView(); the inner view goes with it.
         XCTAssertNil(innerView, "The inner view is released with its wrapper in this order")
@@ -232,7 +246,7 @@ class InlineMessageTeardownTest: IntegrationTest {
         var wrapper: InlineMessageUIView? = InlineMessageUIView(elementId: "banner")
         await waitUntil { wrapper?.inAppMessageView?.inlineMessageManager != nil }
         weak var innerView = wrapper?.inAppMessageView
-        let baseline = await settledBaseline()
+        let baseline = await settledBaseline(of: wrapper?.inAppMessageView)
         let refreshed = RefreshSignal()
         wrapper?.inAppMessageView?.refreshViewListener = { refreshed.fired = true }
 
@@ -256,7 +270,7 @@ class InlineMessageTeardownTest: IntegrationTest {
         let bridgeView = InlineMessageBridgeView()
         bridgeView.elementId = "banner"
         await waitUntil { bridgeView.inAppMessageView?.inlineMessageManager != nil }
-        let baseline = await settledBaseline()
+        let baseline = await settledBaseline(of: bridgeView.inAppMessageView)
 
         bridgeView.onViewDetached() // what React Native's recycle and Flutter's dispose call
 
@@ -269,7 +283,7 @@ class InlineMessageTeardownTest: IntegrationTest {
         await showMessage()
         var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
         await waitUntil { uiView?.inlineMessageManager != nil }
-        let baseline = await settledBaseline()
+        let baseline = await settledBaseline(of: uiView)
 
         // What `InlineMessageUIViewRepresentable.dismantleUIView` calls, then SwiftUI lets go of the view.
         uiView?.teardownView()
@@ -379,9 +393,9 @@ class InlineMessageTeardownTest: IntegrationTest {
         await showMessage()
         var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
         await waitUntil { uiView?.inlineMessageManager != nil }
-        _ = await settledBaseline()
+        let engine = await settledBaseline(of: uiView).engine
         let cleanupThreads = ThreadRecorder()
-        engineWebMock.cleanEngineWebClosure = { cleanupThreads.record() }
+        engine?.cleanEngineWebClosure = { cleanupThreads.record() }
 
         do {
             let view = uiView
@@ -406,9 +420,9 @@ class InlineMessageTeardownTest: IntegrationTest {
         await showMessage()
         var uiView: GistInlineMessageUIView? = GistInlineMessageUIView(elementId: "banner")
         await waitUntil { uiView?.inlineMessageManager != nil }
-        let baseline = await settledBaseline()
+        let baseline = await settledBaseline(of: uiView)
         let cleanupThreads = ThreadRecorder()
-        engineWebMock.cleanEngineWebClosure = { cleanupThreads.record() }
+        baseline.engine?.cleanEngineWebClosure = { cleanupThreads.record() }
 
         // The only reference moves to a background thread, which tears the view down and lets it go before
         // the main-thread cleanup has run, like a wrapper whose deinit runs off main.
@@ -449,19 +463,27 @@ class InlineMessageTeardownTest: IntegrationTest {
     }
 
     private struct Counts {
+        /// The engine of the manager on screen once the view settled: the one teardown cleans.
+        let engine: EngineWebInstanceMock?
         let cleanEngineWeb: Int
         let refetch: Int
     }
 
     /// A new inline view can render its message twice while it starts (its first store callback and its
     /// own state fetch), replacing the first manager and cleaning its engine. Let that settle, then
-    /// count only what the teardown does. The engine mock is shared by every manager in a test.
+    /// count only what the teardown does. Each manager has its own engine, so a replaced manager
+    /// released late can't clean the engine teardown is expected to clean.
     @MainActor
-    private func settledBaseline() async -> Counts {
+    private func settledBaseline(of view: GistInlineMessageUIView? = nil) async -> Counts {
         try? await Task.sleep(nanoseconds: 500000000)
         XCTAssertEqual(dismissCount, 0)
+        let engine = view?.inlineMessageManager?.engine as? EngineWebInstanceMock
+        if view != nil, engine == nil {
+            XCTFail("The view on screen has no engine mock, so its cleanup can't be counted")
+        }
         return Counts(
-            cleanEngineWeb: engineWebMock.cleanEngineWebCallsCount,
+            engine: engine,
+            cleanEngineWeb: engine?.cleanEngineWebCallsCount ?? 0,
             refetch: gistProviderMock.fetchUserMessagesFromRemoteQueueCallsCount
         )
     }
@@ -476,7 +498,11 @@ class InlineMessageTeardownTest: IntegrationTest {
 
         XCTAssertEqual(dismissCount, 1, "dismissMessage dispatched for the inline message", file: file, line: line)
         XCTAssertEqual(globalEventListener.messageDismissedCallsCount, 1, "messageDismissed listener calls", file: file, line: line)
-        XCTAssertEqual(engineWebMock.cleanEngineWebCallsCount - baseline.cleanEngineWeb, 1, "engine cleanup after the dismissal", file: file, line: line)
+        if let engine = baseline.engine {
+            // A manager created after the baseline would make the counted engine a replaced one, whose cleanup isn't teardown's.
+            XCTAssertTrue(engineWebProvider.lastEngine === engine, "the baseline engine is the last one created", file: file, line: line)
+        }
+        XCTAssertEqual((baseline.engine?.cleanEngineWebCallsCount ?? 0) - baseline.cleanEngineWeb, 1, "engine cleanup after the dismissal", file: file, line: line)
         XCTAssertEqual(gistProviderMock.fetchUserMessagesFromRemoteQueueCallsCount - baseline.refetch, 1, "queue refetch after the dismissal", file: file, line: line)
     }
 

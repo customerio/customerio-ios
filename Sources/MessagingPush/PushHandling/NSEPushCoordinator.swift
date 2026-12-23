@@ -159,7 +159,6 @@ final class NSEPushCoordinator: @unchecked Sendable {
             )
             async let richPushTask: UNNotificationContent = processRichPush(request: request)
             let rich = await richPushTask
-            notificationState.storeComposedRichContent(rich)
             logger.debug(
                 "NSE coordinator: rich push step finished (deliveryId: \(deliveryId), request: \(requestIdentifier))",
                 Self.logTag
@@ -173,7 +172,6 @@ final class NSEPushCoordinator: @unchecked Sendable {
         }
 
         let content = await processRichPush(request: request)
-        notificationState.storeComposedRichContent(content)
         logger.debug(
             "NSE coordinator: rich push step finished (deliveryId: \(deliveryId), request: \(requestIdentifier))",
             Self.logTag
@@ -183,23 +181,31 @@ final class NSEPushCoordinator: @unchecked Sendable {
 
     /// Called from `serviceExtensionTimeWillExpire()`: stop work, unblock delivery wait, deliver best-effort content once.
     func cancel() {
-        guard let contentToDeliver = notificationState.takeCancellationDeliveryOrNil() else {
+        guard let cancellation = notificationState.claimCancellationOrNil() else {
             // Not prepared yet, already finished, or duplicate cancel — do not stop work or invalidate the HTTP
             // client when `handle` has not acquired resources (production should call `prepareNotification` first).
             return
         }
 
-        richPushHandler.stopAll()
+        // A carousel's downloads stop first, which composes the images that already finished, so expiry keeps them. A
+        // single-image push delivers what it had before the stop, as it always has.
+        if cancellation.isCarousel {
+            richPushHandler.stopAll()
+        }
+        let composedContent = notificationState.composedRichContent()
+        if !cancellation.isCarousel {
+            richPushHandler.stopAll()
+        }
         // Single invalidation for this coordinator's client: `RichPushRequest.cancel()` must not also call
         // `httpClient.cancel`, or URLSession would be invalidated twice (undefined behavior per Apple docs).
         httpClient.cancel(finishTasks: false)
         _ = deliveryContinuationBox.resumeIfNeeded(markCancelled: true)
 
         logger.debug(
-            "NSE coordinator: cancel — delivering best-effort content (deliveryId: \(contentToDeliver.deliveryId), request: \(contentToDeliver.requestId), hasComposedRichContent: \(contentToDeliver.hasComposed))",
+            "NSE coordinator: cancel — delivering best-effort content (deliveryId: \(cancellation.deliveryId), request: \(cancellation.requestId), hasComposedRichContent: \(composedContent != nil))",
             Self.logTag
         )
-        contentToDeliver.handler(contentToDeliver.content)
+        cancellation.handler(composedContent ?? cancellation.originalContent)
     }
 
     // MARK: - Pending delivery file (app group)
@@ -277,6 +283,8 @@ final class NSEPushCoordinator: @unchecked Sendable {
                     content = request.content
                 }
 
+                // Stored before resuming, so a carousel's `cancel()` can deliver what its stopped downloads composed.
+                self.notificationState.storeComposedRichContent(content)
                 continuation.resume(returning: content)
             }
         }
