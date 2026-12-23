@@ -63,6 +63,7 @@ public class EngineWeb: NSObject, EngineWebInstance {
 
     private var currentConfiguration: EngineWebConfiguration
     private let colorSchemeMode: ColorScheme
+    private let rendererURL: URL?
 
     public private(set) var currentRoute: String {
         get { _currentRoute }
@@ -74,6 +75,7 @@ public class EngineWeb: NSObject, EngineWebInstance {
         self.currentMessage = message
         self.currentConfiguration = configuration
         self.colorSchemeMode = state.colorScheme
+        self.rendererURL = URL(string: state.environment.networkSettings.renderer)
 
         super.init()
 
@@ -244,7 +246,62 @@ extension EngineWeb: WKScriptMessageHandler {
 }
 
 // swiftlint:enable cyclomatic_complexity
+extension EngineWeb {
+    /// The scheme, host and port a main-frame navigation has to match to be allowed.
+    struct NavigationOrigin: Hashable {
+        let scheme: String
+        let host: String
+        let port: Int
+
+        init?(_ url: URL?) {
+            guard let url = url, let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else {
+                return nil
+            }
+            self.scheme = scheme
+            self.host = host
+            switch scheme {
+            case "https": self.port = url.port ?? 443
+            case "http": self.port = url.port ?? 80
+            default: self.port = url.port ?? -1
+            }
+        }
+    }
+
+    /// The renderer URL answers with a redirect to this host, so the main frame legitimately lands here
+    /// on every load. The Android SDK allows the same host.
+    private static let rendererRedirectOrigin = NavigationOrigin(URL(string: "https://code.gist.build"))
+
+    /// Whether the message view may navigate to `url`.
+    ///
+    /// Only the main frame is restricted, which is what the Android SDK does: without this a link or
+    /// script in a message could replace the message with any page, and that page would still have the
+    /// `gist` message handler attached. Subframes (the message content the renderer embeds) are left alone.
+    static func allowsNavigation(to url: URL?, inMainFrame: Bool, rendererURL: URL?) -> Bool {
+        guard inMainFrame else { return true }
+        guard let origin = NavigationOrigin(url) else { return false }
+        return origin == NavigationOrigin(rendererURL) || origin == rendererRedirectOrigin
+    }
+}
+
 extension EngineWeb: WKNavigationDelegate {
+    public func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        // A nil target frame is a new window (`target="_blank"`, `window.open`), which has no
+        // frame to leave alone, so it is held to the main-frame rule.
+        let inMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        let url = navigationAction.request.url
+
+        if Self.allowsNavigation(to: url, inMainFrame: inMainFrame, rendererURL: rendererURL) {
+            decisionHandler(.allow)
+        } else {
+            logger.logWithModuleTag("Blocked navigation of message \(currentMessage.describeForLogs) to \(url?.host ?? "an unknown host")", level: .info)
+            decisionHandler(.cancel)
+        }
+    }
+
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         let resolvedScheme = colorSchemeMode.resolve(with: webView.traitCollection)
         applyInterfaceStyle(resolvedScheme)
