@@ -25,6 +25,7 @@ class ModalViewManager {
     func showModalView(completionHandler: @escaping () -> Void) {
         viewController.view.isHidden = true
         window = getUIWindow()
+        viewController.appRootViewController = appWindow?.rootViewController
         applyColorSchemeToWindow()
         window?.rootViewController = viewController
         window?.isHidden = false
@@ -104,16 +105,21 @@ class ModalViewManager {
     }
 
     private func inheritAppInterfaceStyle() {
-        guard let appWindow = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap(\.windows)
-            .first(where: { $0 !== self.window }) else { return }
+        guard let appWindow = appWindow else { return }
 
         if appWindow.overrideUserInterfaceStyle != .unspecified {
             window?.overrideUserInterfaceStyle = appWindow.overrideUserInterfaceStyle
         } else if let rootVC = appWindow.rootViewController, rootVC.overrideUserInterfaceStyle != .unspecified {
             window?.overrideUserInterfaceStyle = rootVC.overrideUserInterfaceStyle
         }
+    }
+
+    /// The window the message covers.
+    var appWindow: UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first { $0 !== self.window }
     }
 
     private func getUIWindow() -> UIWindow {

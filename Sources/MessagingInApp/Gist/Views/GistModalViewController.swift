@@ -161,6 +161,28 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         return max(0, viewBounds.maxY - keyboardFrame.minY)
     }
 
+    /// Root of the window this message covers. iOS asks the top window which way the screen may turn and whether to
+    /// show the status bar. While a message shows, that is the message's window, so it answers as the app does.
+    weak var appRootViewController: UIViewController?
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        appViewController?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations
+    }
+
+    override var prefersStatusBarHidden: Bool {
+        appViewController?.prefersStatusBarHidden ?? super.prefersStatusBarHidden
+    }
+
+    /// The view controller iOS would ask without this message: a full screen one the app presented, or else the root.
+    private var appViewController: UIViewController? {
+        var asked = appRootViewController
+        while let presented = asked?.presentedViewController,
+              [.fullScreen, .overFullScreen].contains(presented.modalPresentationStyle) {
+            asked = presented
+        }
+        return asked
+    }
+
     private var webView: WKWebView? {
         gistView?.subviews.first { $0 is WKWebView } as? WKWebView
     }
