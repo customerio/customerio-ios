@@ -53,9 +53,13 @@ public class UrlRequestHttpRequestRunner: HttpRequestRunner {
         onComplete: @escaping (URL?) -> Void
     ) {
         let directoryURL = fileType.directoryToSaveFiles(fileManager: FileManager.default)
+        var sizeWatches: [NSKeyValueObservation] = []
 
-        session.downloadTask(with: url) { tempLocation, response, _ in
-            guard let tempLocation = tempLocation, let suggestedFileName = response?.suggestedFilename else {
+        let task = session.downloadTask(with: url) { tempLocation, response, _ in
+            sizeWatches.forEach { $0.invalidate() }
+            guard let tempLocation = tempLocation, let response, let suggestedFileName = response.suggestedFilename,
+                  fileType.accepts(response, file: tempLocation)
+            else {
                 return onComplete(nil)
             }
 
@@ -81,6 +85,21 @@ public class UrlRequestHttpRequestRunner: HttpRequestRunner {
             }
 
             onComplete(destinationURL)
-        }.resume()
+        }
+        if let maxBytes = fileType.maxBytes {
+            // Stops once the length the server gives or the bytes so far pass the limit, as Android does, so an
+            // oversized file doesn't use the user's data or the time the extension has. URLSession reports the length
+            // with the first bytes of the body rather than with the headers, so that's when an oversized file stops.
+            let stopWhenTooLarge = { (task: URLSessionDownloadTask, _: NSKeyValueObservedChange<Int64>) in
+                if task.countOfBytesExpectedToReceive > maxBytes || task.countOfBytesReceived > maxBytes {
+                    task.cancel()
+                }
+            }
+            sizeWatches = [
+                task.observe(\.countOfBytesExpectedToReceive, changeHandler: stopWhenTooLarge),
+                task.observe(\.countOfBytesReceived, changeHandler: stopWhenTooLarge)
+            ]
+        }
+        task.resume()
     }
 }

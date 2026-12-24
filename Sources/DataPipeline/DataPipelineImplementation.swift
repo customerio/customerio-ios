@@ -127,7 +127,7 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     private func subscribeToJourneyEvents() {
         // Each bus event is an input of its own (`DataPipelineLogTail`), logged when the SDK handles it
         eventBusHandler.addObserver(TrackMetricEvent.self) { metric in
-            DataPipelineLogTail.input("bus.push_metric", [("metric", metric.event), ("delivery", metric.deliveryID)]) { self.trackPushMetric(deliveryID: metric.deliveryID, event: metric.event, deviceToken: metric.deviceToken) }
+            DataPipelineLogTail.input("bus.push_metric", [("metric", metric.event), ("delivery", metric.deliveryID)]) { self.trackPushMetric(deliveryID: metric.deliveryID, event: metric.event, deviceToken: metric.deviceToken, metaData: metric.params) }
         }
 
         eventBusHandler.addObserver(TrackInAppMetricEvent.self) { metric in
@@ -349,12 +349,12 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         trackPushMetric(deliveryID: deliveryID, event: event.rawValue, deviceToken: deviceToken)
     }
 
-    func trackPushMetric(deliveryID: String, event: String, deviceToken: String) {
+    func trackPushMetric(deliveryID: String, event: String, deviceToken: String, metaData: [String: String] = [:]) {
         logger.info("push metric \(event)")
 
         logger.debug("delivery id \(deliveryID) device token \(deviceToken)")
 
-        trackMetricEvent(deliveryID: deliveryID, event: event, deviceToken: deviceToken)
+        trackMetricEvent(deliveryID: deliveryID, event: event, deviceToken: deviceToken, metaData: metaData)
     }
 
     func trackInAppMetric(deliveryID: String, event: String, metaData: [String: String]) {

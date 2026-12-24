@@ -24,8 +24,8 @@ public final class CioLiveActivities_Templates.CIOSegmentsAttributes {
 public final class CioLiveActivities_Templates.CIOSegmentsBranding {
 	public var logo: Image?;
 	public var textColor: AnyShapeStyle;
-	public final val progressCompleteStyle: AnyShapeStyle;
-	public final val progressIncompleteStyle: AnyShapeStyle;
+	public var progressCompleteStyle: AnyShapeStyle;
+	public var progressIncompleteStyle: AnyShapeStyle;
 	public fun init(logo: Image? = nil, background: Color = Color.black.opacity(0.85), textColor: some ShapeStyle = Color.white, progressCompleteStyle: some ShapeStyle = Color.white, progressIncompleteStyle: some ShapeStyle = Color(white: 0.4));
 	public fun init(logo: Image? = nil, background: some ShapeStyle, textColor: some ShapeStyle = Color.white, progressCompleteStyle: some ShapeStyle = Color.white, progressIncompleteStyle: some ShapeStyle = Color(white: 0.4));
 }

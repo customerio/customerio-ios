@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.7.0](https://github.com/customerio/customerio-ios/compare/5.6.2...5.7.0) (2026-12-22)
+
+### Features
+
+* **push:** add push carousels to the iOS SDK ([#1444](https://github.com/customerio/customerio-ios/issues/1444)) ([d1aabc8](https://github.com/customerio/customerio-ios/commit/d1aabc8bcfa0f0e755461368797d0425861794f5))
+
 ## [5.6.2](https://github.com/customerio/customerio-ios/compare/5.6.1...5.6.2) (2026-12-17)
 
 ### Bug Fixes

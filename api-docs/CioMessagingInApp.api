@@ -13,6 +13,12 @@ public extension CioMessagingInApp.AnyEncodable {
 public interface CioMessagingInApp.AnyStoreSubscriber {
 	public fun func _newState(state: Any);
 }
+public open class CioMessagingInApp.BaseMessageManager {
+	public open fun deinit;
+	public open fun func removeEngineWebView();
+	public fun func showNewMessage(url: URL);
+	public fun func convertToDictionary(text: String) -> List<String: Any>?;
+}
 public extension CioMessagingInApp.BaseMessageManager {
 	public fun func bootstrapped();
 	public fun func tap(name: String, action: String, system: Boolean);
@@ -242,6 +248,7 @@ public extension CioMessagingInApp.MessagingInAppInstance {
 public final class CioMessagingInApp.ModalMessageManager {
 	public fun deinit;
 	public fun func subscribeToInAppMessageState();
+	public open fun func unsubscribeFromInAppMessageState();
 	public fun func showMessage();
 }
 public extension CioMessagingInApp.ModalMessageManager {
