@@ -64,14 +64,15 @@ jobs:
             *) mode=${INPUT_MODE:-nightly} ;;
           esac
           case "$mode" in
-            pr) reps=1 timeout=45 ;;
-            nightly) reps=5 timeout=75 ;;
-            race) reps=200 timeout=180 ;;
+            pr) reps=1 timeout=55 ;;
+            nightly) reps=5 timeout=85 ;;
+            race) reps=200 timeout=190 ;;
             *) echo "::error::Unknown mode: $mode"; exit 1 ;;
           esac
-          # The replay step stops 10 minutes before the job does, so the job ends on its own and keeps
-          # its log: a job cancelled at its own limit loses it.
-          { echo "mode=$mode"; echo "reps=$reps"; echo "timeout=$timeout"; echo "replay-timeout=$((timeout - 10))"; } >> "$GITHUB_OUTPUT"
+          # The replay step stops 20 minutes before the job does, so the job ends on its own and keeps
+          # its log and the diagnostics upload: a job cancelled at its own limit loses both. A stalled
+          # runner has taken 2 minutes for the summary, and the upload did not finish in 5.
+          { echo "mode=$mode"; echo "reps=$reps"; echo "timeout=$timeout"; echo "replay-timeout=$((timeout - 20))"; } >> "$GITHUB_OUTPUT"
           if [ "$HAS_KEY" != "true" ]; then
             echo "::notice::Harness key unavailable (fork, bot, or secret not configured): skipping replay."
             echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
@@ -263,8 +264,8 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Before the cleanup, which a slow runner can stretch past the job's limit. Holds only what the
-      # public log already shows (progress) and the runner's load, never the run output.
+      # Holds only what the public log already shows (progress) and the runner's load, never the run
+      # output. The runner is a fresh VM per job, so the simulators need no cleanup after this.
       - name: Upload the load samples and progress
         if: always()
         timeout-minutes: 5
@@ -277,17 +278,6 @@ jobs:
             ${{ runner.temp }}/race/progress.log
           if-no-files-found: ignore
           retention-days: 14
-
-      - name: Delete simulators
-        if: always() && steps.simulators.outputs.list != ''
-        timeout-minutes: 3
-        env:
-          SIMULATORS: ${{ steps.simulators.outputs.list }}
-        run: |
-          for simulator in ${SIMULATORS//,/ }; do
-            xcrun simctl shutdown "$simulator" > /dev/null 2>&1 || true
-            xcrun simctl delete "$simulator" > /dev/null 2>&1 || true
-          done
 
       - name: Report the guard
         if: steps.guard.outcome == 'failure'
