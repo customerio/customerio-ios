@@ -1,6 +1,7 @@
 // swiftlint:disable file_length
 import CioAnalytics
 import CioInternalCommon
+import Foundation
 
 class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, BackgroundDeliveryCdpApiKeyProvider {
     let moduleConfig: DataPipelineConfigOptions
@@ -15,6 +16,9 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
     let deviceTokenLock = Lock.unsafeInit()
     /// Counts device deletions, so a device update started before one is dropped. Guarded by `deviceTokenLock`.
     var deviceDeletionCount = 0
+    /// The last device update this process sent, so registering the token it sent again sends nothing. Guarded by `deviceTokenLock`.
+    /// In memory only, as each process's first registration refreshes the device. Cleared by a device delete and when the profile changes.
+    var lastSentDeviceUpdate: SentDeviceUpdate?
     private let deviceAttributesProvider: DeviceAttributesProvider
     private let dateUtil: DateUtil
     let deviceInfo: DeviceInfo
@@ -255,10 +259,13 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         lastIdentifiedUserIdThisSession = userId
 
         if isFirstTimeIdentifying || isChangingIdentifiedProfile {
+            // The device updates sent so far were for the previous profile
+            forgetSentDeviceUpdate()
             if let existingDeviceToken = registeredDeviceToken {
                 dataPipelinesLogger.automaticTokenRegistrationForNewProfile(token: existingDeviceToken, userId: userId)
-                // register device to newly identified profile
-                addDeviceAttributes(token: existingDeviceToken)
+                // register device to newly identified profile. The record was just forgotten, so this sends unless a
+                // registration of the same token for this profile finishes loading first.
+                addDeviceAttributes(token: existingDeviceToken, skipIfAlreadySent: true)
             }
         }
     }
@@ -283,8 +290,9 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
         addDeviceAttributes(token: contextPlugin.deviceToken, attributes: attributes)
     }
 
-    /// Internal method for passing device token to the plugin and updating device attributes
-    func addDeviceAttributes(token deviceToken: String?, attributes customAttributes: [String: Any] = [:]) {
+    /// Internal method for passing device token to the plugin and updating device attributes.
+    /// With `skipIfAlreadySent`, nothing is sent when the update would repeat the last one this process sent (a token registration).
+    func addDeviceAttributes(token deviceToken: String?, attributes customAttributes: [String: Any] = [:], skipIfAlreadySent: Bool = false) {
         guard let token = deviceToken, !token.isBlankOrEmpty() else {
             dataPipelinesLogger.logTrackingDevicesAttributesWithoutValidToken()
             return
@@ -317,6 +325,12 @@ class DataPipelineImplementation: DataPipelineInstance, DataPipelineTracking, Ba
             // Sent even when automatic device attributes are off, as the backend uses it to tell FIDs from tokens.
             let tokenType = self.globalDataStore.pushDeviceToken == token ? self.globalDataStore.pushDeviceTokenType : nil
             let deviceAttributes = defaultDeviceAttributes.mergeWith(customAttributes.withDeviceTokenType(tokenType, logger: self.dataPipelinesLogger).withPushSetupStatus(self.globalDataStore.pushSetupStatus))
+            // Decided here, under the lock, so registrations whose attributes load at the same time send once
+            if skipIfAlreadySent, self.lastSentDeviceUpdate?.covers(token: token, attributes: deviceAttributes) == true {
+                self.logger.debug("device token was already sent for this profile with the same attributes, skipping")
+                return
+            }
+            self.lastSentDeviceUpdate = SentDeviceUpdate(token: token, attributes: deviceAttributes)
             self.contextPlugin.attributes = deviceAttributes
             // The SDK's value, not a custom one, so the push_enabled refresh keeps a custom value until the permission changes
             self.contextPlugin.attributes[DeviceAttributeKey.pushEnabled] = defaultDeviceAttributes[DeviceAttributeKey.pushEnabled]
@@ -398,7 +412,30 @@ extension DataPipelineImplementation {
         globalDataStore.savePushDeviceToken(deviceToken, type: tokenType)
 
         dataPipelinesLogger.logRegisteringPushToken(token: deviceToken, userId: registeredUserId)
-        addDeviceAttributes(token: deviceToken)
+        addDeviceAttributes(token: deviceToken, skipIfAlreadySent: true)
         return true
+    }
+
+    /// Makes the next registration send its device update, e.g. for a new profile.
+    func forgetSentDeviceUpdate() {
+        deviceTokenLock.lock()
+        defer { deviceTokenLock.unlock() }
+
+        lastSentDeviceUpdate = nil
+    }
+}
+
+/// A device update sent from this process: its token and every attribute it carried.
+struct SentDeviceUpdate {
+    let token: String
+    let attributes: [String: Any]
+
+    /// Whether an update for `token` with `attributes` would repeat this one: same token, and each attribute it would
+    /// send was sent with the same value. The token type is one of the attributes.
+    func covers(token: String, attributes: [String: Any]) -> Bool {
+        guard token == self.token else { return false }
+
+        let sentValues = self.attributes.filter { attributes[$0.key] != nil }
+        return NSDictionary(dictionary: sentValues).isEqual(to: attributes)
     }
 }
