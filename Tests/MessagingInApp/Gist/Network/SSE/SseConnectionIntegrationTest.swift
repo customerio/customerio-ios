@@ -327,17 +327,19 @@ private final class StubSseServer: URLProtocol {
         }
 
         func waitForConnection(_ number: Int, timeout: TimeInterval) async throws -> StubSseConnection {
-            let deadline = Date().addingTimeInterval(timeout)
-            while Date() < deadline {
-                let connection: StubSseConnection? = StubSseServer.withState { state in
+            var connection: StubSseConnection?
+            let arrived = try await poll(timeout: timeout) {
+                connection = StubSseServer.withState { state in
                     guard let connections = state?.connections, connections.count >= number else { return nil }
                     return connections[number - 1]
                 }
-                if let connection = connection { return connection }
-                try await Task.sleep(nanoseconds: 10000000)
+                return connection != nil
             }
-            XCTFail("Timed out waiting for SSE connection \(number)")
-            throw CancellationError()
+            guard arrived, let connection = connection else {
+                XCTFail("Timed out waiting for SSE connection \(number)")
+                throw CancellationError()
+            }
+            return connection
         }
     }
 
@@ -398,6 +400,21 @@ private final class StubSseServer: URLProtocol {
     }
 }
 
+/// Checks `condition` every 10 ms until it holds, at most `timeout / 10 ms` times, then once more. The budget is a
+/// number of checks, not a wall-clock deadline: CI simulators sometimes freeze the test process for longer than
+/// `timeout`, and a deadline then expires during the freeze, failing a request that arrives right after it.
+/// A check that comes more than a second late is printed, so the log shows when such a freeze happened.
+private func poll(timeout: TimeInterval, until condition: () -> Bool) async throws -> Bool {
+    for _ in 0 ..< Int(timeout / 0.01) {
+        if condition() { return true }
+        let sleptAt = Date()
+        try await Task.sleep(nanoseconds: 10000000)
+        let slept = Date().timeIntervalSince(sleptAt)
+        if slept > 1 { print("SseConnectionIntegrationTest: a 10 ms poll took \(slept) s") }
+    }
+    return condition()
+}
+
 /// One request to the stub SSE endpoint, which the test answers.
 private final class StubSseConnection {
     private let urlProtocol: URLProtocol
@@ -423,11 +440,7 @@ private final class StubSseConnection {
 
     /// Waits for the client to cancel the request. Returns false if it is still open after `timeout`.
     func waitUntilStopped(timeout: TimeInterval) async throws -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !isStopped, Date() < deadline {
-            try await Task.sleep(nanoseconds: 10000000)
-        }
-        return isStopped
+        try await poll(timeout: timeout) { isStopped }
     }
 
     /// Accepts the request and opens the event stream.
