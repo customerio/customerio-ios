@@ -66,8 +66,19 @@ final class ReplayHarness {
     /// Own graph: overriding `DIGraphShared.shared` would leak into suites running alongside.
     private let di = DIGraphShared()
 
-    /// Nil, deliberately; see `feedFix`.
-    private let moduleLastKnownLocation: LocationData? = nil
+    /// What the location module's `getLastKnownLocation()` answers. Nil throughout unless
+    /// `storesLastKnownLocation`; see `feedFix`.
+    private(set) var moduleLastKnownLocation: LocationData?
+
+    /// As the location module does (`LocationSyncCoordinator.processLocationUpdate`), each delivered
+    /// fix becomes the last known location before it is published, and a sign-out clears it. Off for
+    /// ReplayMatcher's runs, which never set it; on for the shared runner's (`GeofenceReplayFileTests`),
+    /// as on Android's. It survives a relaunch: the module persists the fixes it tracks.
+    var storesLastKnownLocation = false
+
+    func recordLastKnownLocation(_ location: LocationData?) {
+        moduleLastKnownLocation = location
+    }
 
     var fetchQueue: [Result<GeofenceApiResponse, GeofenceApiError>] = []
     /// Never reset, so `fetchAccounting()` can tell a drive with no fetch fixture from an emptied queue.
@@ -175,7 +186,7 @@ final class ReplayHarness {
             locationMode: .automatic,
             explicitRefreshRequested: Synchronized<Bool>(false),
             // Not the fix provider: that would read the OS cache where the drive recorded no read.
-            lastKnownLocation: { [weak self] in self?.moduleLastKnownLocation },
+            lastKnownLocation: { @MainActor [weak self] in self?.moduleLastKnownLocation },
             acquireFix: { [weak self] in self?.acquireFixCallCount += 1 },
             taskSpawner: taskSpawner
         )

@@ -15,7 +15,13 @@ enum ReplayRunner {
         let stimuli: [TimeInterval]
     }
 
-    static func run(_ scenario: Scenario, on harness: ReplayHarness) async throws -> Result {
+    /// `onInput` sees each `when` record right before it is fed, in feeding order (the shared runner's
+    /// markers).
+    static func run(
+        _ scenario: Scenario,
+        on harness: ReplayHarness,
+        onInput: ((Scenario.Record) -> Void)? = nil
+    ) async throws -> Result {
         var unsupported: [String] = []
 
         let pulled = pulledReads(scenario, on: harness)
@@ -42,7 +48,7 @@ enum ReplayRunner {
             unsupported.append("\(record.kind) \(record.ev)@\(record.at)")
         }
 
-        try unsupported.append(contentsOf: await replayInputs(scenario, on: harness))
+        try unsupported.append(contentsOf: await replayInputs(scenario, on: harness, onInput: onInput))
 
         try await settleFinalAnswers(on: harness)
         return Result(emitted: harness.emitted, unsupported: unsupported, stimuli: stimuli)
@@ -148,13 +154,18 @@ enum ReplayRunner {
         await harness.awaitIdle()
     }
 
-    private static func replayInputs(_ scenario: Scenario, on harness: ReplayHarness) async throws -> [String] {
+    private static func replayInputs(
+        _ scenario: Scenario,
+        on harness: ReplayHarness,
+        onInput: ((Scenario.Record) -> Void)?
+    ) async throws -> [String] {
         var unsupported: [String] = []
         var seen: Set<String> = []
         for record in Self.stableByTime(scenario.when) {
             await harness.advance(to: record.at) { await settle(harness) }
             if let timeout = harness.idleTimeout { throw timeout }
             let isFirst = seen.insert(record.ev).inserted
+            onInput?(record)
             let handled: Bool
             if let execution = await deliverExecutionInput(record, on: harness) {
                 handled = execution
@@ -286,7 +297,10 @@ enum ReplayRunner {
     ) -> Bool? {
         switch record.ev {
         case "os.callback":
-            guard let id = record.fenceId, let transition = record.transition else { return false }
+            // Core Location never raises a dwell (the SDK decides it: `GeofenceTransition.dwell`), so an
+            // OS dwell is an Android drive's input with no seam here. Fed as a crossing, it would
+            // arrive as an exit.
+            guard let id = record.fenceId, let transition = record.transition, transition != .dwell else { return false }
             harness.deliverCrossing(
                 fence: id,
                 transition: transition,

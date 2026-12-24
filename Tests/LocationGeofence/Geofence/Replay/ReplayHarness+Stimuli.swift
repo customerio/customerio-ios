@@ -60,6 +60,8 @@ extension ReplayHarness {
             contextStore.setUserId("replay-user")
             trigger.onIdentified()
         } else {
+            // As the location module's reset, which clears its cache on the analytics reset
+            if storesLastKnownLocation { recordLastKnownLocation(nil) }
             contextStore.clearUserId()
             trigger.onReset()
         }
