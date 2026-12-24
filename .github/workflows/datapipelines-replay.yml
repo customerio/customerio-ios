@@ -171,11 +171,27 @@ jobs:
             echo "::error::No iOS $IOS_RUNTIME simulator runtime is installed on this runner."
             exit 1
           fi
-          # One simulator, like the geofence job: with two, the replay stalled the whole runner (steps
-          # overran their limits and an echo step never finished), and one runs the suite in minutes.
+          # One simulator, like the geofence job, which keeps the runner's load down.
           first=$(xcrun simctl create replay-1 com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
           echo "Simulator on $runtime: $first"
           echo "list=$first" >> "$GITHUB_OUTPUT"
+
+      # Since mid-December some runs slow the whole runner until the job is cancelled, which loses its
+      # log. This samples the runner's load every 30 s for the rest of the job, into a file the upload
+      # step below keeps, so a stalled run still shows what was using the runner.
+      - name: Start the load sampler
+        run: |
+          mkdir -p "$RUNNER_TEMP/diag"
+          # shellcheck disable=SC2016 # expanded by the sampler's own shell, at each sample
+          nohup bash -c '
+            while true; do
+              echo "=== $(date -u +%H:%M:%S) load $(sysctl -n vm.loadavg)"
+              memory_pressure 2> /dev/null | tail -1
+              vm_stat | grep -E "^(Pages free|Swapins|Swapouts)"
+              echo "--- top CPU"; ps -Ao pid,pcpu,rss,etime,comm -r | head -11
+              echo "--- top memory"; ps -Ao pid,pcpu,rss,etime,comm -m | head -6
+              sleep 30
+            done' > "$RUNNER_TEMP/diag/load.log" 2>&1 &
 
       # ci-local.sh keeps the build and run output in a file and prints only the gate's public.log.
       - name: Replay every scenario
@@ -203,6 +219,7 @@ jobs:
       # gets a scenarios directory of its own and goes through run.sh, whose output stays in a file.
       - name: Replay race-prone scenarios
         if: env.MODE == 'race'
+        timeout-minutes: ${{ fromJSON(needs.detect.outputs.replay-timeout) }}
         env:
           CIO_DATAPIPELINES_SIMULATORS: ${{ steps.simulators.outputs.list }}
           CIO_DATAPIPELINES_DERIVED_DATA: ${{ runner.temp }}/derived-data
@@ -245,6 +262,21 @@ jobs:
               echo "No gate result: see the replay step's log."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Before the cleanup, which a slow runner can stretch past the job's limit. Holds only what the
+      # public log already shows (progress) and the runner's load, never the run output.
+      - name: Upload the load samples and progress
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: replay-diagnostics-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/diag/load.log
+            ${{ runner.temp }}/replay/run/progress.log
+            ${{ runner.temp }}/race/progress.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Delete simulators
         if: always() && steps.simulators.outputs.list != ''
