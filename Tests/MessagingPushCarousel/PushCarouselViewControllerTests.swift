@@ -9,6 +9,7 @@ import XCTest
 
 class PushCarouselViewControllerTests: XCTestCase {
     private var viewController: PushCarouselViewController!
+    private var window: UIWindow!
     private var appGroup: PushCarouselAppGroup!
     private let carouselPayload: [AnyHashable: Any] = [
         "CIO-Delivery-ID": "delivery-1",
@@ -323,12 +324,27 @@ class PushCarouselViewControllerTests: XCTestCase {
     }
 
     func test_show_givenCarousel_expectImageAt2To1() {
-        viewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
+        showInWindow(width: 320)
 
-        viewController.show(content(userInfo: carouselPayload), requestIdentifier: "request-1")
-        viewController.view.layoutIfNeeded()
+        showCarousel(content(userInfo: carouselPayload))
 
-        XCTAssertEqual(viewController.imageView.frame.height, viewController.imageView.frame.width / 2, accuracy: 0.5)
+        XCTAssertEqual(viewController.imageView.frame.width, 296)
+        XCTAssertEqual(viewController.imageView.frame.height, 148, accuracy: 0.5)
+    }
+
+    func test_show_givenAViewTooWideForTheScreen_expectTheWholeCardWithinWhatIOSShows() {
+        // A 2:1 image as wide as this window would be as tall as the screen, as on a phone held sideways.
+        let screenHeight = UIScreen.main.bounds.height
+        showInWindow(width: screenHeight * 2)
+
+        showCarousel(content(userInfo: carouselPayload))
+
+        XCTAssertLessThanOrEqual(viewController.preferredContentSize.height, screenHeight - 141)
+        XCTAssertGreaterThan(viewController.imageView.bounds.height, screenHeight / 3)
+        XCTAssertEqual(viewController.imageView.contentMode, .scaleAspectFit)
+        for label in [viewController.titleLabel, viewController.subtitleLabel] {
+            XCTAssertGreaterThanOrEqual(label.bounds.height, label.intrinsicContentSize.height)
+        }
     }
 
     func test_show_givenFallbackWithoutImage_expectNoSpaceKeptForTheImage() {
@@ -391,6 +407,13 @@ class PushCarouselViewControllerTests: XCTestCase {
         viewController.show(content(userInfo: [:], attachments: [attachment]), requestIdentifier: "request-2")
 
         waitUntil { !self.viewController.imageView.isHidden && self.viewController.imageView.image != nil }
+    }
+
+    /// A window gives the view a screen, whose height limits the card's.
+    private func showInWindow(width: CGFloat) {
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: UIScreen.main.bounds.height))
+        window.rootViewController = viewController
+        window.isHidden = false
     }
 
     /// `sendActions(for:)` needs a running `UIApplication`, which this test bundle doesn't have.
