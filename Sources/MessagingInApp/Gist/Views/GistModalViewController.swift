@@ -166,19 +166,25 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     weak var appRootViewController: UIViewController?
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        appViewController?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations
+        let asked = appViewController { [.fullScreen, .overFullScreen].contains($0.modalPresentationStyle) }
+        return asked?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations
     }
 
     override var prefersStatusBarHidden: Bool {
-        appViewController?.prefersStatusBarHidden ?? super.prefersStatusBarHidden
+        var asked = appViewController { $0.modalPresentationStyle == .fullScreen || $0.modalPresentationCapturesStatusBarAppearance }
+        while let child = asked?.childForStatusBarHidden {
+            asked = child
+        }
+        return asked?.prefersStatusBarHidden ?? super.prefersStatusBarHidden
     }
 
-    /// The view controller iOS would ask without this message: a full screen one the app presented, or else the root.
-    private var appViewController: UIViewController? {
+    /// The view controller iOS would ask without this message: the last one the app presented that takes over, or else the root.
+    private func appViewController(takesOver: (UIViewController) -> Bool) -> UIViewController? {
         var asked = appRootViewController
-        while let presented = asked?.presentedViewController,
-              [.fullScreen, .overFullScreen].contains(presented.modalPresentationStyle) {
-            asked = presented
+        var next = asked?.presentedViewController
+        while let presented = next {
+            if takesOver(presented) { asked = presented }
+            next = presented.presentedViewController
         }
         return asked
     }

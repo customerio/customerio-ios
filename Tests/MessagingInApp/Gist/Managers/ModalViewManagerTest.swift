@@ -9,9 +9,14 @@ class ModalViewManagerTest: UnitTest {
     // The modal holds the app's root weakly, and only this window keeps it alive.
     private let appWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 874, height: 402))
 
+    private func makeManager() -> ModalViewManagerWithAppWindow {
+        let gistView = GistView(message: Message(messageId: "test", properties: nil), engineView: UIView())
+        return ModalViewManagerWithAppWindow(gistView: gistView, position: .center, overlayColor: nil)
+    }
+
     private func showModal(over appRoot: UIViewController?) -> UIViewController {
         appWindow.rootViewController = appRoot
-        let manager = ModalViewManagerWithAppWindow(gistView: GistView(message: Message(messageId: "test", properties: nil), engineView: UIView()), position: .center, overlayColor: nil)
+        let manager = makeManager()
         manager.appWindowStub = appRoot == nil ? nil : appWindow
         manager.showModalView {}
         return manager.viewController
@@ -48,11 +53,64 @@ class ModalViewManagerTest: UnitTest {
         XCTAssertTrue(modal.prefersStatusBarHidden)
     }
 
+    func test_showModalView_givenViewControllerOverAppThatLeavesStatusBarAlone_expectAppStatusBar() {
+        let appRoot = LockedViewController(orientations: .portrait, hidesStatusBar: true)
+        let overlay = LockedViewController(orientations: .landscape, hidesStatusBar: false)
+        overlay.modalPresentationStyle = .overFullScreen
+        appRoot.presentedStub = overlay
+
+        let modal = showModal(over: appRoot)
+
+        XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
+        XCTAssertTrue(modal.prefersStatusBarHidden)
+    }
+
+    func test_showModalView_givenContainerThatAsksItsChild_expectStatusBarOfChild() {
+        let tabs = UITabBarController()
+        tabs.viewControllers = [LockedViewController(orientations: .all, hidesStatusBar: true)]
+
+        XCTAssertTrue(showModal(over: tabs).prefersStatusBarHidden)
+    }
+
     func test_showModalView_givenNoAppWindow_expectSystemDefaults() {
         let modal = showModal(over: nil)
 
         XCTAssertEqual(modal.supportedInterfaceOrientations, UIViewController().supportedInterfaceOrientations)
         XCTAssertFalse(modal.prefersStatusBarHidden)
+    }
+
+    func test_showModalView_givenAppInDarkMode_expectDarkModal() {
+        appWindow.overrideUserInterfaceStyle = .dark
+        let manager = makeManager()
+        manager.appWindowStub = appWindow
+
+        manager.showModalView {}
+
+        XCTAssertEqual(manager.window?.overrideUserInterfaceStyle, .dark)
+    }
+
+    // MARK: - appWindow
+
+    func test_appWindow_givenHiddenAndRaisedWindows_expectVisibleNormalWindow() {
+        let hidden = UIWindow()
+        let raised = UIWindow()
+        raised.windowLevel = .alert
+        raised.isHidden = false
+        appWindow.isHidden = false
+        let manager = makeManager()
+        manager.window = UIWindow()
+
+        XCTAssertIdentical(manager.appWindow(in: [[hidden, raised, appWindow, manager.window!]]), appWindow)
+    }
+
+    func test_appWindow_givenSeveralScenes_expectWindowOfModalScene() {
+        let otherScene = UIWindow()
+        otherScene.isHidden = false
+        appWindow.isHidden = false
+        let manager = makeManager()
+        manager.window = UIWindow()
+
+        XCTAssertIdentical(manager.appWindow(in: [[otherScene], [appWindow, manager.window!]]), appWindow)
     }
 }
 
