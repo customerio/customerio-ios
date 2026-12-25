@@ -116,14 +116,14 @@ class ModalViewManager {
 
     /// The app's window that the message covers.
     var appWindow: UIWindow? {
-        appWindow(in: UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows })
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return appWindow(in: window?.windowScene?.windows ?? scenes.flatMap(\.windows))
     }
 
-    /// Prefers the message's own scene, and a visible window at the normal level: iOS also lists an app's hidden windows.
-    func appWindow(in scenes: [[UIWindow]]) -> UIWindow? {
-        let ownScene = scenes.first { $0.contains { $0 === window } } ?? []
-        let others = (ownScene + scenes.joined()).filter { $0 !== window }
-        return others.first { !$0.isHidden && $0.windowLevel == .normal } ?? others.first
+    /// The front visible window at the normal level, as iOS would pick. It lists windows back to front, hidden ones too.
+    func appWindow(in windows: [UIWindow]) -> UIWindow? {
+        let others = windows.filter { $0 !== window }
+        return others.last { !$0.isHidden && $0.windowLevel == .normal } ?? others.last
     }
 
     private func getUIWindow() -> UIWindow {

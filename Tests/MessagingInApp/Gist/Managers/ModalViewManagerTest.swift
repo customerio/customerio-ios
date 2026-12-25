@@ -7,16 +7,25 @@ import XCTest
 
 class ModalViewManagerTest: UnitTest {
     // The modal holds the app's window weakly.
-    private let appWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 874, height: 402))
+    private let appWindow = UIWindow()
+    private var managers: [ModalViewManager] = []
 
-    private func makeManager() -> ModalViewManagerWithAppWindow {
+    private func makeManager(colorScheme: ColorScheme = .auto) -> ModalViewManagerWithAppWindow {
         let gistView = GistView(message: Message(messageId: "test", properties: nil), engineView: UIView())
-        return ModalViewManagerWithAppWindow(gistView: gistView, position: .center, overlayColor: nil)
+        let manager = ModalViewManagerWithAppWindow(gistView: gistView, position: .center, overlayColor: nil, colorScheme: colorScheme)
+        managers.append(manager)
+        return manager
     }
 
-    private func showModal(over appRoot: UIViewController?) -> UIViewController {
+    override func tearDown() {
+        managers.forEach { $0.window?.isHidden = true }
+        appWindow.isHidden = true
+        super.tearDown()
+    }
+
+    private func showModal(over appRoot: UIViewController?, colorScheme: ColorScheme = .auto) -> UIViewController {
         appWindow.rootViewController = appRoot
-        let manager = makeManager()
+        let manager = makeManager(colorScheme: colorScheme)
         manager.appWindowStub = appRoot == nil ? nil : appWindow
         manager.showModalView {}
         return manager.viewController
@@ -53,6 +62,24 @@ class ModalViewManagerTest: UnitTest {
         XCTAssertTrue(modal.prefersStatusBarHidden)
     }
 
+    func test_showModalView_givenOverlayThatTurnsOverLockedApp_expectAppLock() {
+        let appRoot = LockedViewController(orientations: .portrait, hidesStatusBar: false)
+        let overlay = LockedViewController(orientations: .allButUpsideDown, hidesStatusBar: false)
+        overlay.modalPresentationStyle = .overFullScreen
+        appRoot.presentedStub = overlay
+
+        XCTAssertEqual(showModal(over: appRoot).supportedInterfaceOrientations, .portrait)
+    }
+
+    func test_showModalView_givenLockedOverlayOverAppThatTurns_expectOverlayLock() {
+        let appRoot = LockedViewController(orientations: .allButUpsideDown, hidesStatusBar: false)
+        let overlay = LockedViewController(orientations: .portrait, hidesStatusBar: false)
+        overlay.modalPresentationStyle = .overFullScreen
+        appRoot.presentedStub = overlay
+
+        XCTAssertEqual(showModal(over: appRoot).supportedInterfaceOrientations, .portrait)
+    }
+
     func test_showModalView_givenViewControllerOverAppThatLeavesStatusBarAlone_expectAppStatusBar() {
         let appRoot = LockedViewController(orientations: .portrait, hidesStatusBar: true)
         let overlay = LockedViewController(orientations: .landscape, hidesStatusBar: false)
@@ -67,9 +94,31 @@ class ModalViewManagerTest: UnitTest {
 
     func test_showModalView_givenContainerThatAsksItsChild_expectStatusBarOfChild() {
         let tabs = UITabBarController()
-        tabs.viewControllers = [LockedViewController(orientations: .all, hidesStatusBar: true)]
+        tabs.viewControllers = [LockedViewController(orientations: .all, hidesStatusBar: true, statusBarStyle: .lightContent)]
 
-        XCTAssertTrue(showModal(over: tabs).prefersStatusBarHidden)
+        let modal = showModal(over: tabs)
+
+        XCTAssertTrue(modal.prefersStatusBarHidden)
+        XCTAssertEqual(modal.preferredStatusBarStyle, .lightContent)
+    }
+
+    func test_showModalView_givenAppWithLightStatusBarText_expectLightText() {
+        let appRoot = LockedViewController(orientations: .all, hidesStatusBar: false, statusBarStyle: .lightContent)
+
+        XCTAssertEqual(showModal(over: appRoot).preferredStatusBarStyle, .lightContent)
+    }
+
+    func test_showModalView_givenDefaultStatusBarText_expectTextForAppModeNotModalMode() {
+        appWindow.isHidden = false
+        for (appMode, modalMode, expected) in [
+            (UIUserInterfaceStyle.light, ColorScheme.dark, UIStatusBarStyle.darkContent),
+            (.dark, .light, .lightContent)
+        ] {
+            appWindow.overrideUserInterfaceStyle = appMode
+            let modal = showModal(over: LockedViewController(orientations: .all, hidesStatusBar: false), colorScheme: modalMode)
+
+            XCTAssertEqual(modal.preferredStatusBarStyle, expected)
+        }
     }
 
     func test_showModalView_givenAppReplacesItsRootWhileShown_expectModalFollowsNewRoot() {
@@ -100,6 +149,16 @@ class ModalViewManagerTest: UnitTest {
 
     // MARK: - appWindow
 
+    func test_appWindow_givenSeveralVisibleWindows_expectFrontOne() {
+        let behind = UIWindow()
+        behind.isHidden = false
+        appWindow.isHidden = false
+        let manager = makeManager()
+        manager.window = UIWindow()
+
+        XCTAssertIdentical(manager.appWindow(in: [behind, appWindow, manager.window!]), appWindow)
+    }
+
     func test_appWindow_givenHiddenAndRaisedWindows_expectVisibleNormalWindow() {
         let hidden = UIWindow()
         let raised = UIWindow()
@@ -109,17 +168,7 @@ class ModalViewManagerTest: UnitTest {
         let manager = makeManager()
         manager.window = UIWindow()
 
-        XCTAssertIdentical(manager.appWindow(in: [[hidden, raised, appWindow, manager.window!]]), appWindow)
-    }
-
-    func test_appWindow_givenSeveralScenes_expectWindowOfModalScene() {
-        let otherScene = UIWindow()
-        otherScene.isHidden = false
-        appWindow.isHidden = false
-        let manager = makeManager()
-        manager.window = UIWindow()
-
-        XCTAssertIdentical(manager.appWindow(in: [[otherScene], [appWindow, manager.window!]]), appWindow)
+        XCTAssertIdentical(manager.appWindow(in: [appWindow, hidden, manager.window!, raised]), appWindow)
     }
 }
 
@@ -133,11 +182,13 @@ private class ModalViewManagerWithAppWindow: ModalViewManager {
 private class LockedViewController: UIViewController {
     private let orientations: UIInterfaceOrientationMask
     private let hidesStatusBar: Bool
+    private let statusBarStyle: UIStatusBarStyle
     var presentedStub: UIViewController?
 
-    init(orientations: UIInterfaceOrientationMask, hidesStatusBar: Bool) {
+    init(orientations: UIInterfaceOrientationMask, hidesStatusBar: Bool, statusBarStyle: UIStatusBarStyle = .default) {
         self.orientations = orientations
         self.hidesStatusBar = hidesStatusBar
+        self.statusBarStyle = statusBarStyle
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -148,5 +199,6 @@ private class LockedViewController: UIViewController {
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { orientations }
     override var prefersStatusBarHidden: Bool { hidesStatusBar }
+    override var preferredStatusBarStyle: UIStatusBarStyle { statusBarStyle }
     override var presentedViewController: UIViewController? { presentedStub }
 }

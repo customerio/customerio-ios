@@ -161,32 +161,52 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         return max(0, viewBounds.maxY - keyboardFrame.minY)
     }
 
-    /// The app's window that this message covers. iOS asks the top window which way the screen may turn and whether to
-    /// show the status bar. While a message shows, that is the message's window, so it answers as the app does.
+    /// The app's window that this message covers. iOS asks the top window which way the screen may turn and how to show
+    /// the status bar. While a message shows, that is the message's window, so it answers as the app does.
     weak var appWindow: UIWindow?
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        let asked = appViewController { [.fullScreen, .overFullScreen].contains($0.modalPresentationStyle) }
-        return asked?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations
+        guard let root = appViewControllers.first else { return super.supportedInterfaceOrientations }
+
+        return appViewControllers.dropFirst().reduce(root.supportedInterfaceOrientations) { allowed, presented in
+            let own = presented.supportedInterfaceOrientations
+            switch presented.modalPresentationStyle {
+            case .fullScreen: return own
+            // The app shows behind this one, so iOS keeps to what both allow, if there is any.
+            case .overFullScreen: return allowed.isDisjoint(with: own) ? own : allowed.intersection(own)
+            default: return allowed
+            }
+        }
     }
 
     override var prefersStatusBarHidden: Bool {
-        var asked = appViewController { $0.modalPresentationStyle == .fullScreen || $0.modalPresentationCapturesStatusBarAppearance }
-        while let child = asked?.childForStatusBarHidden {
-            asked = child
-        }
-        return asked?.prefersStatusBarHidden ?? super.prefersStatusBarHidden
+        statusBarViewController { $0.childForStatusBarHidden }?.prefersStatusBarHidden ?? super.prefersStatusBarHidden
     }
 
-    /// The view controller iOS would ask without this message: the last one the app presented that takes over, or else the root.
-    private func appViewController(takesOver: (UIViewController) -> Bool) -> UIViewController? {
-        var asked = appWindow?.rootViewController
-        var next = asked?.presentedViewController
-        while let presented = next {
-            if takesOver(presented) { asked = presented }
-            next = presented.presentedViewController
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        guard let asked = statusBarViewController(child: { $0.childForStatusBarStyle }) else { return super.preferredStatusBarStyle }
+
+        let style = asked.preferredStatusBarStyle
+        guard style == .default else { return style }
+        // iOS would settle the default by this message's light or dark mode, which can differ from the app's.
+        return asked.traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+    }
+
+    /// The app's view controller that iOS would ask about the status bar without this message.
+    private func statusBarViewController(child: (UIViewController) -> UIViewController?) -> UIViewController? {
+        var asked = appViewControllers.dropFirst().last {
+            $0.modalPresentationStyle == .fullScreen || $0.modalPresentationCapturesStatusBarAppearance
+        } ?? appViewControllers.first
+        while let next = asked.flatMap(child) {
+            asked = next
         }
         return asked
+    }
+
+    /// The app's root view controller, then the ones presented over it.
+    private var appViewControllers: [UIViewController] {
+        guard let root = appWindow?.rootViewController else { return [] }
+        return Array(sequence(first: root) { $0.presentedViewController })
     }
 
     private var webView: WKWebView? {
