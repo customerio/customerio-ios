@@ -6,7 +6,7 @@ import XCTest
 @testable import CioMessagingInApp
 
 class ModalViewManagerTest: UnitTest {
-    // The modal holds the app's root weakly, and only this window keeps it alive.
+    // The modal holds the app's window weakly.
     private let appWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 874, height: 402))
 
     private func makeManager() -> ModalViewManagerWithAppWindow {
@@ -70,6 +70,15 @@ class ModalViewManagerTest: UnitTest {
         tabs.viewControllers = [LockedViewController(orientations: .all, hidesStatusBar: true)]
 
         XCTAssertTrue(showModal(over: tabs).prefersStatusBarHidden)
+    }
+
+    func test_showModalView_givenAppReplacesItsRootWhileShown_expectModalFollowsNewRoot() {
+        let modal = showModal(over: LockedViewController(orientations: .portrait, hidesStatusBar: false))
+
+        appWindow.rootViewController = LockedViewController(orientations: .landscape, hidesStatusBar: true)
+
+        XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
+        XCTAssertTrue(modal.prefersStatusBarHidden)
     }
 
     func test_showModalView_givenNoAppWindow_expectSystemDefaults() {

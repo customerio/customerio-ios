@@ -161,9 +161,9 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         return max(0, viewBounds.maxY - keyboardFrame.minY)
     }
 
-    /// Root of the window this message covers. iOS asks the top window which way the screen may turn and whether to
+    /// The app's window that this message covers. iOS asks the top window which way the screen may turn and whether to
     /// show the status bar. While a message shows, that is the message's window, so it answers as the app does.
-    weak var appRootViewController: UIViewController?
+    weak var appWindow: UIWindow?
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
         let asked = appViewController { [.fullScreen, .overFullScreen].contains($0.modalPresentationStyle) }
@@ -180,7 +180,7 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
 
     /// The view controller iOS would ask without this message: the last one the app presented that takes over, or else the root.
     private func appViewController(takesOver: (UIViewController) -> Bool) -> UIViewController? {
-        var asked = appRootViewController
+        var asked = appWindow?.rootViewController
         var next = asked?.presentedViewController
         while let presented = next {
             if takesOver(presented) { asked = presented }

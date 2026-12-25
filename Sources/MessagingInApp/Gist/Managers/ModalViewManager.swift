@@ -25,7 +25,7 @@ class ModalViewManager {
     func showModalView(completionHandler: @escaping () -> Void) {
         viewController.view.isHidden = true
         window = getUIWindow()
-        viewController.appRootViewController = appWindow?.rootViewController
+        viewController.appWindow = appWindow
         applyColorSchemeToWindow()
         window?.rootViewController = viewController
         window?.isHidden = false
