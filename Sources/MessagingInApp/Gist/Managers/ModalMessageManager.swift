@@ -31,6 +31,8 @@ public class ModalMessageManager: BaseMessageManager {
                         self.onMessageDisplayed(colorScheme: colorScheme)
                     }
                 case .dismissed, .initial:
+                    // Not on main with the rest: the same message may load again before that runs.
+                    stopWaitingForActiveApp()
                     threadUtil.runMain {
                         // Dismiss the message from subclass
                         self.onMessageDismissed(messageState: messageState)
