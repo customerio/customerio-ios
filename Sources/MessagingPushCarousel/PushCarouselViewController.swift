@@ -51,6 +51,8 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     private let cardBadge = UILabel()
     let spinner = UIActivityIndicatorView(style: .medium)
     private let contentStack = UIStackView()
+    /// Keeps the card within the height iOS shows, once the screen is known.
+    private lazy var contentBottomLimit = contentStack.bottomAnchor.constraint(lessThanOrEqualTo: cardView.topAnchor)
 
     private var content: UNNotificationContent?
     private var requestIdentifier: String?
@@ -109,6 +111,14 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
 
     override open func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if let screen = view.window?.screen {
+            // iOS cuts an open notification off up to 141 points short of the screen's height but still gives this view
+            // its full height, so nothing here says it was cut. Only a phone held sideways is short enough for that.
+            contentBottomLimit.constant = screen.bounds.height - 150 - 12
+            contentBottomLimit.isActive = true
+            // Larger text would leave that phone no room for the image and its controls.
+            contentStack.maximumContentSizeCategory = screen.traitCollection.verticalSizeClass == .compact ? .accessibilityMedium : nil
+        }
         // The stack sits a level below this view, so it hasn't been laid out yet in this pass.
         cardView.layoutIfNeeded()
         let size = CGSize(width: view.bounds.width, height: contentStack.frame.maxY + 12)
@@ -414,7 +424,7 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
 
 private extension PushCarouselViewController {
     func buildCardView() {
-        imageView.contentMode = .scaleAspectFill
+        imageView.contentMode = .scaleAspectFit
         imageView.clipsToBounds = true
         imageView.layer.cornerRadius = 12
         imageView.backgroundColor = .secondarySystemBackground
@@ -448,9 +458,11 @@ private extension PushCarouselViewController {
         imageView.addSubview(spinner)
         [cardView, contentStack, cardBadge, spinner].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
 
-        // Below required, so the stack can collapse the image when the fallback has none.
+        // Below required, so the stack can collapse the image when the fallback has none, and below the labels', so the
+        // image shrinks rather than the text when the card's height is limited.
         let imageAspect = imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 0.5)
-        imageAspect.priority = .required - 1
+        imageAspect.priority = .defaultHigh - 1
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         NSLayoutConstraint.activate([
             cardView.topAnchor.constraint(equalTo: view.topAnchor),
             cardView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
