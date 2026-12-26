@@ -88,12 +88,20 @@ func routeMatchingMiddleware(logger: Logger) -> InAppMessageMiddleware {
 
 func modalMessageDisplayStateMiddleware(logger: Logger, threadUtil: ThreadUtil) -> InAppMessageMiddleware {
     middleware { _, getState, next, action in
+        let state = getState()
+
+        // A modal can finish loading after it was dismissed, for example by a page rule or a sign-out. Displaying it then
+        // would mark it as shown with nothing on screen, and block every later modal.
+        if case .displayMessage(let message) = action, !message.isEmbedded, state.modalMessageState != .loading(message: message) {
+            logger.logWithModuleTag("Ignoring display of message that is not loading: \(message.describeForLogs), current state: \(state.modalMessageState)", level: .debug)
+            return
+        }
+
         // Continue to next middleware if action is not loadMessage
         guard case .loadMessage(let message) = action else {
             return next(action)
         }
 
-        let state = getState()
         // If there is a message currently displayed, block loading new message
         guard !state.modalMessageState.isDisplayed else {
             let currentMessage = state.modalMessageState.message?.describeForLogs ?? "nil"

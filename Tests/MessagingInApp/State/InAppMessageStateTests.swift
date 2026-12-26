@@ -192,6 +192,7 @@ class InAppMessageStateTests: IntegrationTest {
         let message = Message(queueId: "1")
 
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .loadMessage(message: message))
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
 
         let state = await inAppMessageManager.state
@@ -551,6 +552,7 @@ class InAppMessageStateTests: IntegrationTest {
         let inlineView = await MainActor.run { GistInlineMessageUIView(elementId: "banner") }
         await waitUntil { await MainActor.run { inlineView.inAppMessageView != nil } }
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: inlineMessage))
+        await inAppMessageManager.dispatchAsync(action: .loadMessage(message: modalMessage))
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: modalMessage))
 
         // What tearing down an inline view dispatches for its message.
@@ -564,6 +566,60 @@ class InAppMessageStateTests: IntegrationTest {
         let state = await inAppMessageManager.state
         XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "banner"), .dismissed(message: inlineMessage))
         XCTAssertEqual(globalEventListener.messageDismissedCallsCount, 1, "Only the inline message is dismissed")
+    }
+
+    // MARK: - Late Modal Display Tests
+
+    /// Checks that the message is loading, can be shown, and is the only one that counts as shown.
+    private func assertOnlyModalShown(_ message: Message, file: StaticString = #filePath, line: UInt = #line) async {
+        var state = await inAppMessageManager.state
+        XCTAssertEqual(state.modalMessageState, .loading(message: message), file: file, line: line)
+
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
+        state = await inAppMessageManager.state
+        XCTAssertEqual(state.modalMessageState, .displayed(message: message), file: file, line: line)
+        XCTAssertEqual(state.shownMessageQueueIds, [message.queueId], file: file, line: line)
+        XCTAssertEqual(globalEventListener.messageShownCallsCount, 1, file: file, line: line)
+    }
+
+    func test_displayModal_whenAlreadyDismissed_thenIgnoredAndNextModalIsShown() async {
+        let message = Message(queueId: "1")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [message]))
+        await inAppMessageManager.dispatchAsync(action: .dismissMessage(message: message, shouldLog: false, viaCloseAction: false))
+
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
+
+        let nextMessage = Message(queueId: "2")
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [nextMessage]))
+        await assertOnlyModalShown(nextMessage)
+    }
+
+    func test_displayModal_whenUserSignedOut_thenIgnoredAndNextModalIsShown() async {
+        let message = Message(queueId: "1")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [message]))
+        await inAppMessageManager.dispatchAsync(action: .resetState)
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
+
+        let nextMessage = Message(queueId: "2")
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [nextMessage]))
+        await assertOnlyModalShown(nextMessage)
+    }
+
+    func test_displayModal_whenAnotherModalIsLoading_thenIgnoredAndOtherModalIsShown() async {
+        let message = Message(queueId: "1")
+        let otherMessage = Message(queueId: "2")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [message]))
+        await inAppMessageManager.dispatchAsync(action: .dismissMessage(message: message, shouldLog: false, viaCloseAction: false))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [otherMessage]))
+
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
+
+        await assertOnlyModalShown(otherMessage)
     }
 
     // MARK: - Engine Action Tests
@@ -603,6 +659,7 @@ class InAppMessageStateTests: IntegrationTest {
         let inlineMessage = Message(elementId: "banner", queueId: "inline")
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
         await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [inlineMessage]))
+        await inAppMessageManager.dispatchAsync(action: .loadMessage(message: modalMessage))
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: modalMessage))
 
         await inAppMessageManager.dispatchAsync(action: .engineAction(action: .messageLoadingFailed(message: inlineMessage, error: InAppMessageError(reason: .timeout))))
@@ -734,6 +791,7 @@ class InAppMessageStateTests: IntegrationTest {
         let message = Message(queueId: "1")
 
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .loadMessage(message: message))
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
 
         XCTAssertTrue(globalEventListener.messageShownCalled)
