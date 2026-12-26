@@ -161,6 +161,42 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         return max(0, viewBounds.maxY - keyboardFrame.minY)
     }
 
+    /// The app's window that this message covers. iOS asks the top window which way the screen may turn and how to show
+    /// the status bar. While a message shows, that is the message's window, so it answers as the app does.
+    weak var appWindow: UIWindow?
+
+    override var childForStatusBarHidden: UIViewController? { appWindow?.rootViewController }
+    override var childForStatusBarStyle: UIViewController? { appWindow?.rootViewController }
+
+    #if compiler(>=6.2) // The property is new in Xcode 26.
+    @available(iOS 26.0, *)
+    override var childForInterfaceOrientationLock: UIViewController? { appWindow?.rootViewController }
+    #endif
+
+    /// iOS has no such hand-over for this one, so it follows the rules iOS has for view controllers presented over the root.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        guard let root = appWindow?.rootViewController else { return super.supportedInterfaceOrientations }
+
+        var allowed = root.supportedInterfaceOrientations
+        // What each of them allows, sheets too, back to the last one that took the app's place.
+        var allowedByAll = allowed
+        for presented in sequence(first: root, next: { $0.presentedViewController }).dropFirst() {
+            let own = presented.supportedInterfaceOrientations
+            // iOS can adapt a popover to full screen. It then takes what is behind it out of the window.
+            let replacesApp = presented.modalPresentationStyle == .fullScreen || presented.presentingViewController?.viewIfLoaded?.window == nil
+            allowedByAll = replacesApp ? own : allowedByAll.intersection(own)
+
+            switch presented.modalPresentationStyle {
+            // The others show behind this one, so iOS keeps to what all of them allow, if there is any.
+            case .overFullScreen: allowed = allowedByAll.isEmpty ? own : allowedByAll
+            // iOS leaves these to the app, even when they fill the screen.
+            case .pageSheet, .formSheet: break
+            default: if replacesApp { allowed = own }
+            }
+        }
+        return allowed
+    }
+
     private var webView: WKWebView? {
         gistView?.subviews.first { $0 is WKWebView } as? WKWebView
     }

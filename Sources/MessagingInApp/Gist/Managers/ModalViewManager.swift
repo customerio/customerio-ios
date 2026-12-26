@@ -25,7 +25,8 @@ class ModalViewManager {
     func showModalView(completionHandler: @escaping () -> Void) {
         viewController.view.isHidden = true
         window = getUIWindow()
-        applyColorSchemeToWindow()
+        viewController.appWindow = appWindow
+        applyColorScheme()
         window?.rootViewController = viewController
         window?.isHidden = false
         var finalPosition: CGFloat = 0
@@ -88,32 +89,46 @@ class ModalViewManager {
 
     func updateColorScheme(_ newColorScheme: ColorScheme) {
         colorScheme = newColorScheme
-        applyColorSchemeToWindow()
+        applyColorScheme()
     }
 
-    private func applyColorSchemeToWindow() {
+    /// The color scheme is for the message only. Its window keeps the app's light or dark mode, as iOS colors the app's
+    /// default status bar text by it.
+    private func applyColorScheme() {
         switch colorScheme {
         case .light:
-            window?.overrideUserInterfaceStyle = .light
+            viewController.gistView?.overrideUserInterfaceStyle = .light
         case .dark:
-            window?.overrideUserInterfaceStyle = .dark
+            viewController.gistView?.overrideUserInterfaceStyle = .dark
         case .auto:
-            window?.overrideUserInterfaceStyle = .unspecified
-            inheritAppInterfaceStyle()
+            viewController.gistView?.overrideUserInterfaceStyle = .unspecified
         }
+        window?.overrideUserInterfaceStyle = .unspecified
+        inheritAppInterfaceStyle()
     }
 
     private func inheritAppInterfaceStyle() {
-        guard let appWindow = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap(\.windows)
-            .first(where: { $0 !== self.window }) else { return }
+        guard let appWindow = appWindow else { return }
 
         if appWindow.overrideUserInterfaceStyle != .unspecified {
             window?.overrideUserInterfaceStyle = appWindow.overrideUserInterfaceStyle
         } else if let rootVC = appWindow.rootViewController, rootVC.overrideUserInterfaceStyle != .unspecified {
             window?.overrideUserInterfaceStyle = rootVC.overrideUserInterfaceStyle
         }
+    }
+
+    /// The app's window that the message covers.
+    var appWindow: UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return appWindow(in: window?.windowScene?.windows ?? scenes.flatMap(\.windows))
+    }
+
+    /// The front visible window at the normal level that is as large as the message's own, as iOS would pick. A smaller
+    /// one, such as a floating button, has no say. iOS lists windows back to front, hidden ones too.
+    func appWindow(in windows: [UIWindow]) -> UIWindow? {
+        let others = windows.filter { $0 !== window }
+        let fitting = others.filter { !$0.isHidden && $0.windowLevel <= .normal && $0.bounds.size == window?.bounds.size }
+        return fitting.last { $0.windowLevel == .normal } ?? fitting.last ?? others.last
     }
 
     private func getUIWindow() -> UIWindow {
