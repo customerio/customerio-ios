@@ -184,6 +184,20 @@ class ModalViewManagerTest: UnitTest {
         XCTAssertIdentical(manager.appWindow(in: [appWindow, floatingButton, manager.window!]), appWindow)
     }
 
+    func test_appWindow_givenWindowBelowNormalLevel_expectItOnlyWithoutOneAtNormalLevelThatFillsTheScreen() {
+        let lowered = UIWindow()
+        lowered.windowLevel = .normal - 1
+        lowered.isHidden = false
+        let floatingButton = UIWindow(frame: CGRect(x: 80, y: 180, width: 90, height: 90))
+        floatingButton.isHidden = false
+        appWindow.isHidden = false
+        let manager = makeManager()
+        manager.window = UIWindow()
+
+        XCTAssertIdentical(manager.appWindow(in: [lowered, floatingButton, manager.window!]), lowered)
+        XCTAssertIdentical(manager.appWindow(in: [appWindow, lowered, manager.window!]), appWindow)
+    }
+
     func test_appWindow_givenHiddenAndRaisedWindows_expectVisibleNormalWindow() {
         let hidden = UIWindow()
         let raised = UIWindow()

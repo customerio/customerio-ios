@@ -127,7 +127,8 @@ class ModalViewManager {
     /// one, such as a floating button, has no say. iOS lists windows back to front, hidden ones too.
     func appWindow(in windows: [UIWindow]) -> UIWindow? {
         let others = windows.filter { $0 !== window }
-        return others.last { !$0.isHidden && $0.windowLevel == .normal && $0.bounds.size == window?.bounds.size } ?? others.last
+        let fitting = others.filter { !$0.isHidden && $0.windowLevel <= .normal && $0.bounds.size == window?.bounds.size }
+        return fitting.last { $0.windowLevel == .normal } ?? fitting.last ?? others.last
     }
 
     private func getUIWindow() -> UIWindow {
