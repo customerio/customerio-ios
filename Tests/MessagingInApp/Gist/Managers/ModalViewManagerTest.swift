@@ -23,48 +23,62 @@ class ModalViewManagerTest: UnitTest {
         super.tearDown()
     }
 
-    private func showModal(over appRoot: UIViewController?, colorScheme: ColorScheme = .auto) -> UIViewController {
+    private func showModal(over appRoot: UIViewController?) -> UIViewController {
         appWindow.rootViewController = appRoot
-        let manager = makeManager(colorScheme: colorScheme)
+        appWindow.isHidden = false
+        let manager = makeManager()
         manager.appWindowStub = appRoot == nil ? nil : appWindow
         manager.showModalView {}
         return manager.viewController
     }
 
     func test_showModalView_givenAppLockedToLandscape_expectModalLockedToLandscape() {
-        let modal = showModal(over: LockedViewController(orientations: .landscape, hidesStatusBar: true))
+        let modal = showModal(over: LockedViewController(orientations: .landscape))
 
         XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
-        XCTAssertTrue(modal.prefersStatusBarHidden)
     }
 
     func test_showModalView_givenFullScreenViewControllerOverApp_expectModalFollowsIt() {
-        let appRoot = LockedViewController(orientations: .portrait, hidesStatusBar: false)
-        let video = LockedViewController(orientations: .landscape, hidesStatusBar: true)
+        let appRoot = LockedViewController(orientations: .portrait)
+        let video = LockedViewController(orientations: .landscape)
         video.modalPresentationStyle = .fullScreen
         appRoot.presentedStub = video
 
         let modal = showModal(over: appRoot)
 
         XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
-        XCTAssertTrue(modal.prefersStatusBarHidden)
+    }
+
+    func test_showModalView_givenPopoverOverApp_expectModalFollowsItOnlyWhenAdaptedToFullScreen() {
+        let appRoot = LockedViewController(orientations: .portrait)
+        let popover = LockedViewController(orientations: .landscape)
+        popover.modalPresentationStyle = .popover
+        appRoot.presentedStub = popover
+
+        let modal = showModal(over: appRoot)
+
+        XCTAssertEqual(modal.supportedInterfaceOrientations, .portrait)
+
+        // What iOS does when it adapts the popover to full screen.
+        appRoot.view.removeFromSuperview()
+
+        XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
     }
 
     func test_showModalView_givenSheetOverApp_expectModalFollowsApp() {
-        let appRoot = LockedViewController(orientations: .landscape, hidesStatusBar: true)
-        let sheet = LockedViewController(orientations: .all, hidesStatusBar: false)
+        let appRoot = LockedViewController(orientations: .landscape)
+        let sheet = LockedViewController(orientations: .all)
         sheet.modalPresentationStyle = .pageSheet
         appRoot.presentedStub = sheet
 
         let modal = showModal(over: appRoot)
 
         XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
-        XCTAssertTrue(modal.prefersStatusBarHidden)
     }
 
     func test_showModalView_givenOverlayThatTurnsOverLockedApp_expectAppLock() {
-        let appRoot = LockedViewController(orientations: .portrait, hidesStatusBar: false)
-        let overlay = LockedViewController(orientations: .allButUpsideDown, hidesStatusBar: false)
+        let appRoot = LockedViewController(orientations: .portrait)
+        let overlay = LockedViewController(orientations: .allButUpsideDown)
         overlay.modalPresentationStyle = .overFullScreen
         appRoot.presentedStub = overlay
 
@@ -72,69 +86,58 @@ class ModalViewManagerTest: UnitTest {
     }
 
     func test_showModalView_givenLockedOverlayOverAppThatTurns_expectOverlayLock() {
-        let appRoot = LockedViewController(orientations: .allButUpsideDown, hidesStatusBar: false)
-        let overlay = LockedViewController(orientations: .portrait, hidesStatusBar: false)
+        let appRoot = LockedViewController(orientations: .allButUpsideDown)
+        let overlay = LockedViewController(orientations: .portrait)
         overlay.modalPresentationStyle = .overFullScreen
         appRoot.presentedStub = overlay
 
         XCTAssertEqual(showModal(over: appRoot).supportedInterfaceOrientations, .portrait)
     }
 
-    func test_showModalView_givenViewControllerOverAppThatLeavesStatusBarAlone_expectAppStatusBar() {
-        let appRoot = LockedViewController(orientations: .portrait, hidesStatusBar: true)
-        let overlay = LockedViewController(orientations: .landscape, hidesStatusBar: false)
-        overlay.modalPresentationStyle = .overFullScreen
-        appRoot.presentedStub = overlay
-
-        let modal = showModal(over: appRoot)
-
-        XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
-        XCTAssertTrue(modal.prefersStatusBarHidden)
-    }
-
-    func test_showModalView_givenContainerThatAsksItsChild_expectStatusBarOfChild() {
-        let tabs = UITabBarController()
-        tabs.viewControllers = [LockedViewController(orientations: .all, hidesStatusBar: true, statusBarStyle: .lightContent)]
-
-        let modal = showModal(over: tabs)
-
-        XCTAssertTrue(modal.prefersStatusBarHidden)
-        XCTAssertEqual(modal.preferredStatusBarStyle, .lightContent)
-    }
-
-    func test_showModalView_givenAppWithLightStatusBarText_expectLightText() {
-        let appRoot = LockedViewController(orientations: .all, hidesStatusBar: false, statusBarStyle: .lightContent)
-
-        XCTAssertEqual(showModal(over: appRoot).preferredStatusBarStyle, .lightContent)
-    }
-
-    func test_showModalView_givenDefaultStatusBarText_expectTextForAppModeNotModalMode() {
-        appWindow.isHidden = false
-        for (appMode, modalMode, expected) in [
-            (UIUserInterfaceStyle.light, ColorScheme.dark, UIStatusBarStyle.darkContent),
-            (.dark, .light, .lightContent)
+    func test_showModalView_givenOverlayOverSheet_expectSheetToCount() {
+        for (app, sheetAllows, expected) in [
+            (UIInterfaceOrientationMask.allButUpsideDown, UIInterfaceOrientationMask.portrait, UIInterfaceOrientationMask.portrait),
+            // Nothing all of them allow, so the overlay decides.
+            (.portrait, .landscape, .allButUpsideDown)
         ] {
-            appWindow.overrideUserInterfaceStyle = appMode
-            let modal = showModal(over: LockedViewController(orientations: .all, hidesStatusBar: false), colorScheme: modalMode)
+            let appRoot = LockedViewController(orientations: app)
+            let sheet = LockedViewController(orientations: sheetAllows)
+            sheet.modalPresentationStyle = .pageSheet
+            appRoot.presentedStub = sheet
+            appRoot.view.addSubview(sheet.view) // iOS keeps the sheet on the screen behind the overlay.
+            let overlay = LockedViewController(orientations: .allButUpsideDown)
+            overlay.modalPresentationStyle = .overFullScreen
+            sheet.presentedStub = overlay
 
-            XCTAssertEqual(modal.preferredStatusBarStyle, expected)
+            XCTAssertEqual(showModal(over: appRoot).supportedInterfaceOrientations, expected)
         }
     }
 
     func test_showModalView_givenAppReplacesItsRootWhileShown_expectModalFollowsNewRoot() {
-        let modal = showModal(over: LockedViewController(orientations: .portrait, hidesStatusBar: false))
+        let modal = showModal(over: LockedViewController(orientations: .portrait))
 
-        appWindow.rootViewController = LockedViewController(orientations: .landscape, hidesStatusBar: true)
+        appWindow.rootViewController = LockedViewController(orientations: .landscape)
 
         XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
-        XCTAssertTrue(modal.prefersStatusBarHidden)
+    }
+
+    func test_showModalView_expectSystemToAskAppAboutStatusBarAndLock() {
+        let appRoot = LockedViewController(orientations: .all)
+        let modal = showModal(over: appRoot)
+
+        XCTAssertIdentical(modal.childForStatusBarHidden, appRoot)
+        XCTAssertIdentical(modal.childForStatusBarStyle, appRoot)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            XCTAssertIdentical(modal.childForInterfaceOrientationLock, appRoot)
+        }
+        #endif
     }
 
     func test_showModalView_givenNoAppWindow_expectSystemDefaults() {
         let modal = showModal(over: nil)
 
         XCTAssertEqual(modal.supportedInterfaceOrientations, UIViewController().supportedInterfaceOrientations)
-        XCTAssertFalse(modal.prefersStatusBarHidden)
     }
 
     func test_showModalView_givenAppInDarkMode_expectDarkModal() {
@@ -147,6 +150,18 @@ class ModalViewManagerTest: UnitTest {
         XCTAssertEqual(manager.window?.overrideUserInterfaceStyle, .dark)
     }
 
+    func test_showModalView_givenModalWithItsOwnColorScheme_expectWindowToKeepTheOneOfTheApp() {
+        appWindow.overrideUserInterfaceStyle = .light
+        let manager = makeManager(colorScheme: .dark)
+        manager.appWindowStub = appWindow
+
+        manager.showModalView {}
+
+        XCTAssertEqual(manager.viewController.gistView.overrideUserInterfaceStyle, .dark)
+        // The system colors the status bar text of the app by this one.
+        XCTAssertEqual(manager.window?.overrideUserInterfaceStyle, .light)
+    }
+
     // MARK: - appWindow
 
     func test_appWindow_givenSeveralVisibleWindows_expectFrontOne() {
@@ -157,6 +172,16 @@ class ModalViewManagerTest: UnitTest {
         manager.window = UIWindow()
 
         XCTAssertIdentical(manager.appWindow(in: [behind, appWindow, manager.window!]), appWindow)
+    }
+
+    func test_appWindow_givenSmallWindowInFront_expectWindowThatFillsTheScreen() {
+        let floatingButton = UIWindow(frame: CGRect(x: 80, y: 180, width: 90, height: 90))
+        floatingButton.isHidden = false
+        appWindow.isHidden = false
+        let manager = makeManager()
+        manager.window = UIWindow()
+
+        XCTAssertIdentical(manager.appWindow(in: [appWindow, floatingButton, manager.window!]), appWindow)
     }
 
     func test_appWindow_givenHiddenAndRaisedWindows_expectVisibleNormalWindow() {
@@ -181,14 +206,13 @@ private class ModalViewManagerWithAppWindow: ModalViewManager {
 
 private class LockedViewController: UIViewController {
     private let orientations: UIInterfaceOrientationMask
-    private let hidesStatusBar: Bool
-    private let statusBarStyle: UIStatusBarStyle
-    var presentedStub: UIViewController?
+    private weak var presentingStub: UIViewController?
+    var presentedStub: LockedViewController? {
+        didSet { presentedStub?.presentingStub = self }
+    }
 
-    init(orientations: UIInterfaceOrientationMask, hidesStatusBar: Bool, statusBarStyle: UIStatusBarStyle = .default) {
+    init(orientations: UIInterfaceOrientationMask) {
         self.orientations = orientations
-        self.hidesStatusBar = hidesStatusBar
-        self.statusBarStyle = statusBarStyle
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -198,7 +222,6 @@ private class LockedViewController: UIViewController {
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { orientations }
-    override var prefersStatusBarHidden: Bool { hidesStatusBar }
-    override var preferredStatusBarStyle: UIStatusBarStyle { statusBarStyle }
     override var presentedViewController: UIViewController? { presentedStub }
+    override var presentingViewController: UIViewController? { presentingStub }
 }

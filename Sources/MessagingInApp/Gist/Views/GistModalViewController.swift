@@ -165,48 +165,36 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     /// the status bar. While a message shows, that is the message's window, so it answers as the app does.
     weak var appWindow: UIWindow?
 
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        guard let root = appViewControllers.first else { return super.supportedInterfaceOrientations }
+    override var childForStatusBarHidden: UIViewController? { appWindow?.rootViewController }
+    override var childForStatusBarStyle: UIViewController? { appWindow?.rootViewController }
 
-        return appViewControllers.dropFirst().reduce(root.supportedInterfaceOrientations) { allowed, presented in
+    #if compiler(>=6.2) // The property is new in Xcode 26.
+    @available(iOS 26.0, *)
+    override var childForInterfaceOrientationLock: UIViewController? { appWindow?.rootViewController }
+    #endif
+
+    /// iOS has no such hand-over for this one, so it follows the rules iOS has for view controllers presented over the root.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        guard let root = appWindow?.rootViewController else { return super.supportedInterfaceOrientations }
+
+        var allowed = root.supportedInterfaceOrientations
+        // What each of them allows, sheets too, back to the last one that took the app's place.
+        var allowedByAll = allowed
+        for presented in sequence(first: root, next: { $0.presentedViewController }).dropFirst() {
             let own = presented.supportedInterfaceOrientations
+            // iOS can adapt a popover to full screen. It then takes what is behind it out of the window.
+            let replacesApp = presented.modalPresentationStyle == .fullScreen || presented.presentingViewController?.viewIfLoaded?.window == nil
+            allowedByAll = replacesApp ? own : allowedByAll.intersection(own)
+
             switch presented.modalPresentationStyle {
-            case .fullScreen: return own
-            // The app shows behind this one, so iOS keeps to what both allow, if there is any.
-            case .overFullScreen: return allowed.isDisjoint(with: own) ? own : allowed.intersection(own)
-            default: return allowed
+            // The others show behind this one, so iOS keeps to what all of them allow, if there is any.
+            case .overFullScreen: allowed = allowedByAll.isEmpty ? own : allowedByAll
+            // iOS leaves these to the app, even when they fill the screen.
+            case .pageSheet, .formSheet: break
+            default: if replacesApp { allowed = own }
             }
         }
-    }
-
-    override var prefersStatusBarHidden: Bool {
-        statusBarViewController { $0.childForStatusBarHidden }?.prefersStatusBarHidden ?? super.prefersStatusBarHidden
-    }
-
-    override var preferredStatusBarStyle: UIStatusBarStyle {
-        guard let asked = statusBarViewController(child: { $0.childForStatusBarStyle }) else { return super.preferredStatusBarStyle }
-
-        let style = asked.preferredStatusBarStyle
-        guard style == .default else { return style }
-        // iOS would settle the default by this message's light or dark mode, which can differ from the app's.
-        return asked.traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
-    }
-
-    /// The app's view controller that iOS would ask about the status bar without this message.
-    private func statusBarViewController(child: (UIViewController) -> UIViewController?) -> UIViewController? {
-        var asked = appViewControllers.dropFirst().last {
-            $0.modalPresentationStyle == .fullScreen || $0.modalPresentationCapturesStatusBarAppearance
-        } ?? appViewControllers.first
-        while let next = asked.flatMap(child) {
-            asked = next
-        }
-        return asked
-    }
-
-    /// The app's root view controller, then the ones presented over it.
-    private var appViewControllers: [UIViewController] {
-        guard let root = appWindow?.rootViewController else { return [] }
-        return Array(sequence(first: root) { $0.presentedViewController })
+        return allowed
     }
 
     private var webView: WKWebView? {
