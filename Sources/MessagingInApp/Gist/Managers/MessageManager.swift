@@ -19,6 +19,7 @@ open class BaseMessageManager {
     let isMessageEmbed: Bool
 
     @Atomic var isMessageLoaded: Bool = false
+    private(set) var didFail = false
     var elapsedTimer = ElapsedTimer()
     var engine: EngineWebInstance!
     var gistView: GistView!
@@ -301,6 +302,7 @@ extension BaseMessageManager: EngineWebDelegate {
     }
 
     public func error(_ error: InAppMessageError) {
+        didFail = true
         inAppMessageManager.dispatch(
             action: .engineAction(
                 action: .messageLoadingFailed(message: currentMessage, error: error)

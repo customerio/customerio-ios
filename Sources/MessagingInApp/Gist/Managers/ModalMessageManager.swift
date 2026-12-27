@@ -128,9 +128,8 @@ public class ModalMessageManager: BaseMessageManager {
         removeEngineWebView()
         unsubscribeFromInAppMessageState()
 
-        // If the message was explicitly dismissed (not just reset to initial)
-        // then fetch next messages from queue
-        if case .dismissed = messageState {
+        // Failures also end in .dismissed. Fetching here could immediately retry the same popup.
+        if case .dismissed = messageState, !didFail {
             gist.fetchUserMessagesFromRemoteQueue()
         }
     }

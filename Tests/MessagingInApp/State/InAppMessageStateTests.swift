@@ -598,6 +598,70 @@ class InAppMessageStateTests: IntegrationTest {
         XCTAssertEqual(globalEventListener.errorWithMessageAndErrorReceivedArguments?.error.reason, .renderFailed)
     }
 
+    @MainActor
+    private func startModalLoad(messages: [Message]) async -> GistProviderMock {
+        let provider = GistProviderMock()
+        diGraphShared.override(value: provider, forType: GistProvider.self)
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: messages))
+        return provider
+    }
+
+    @MainActor
+    private func showLoadedPopup(_ message: Message) async {
+        await waitUntil { self.engineWebMock.delegate != nil }
+        engineWebMock.delegate?.routeLoaded(route: message.messageId)
+        await waitUntil { await MainActor.run { self.engineWebMock.view.window != nil } }
+    }
+
+    @MainActor
+    func test_persistentPopup_whenWebViewCrashesAfterDisplay_thenReportsOneErrorWithoutFetching() async {
+        let popup = Message(messageId: .random, queueId: .random, properties: ["gist": ["persistent": true]])
+        let provider = await startModalLoad(messages: [popup])
+        await showLoadedPopup(popup)
+
+        engineWebMock.delegate?.error(InAppMessageError(reason: .webViewCrashed))
+        await waitUntil { self.engineWebMock.delegate == nil }
+
+        XCTAssertEqual(globalEventListener.errorWithMessageAndErrorCallsCount, 1)
+        XCTAssertFalse(provider.fetchUserMessagesFromRemoteQueueCalled)
+    }
+
+    @MainActor
+    func test_loadingPopup_whenPageRuleStopsMatching_thenFetchesOnce() async {
+        let provider = await startModalLoad(messages: [Message(pageRule: "home")])
+        await inAppMessageManager.dispatchAsync(action: .setPageRoute(route: "home"))
+        await waitUntil { self.engineWebMock.delegate != nil }
+
+        await inAppMessageManager.dispatchAsync(action: .setPageRoute(route: "profile"))
+        await waitUntil { self.engineWebMock.delegate == nil }
+
+        XCTAssertEqual(provider.fetchUserMessagesFromRemoteQueueCallsCount, 1)
+    }
+
+    @MainActor
+    func test_modalLoadFailure_thenRetriesOnScreenChangeAndFetchesOnlyOnClose() async {
+        let popup = Message(priority: 1)
+        let provider = await startModalLoad(messages: [popup, Message(priority: 2)])
+        await waitUntil { self.engineWebMock.delegate != nil }
+        engineWebMock.delegate?.error(InAppMessageError(reason: .renderFailed))
+        await waitUntil { self.engineWebMock.delegate == nil }
+
+        XCTAssertTrue(engineWebMock.cleanEngineWebCalled)
+        XCTAssertNil(engineWebMock.view.window)
+        XCTAssertEqual(globalEventListener.errorWithMessageAndErrorCallsCount, 1)
+        XCTAssertFalse(globalEventListener.messageShownCalled)
+        XCTAssertFalse(gistQueueNetworkMock.requestReceivedInvocations.contains { $0.request is LogEndpoint })
+        XCTAssertFalse(provider.fetchUserMessagesFromRemoteQueueCalled)
+
+        await inAppMessageManager.dispatchAsync(action: .setPageRoute(route: "home"))
+        await showLoadedPopup(popup)
+
+        engineWebMock.delegate?.tap(name: "close", action: "gist://close", system: false)
+        await waitUntil { self.engineWebMock.delegate == nil }
+        XCTAssertEqual(provider.fetchUserMessagesFromRemoteQueueCallsCount, 1)
+    }
+
     func test_messageLoadingFailed_whenInlineMessageFailsWithModalDisplayed_thenModalStaysDisplayed() async {
         let modalMessage = Message(queueId: "modal")
         let inlineMessage = Message(elementId: "banner", queueId: "inline")
