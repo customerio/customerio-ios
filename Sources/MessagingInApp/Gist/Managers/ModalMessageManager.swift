@@ -22,7 +22,8 @@ public class ModalMessageManager: BaseMessageManager {
     public func subscribeToInAppMessageState() {
         inAppMessageStoreSubscriber = {
             let subscriber = InAppMessageStoreSubscriber { [self] state in
-                let messageState = state.modalMessageState
+                // A delayed subscription can first see the retry already loading.
+                let messageState = state.cancelledLoadIds.contains(currentMessage.instanceId) ? .initial : state.modalMessageState
                 switch messageState {
                 case .displayed:
                     let colorScheme = MessagingInAppImplementation.currentColorScheme

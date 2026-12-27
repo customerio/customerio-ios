@@ -21,6 +21,7 @@ enum InAppMessageAction: Equatable {
     case retryFailedInboxDeletes
     case inboxDeleteRetrySucceeded(queueId: String)
     case clearMessageQueue
+    case messageDisplayChanged
     case loadMessage(message: Message)
     case embedMessages(messages: [Message])
     case displayMessage(message: Message)
@@ -103,7 +104,7 @@ enum InAppMessageAction: Equatable {
         case (.inboxDeleteRetrySucceeded(let lhsQueueId), .inboxDeleteRetrySucceeded(let rhsQueueId)):
             return lhsQueueId == rhsQueueId
 
-        case (.clearMessageQueue, .clearMessageQueue):
+        case (.clearMessageQueue, .clearMessageQueue), (.messageDisplayChanged, .messageDisplayChanged):
             return true
 
         case (.loadMessage(let lhsMessage), .loadMessage(let rhsMessage)):

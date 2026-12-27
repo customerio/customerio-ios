@@ -14,6 +14,9 @@ class MessagingInAppImplementation: MessagingInAppInstance {
     /// captured, so inbox UI constructed before `initialize(withConfig:)` still sees the host's labels.
     @Atomic static var currentNotificationInboxAccessibilityLabels = NotificationInboxAccessibilityLabels()
 
+    // Store dispatches run in separate tasks and may arrive out of order. Each reads the latest choice.
+    static let messageDisplayPaused = Synchronized(false)
+
     private let moduleConfig: MessagingInAppConfigOptions
 
     private let logger: Logger
@@ -35,6 +38,7 @@ class MessagingInAppImplementation: MessagingInAppInstance {
         // Set up by `CustomerIO.initialize`, which holds the key and region the SDK uses.
         self.dataPipeline = diGraph.getOptional(DataPipelineTracking.self)
 
+        Self.messageDisplayPaused.wrappedValue = moduleConfig.messageDisplayPaused
         Self.currentColorScheme = moduleConfig.colorScheme
         Self.currentNotificationInboxAccessibilityLabels = moduleConfig.notificationInboxAccessibilityLabels
         subscribeToInAppMessageState()
@@ -104,6 +108,19 @@ class MessagingInAppImplementation: MessagingInAppInstance {
     // Dismiss in-app message
     func dismissMessage() {
         gist.dismissMessage()
+    }
+
+    func pauseMessageDisplay() {
+        setMessageDisplayPaused(true)
+    }
+
+    func resumeMessageDisplay() {
+        setMessageDisplayPaused(false)
+    }
+
+    private func setMessageDisplayPaused(_ paused: Bool) {
+        guard Self.messageDisplayPaused.atomicSetAndFetch(paused) != paused else { return }
+        inAppMessageManager.dispatch(action: .messageDisplayChanged)
     }
 
     func setColorScheme(_ colorScheme: ColorScheme) {

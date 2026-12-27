@@ -13,6 +13,13 @@ public protocol MessagingInAppInstance: AutoMockable {
 
     func dismissMessage()
 
+    /// Holds queued popups until resume, including any still loading. An open popup stays visible.
+    /// Inline messages and the inbox remain available.
+    func pauseMessageDisplay()
+
+    /// Checks the queue immediately against the current screen and message priorities.
+    func resumeMessageDisplay()
+
     func setColorScheme(_ colorScheme: ColorScheme)
 }
 
@@ -21,6 +28,10 @@ public extension MessagingInAppInstance {
     /// existing external conformers and test doubles. `MessagingInApp` itself forwards to the
     /// implementation; only conformers that predate the inbox fall back to this.
     func setInboxEventListener(_: InboxEventListener?) {}
+
+    /// Defaults keep existing conformers source-compatible.
+    func pauseMessageDisplay() {}
+    func resumeMessageDisplay() {}
 }
 
 public class MessagingInApp: ModuleTopLevelObject<MessagingInAppInstance>, MessagingInAppInstance {
@@ -102,6 +113,14 @@ public class MessagingInApp: ModuleTopLevelObject<MessagingInAppInstance>, Messa
     // Dismiss in-app message
     public func dismissMessage() {
         implementation?.dismissMessage()
+    }
+
+    public func pauseMessageDisplay() {
+        implementation?.pauseMessageDisplay()
+    }
+
+    public func resumeMessageDisplay() {
+        implementation?.resumeMessageDisplay()
     }
 
     public func setColorScheme(_ colorScheme: ColorScheme) {
