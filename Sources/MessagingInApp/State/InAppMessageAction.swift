@@ -21,7 +21,10 @@ enum InAppMessageAction: Equatable {
     case retryFailedInboxDeletes
     case inboxDeleteRetrySucceeded(queueId: String)
     case clearMessageQueue
+    case messageDisplayChanged
     case loadMessage(message: Message)
+    /// Lets go of a modal that hasn't been shown. It stays in the queue and the host app gets no dismissed event.
+    case cancelLoadingMessage(message: Message)
     case embedMessages(messages: [Message])
     case displayMessage(message: Message)
     case dismissMessage(message: Message, shouldLog: Bool = true, viaCloseAction: Bool = true)
@@ -61,7 +64,7 @@ enum InAppMessageAction: Equatable {
         }
     }
 
-    // swiftlint:disable cyclomatic_complexity
+    // swiftlint:disable cyclomatic_complexity function_body_length
     static func == (lhs: InAppMessageAction, rhs: InAppMessageAction) -> Bool {
         switch (lhs, rhs) {
         case (.initialize(let lhsSiteId, let lhsDataCenter, let lhsEnvironment, let lhsColorScheme, let lhsPublicKey), .initialize(let rhsSiteId, let rhsDataCenter, let rhsEnvironment, let rhsColorScheme, let rhsPublicKey)):
@@ -103,10 +106,13 @@ enum InAppMessageAction: Equatable {
         case (.inboxDeleteRetrySucceeded(let lhsQueueId), .inboxDeleteRetrySucceeded(let rhsQueueId)):
             return lhsQueueId == rhsQueueId
 
-        case (.clearMessageQueue, .clearMessageQueue):
+        case (.clearMessageQueue, .clearMessageQueue), (.messageDisplayChanged, .messageDisplayChanged):
             return true
 
         case (.loadMessage(let lhsMessage), .loadMessage(let rhsMessage)):
+            return lhsMessage == rhsMessage
+
+        case (.cancelLoadingMessage(let lhsMessage), .cancelLoadingMessage(let rhsMessage)):
             return lhsMessage == rhsMessage
 
         case (.embedMessages(let lhsMessages), .embedMessages(let rhsMessages)):
@@ -137,7 +143,7 @@ enum InAppMessageAction: Equatable {
             return false
         }
     }
-    // swiftlint:enable cyclomatic_complexity
+    // swiftlint:enable cyclomatic_complexity function_body_length
 }
 
 extension InAppMessageAction {

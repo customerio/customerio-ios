@@ -17,6 +17,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
     let currentRoute: String?
     let useSse: Bool
     let modalMessageState: ModalMessageState
+    // Engine callbacks and manager subscriptions can arrive after a retry or a sign-out.
+    let cancelledLoadIds: Set<String>
     let embeddedMessagesState: EmbeddedMessagesState
     let messagesInQueue: Set<Message>
     let inboxMessages: [InboxMessage] // Array allows all-properties equality to work
@@ -42,6 +44,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         currentRoute: String? = nil,
         useSse: Bool = false,
         modalMessageState: ModalMessageState = .initial,
+        cancelledLoadIds: Set<String> = [],
         embeddedMessagesState: EmbeddedMessagesState = EmbeddedMessagesState(),
         messagesInQueue: Set<Message> = [],
         inboxMessages: [InboxMessage] = [],
@@ -63,6 +66,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         self.currentRoute = currentRoute
         self.useSse = useSse
         self.modalMessageState = modalMessageState
+        self.cancelledLoadIds = cancelledLoadIds
         self.embeddedMessagesState = embeddedMessagesState
         self.messagesInQueue = messagesInQueue
         self.inboxMessages = inboxMessages
@@ -81,6 +85,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         currentRoute: String? = nil,
         useSse: Bool? = nil,
         modalMessageState: ModalMessageState? = nil,
+        cancelledLoadIds: Set<String>? = nil,
         embeddedMessagesState: EmbeddedMessagesState? = nil,
         messagesInQueue: Set<Message>? = nil,
         inboxMessages: [InboxMessage]? = nil,
@@ -101,6 +106,7 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
             currentRoute: currentRoute ?? self.currentRoute,
             useSse: useSse ?? self.useSse,
             modalMessageState: modalMessageState ?? self.modalMessageState,
+            cancelledLoadIds: cancelledLoadIds ?? self.cancelledLoadIds,
             embeddedMessagesState: embeddedMessagesState ?? self.embeddedMessagesState,
             messagesInQueue: messagesInQueue ?? self.messagesInQueue,
             inboxMessages: inboxMessages ?? self.inboxMessages,
@@ -314,6 +320,11 @@ extension ModalMessageState {
             return true
         }
         return false
+    }
+
+    /// Whether this very load is in progress. Messages are equal by queue ID, which a new load of the same popup shares.
+    func isLoading(_ message: Message) -> Bool {
+        isLoading && self.message?.instanceId == message.instanceId
     }
 
     var isDisplayed: Bool {
