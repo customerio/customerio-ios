@@ -89,11 +89,12 @@ func routeMatchingMiddleware(logger: Logger) -> InAppMessageMiddleware {
 
 func modalMessageDisplayStateMiddleware(logger: Logger, threadUtil: ThreadUtil) -> InAppMessageMiddleware {
     middleware { dispatch, getState, next, action in
-        let state = getState()
         let paused = MessagingInAppImplementation.messageDisplayPaused.wrappedValue
-        if paused, state.modalMessageState.isLoading {
+        if paused, getState().modalMessageState.isLoading {
             next(.messageDisplayChanged)
         }
+        // Read after the cancellation above, so it already counts for this very action.
+        let state = getState()
 
         switch action {
         case .messageDisplayChanged:
@@ -101,17 +102,16 @@ func modalMessageDisplayStateMiddleware(logger: Logger, threadUtil: ThreadUtil) 
                 dispatch(.processMessageQueue(messages: Array(state.messagesInQueue)))
             }
             return
-        case .displayMessage(let message), .dismissMessage(let message, _, _),
+        case .displayMessage(let message), .dismissMessage(let message, _, _), .cancelLoadingMessage(let message),
              .engineAction(.messageLoadingFailed(let message, _)):
-            // This very action may have triggered the cancellation above.
-            if getState().cancelledLoadIds.contains(message.instanceId) { return }
+            if state.cancelledLoadIds.contains(message.instanceId) { return }
         default:
             break
         }
 
         // A modal can finish loading after it was dismissed, for example by a page rule or a sign-out. Displaying it then
         // would mark it as shown with nothing on screen, and block every later modal.
-        if case .displayMessage(let message) = action, !message.isEmbedded, state.modalMessageState != .loading(message: message) {
+        if case .displayMessage(let message) = action, !message.isEmbedded, !state.modalMessageState.isLoading(message) {
             logger.logWithModuleTag("Ignoring display of message that is not loading: \(message.describeForLogs), current state: \(state.modalMessageState)", level: .debug)
             return
         }

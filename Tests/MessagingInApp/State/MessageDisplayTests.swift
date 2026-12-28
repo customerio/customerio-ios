@@ -192,6 +192,51 @@ class MessageDisplayTests: IntegrationTest {
         XCTAssertFalse(listener.errorWithMessageAndErrorCalled)
     }
 
+    func test_resume_whenFirstLoadIsLetGoInTheBackgroundLate_leavesRetryLoading() async {
+        await start()
+        let popup = Message.random
+        await manager.dispatchAsync(action: .processMessageQueue(messages: [popup]))
+        await pauseLoadingPopup()
+        MessagingInApp.shared.resumeMessageDisplay()
+        _ = await manager.waitForState { $0.modalMessageState.isLoading }
+
+        await manager.dispatchAsync(action: .cancelLoadingMessage(message: popup))
+        let state = await manager.state
+        XCTAssertTrue(state.modalMessageState.isLoading)
+    }
+
+    func test_loadLetGoInTheBackground_whenItFailsLater_reportsNoError() async {
+        await start()
+        let popup = Message.random
+        await manager.dispatchAsync(action: .processMessageQueue(messages: [popup]))
+        await manager.dispatchAsync(action: .cancelLoadingMessage(message: popup))
+
+        await manager.dispatchAsync(action: .engineAction(action: .messageLoadingFailed(message: popup, error: InAppMessageError(reason: .webViewCrashed))))
+        let state = await manager.state
+        XCTAssertEqual(state.modalMessageState, .initial)
+        XCTAssertFalse(listener.errorWithMessageAndErrorCalled)
+    }
+
+    func test_lateDisplayOfADismissedLoad_whenTheSamePopupLoadsAgain_isIgnoredAlsoWhilePausing() async {
+        await start()
+        let popup = Message(queueId: "popup")
+        let retry = Message(queueId: "popup")
+        await manager.dispatchAsync(action: .processMessageQueue(messages: [popup]))
+        await manager.dispatchAsync(action: .dismissMessage(message: popup, shouldLog: false, viaCloseAction: false))
+        await manager.dispatchAsync(action: .processMessageQueue(messages: [retry]))
+
+        await manager.dispatchAsync(action: .displayMessage(message: popup))
+        let loading = await manager.state
+        XCTAssertTrue(loading.modalMessageState.isLoading)
+
+        // The late display reaches the store before the pause does.
+        MessagingInAppImplementation.messageDisplayPaused.wrappedValue = true
+        await manager.dispatchAsync(action: .displayMessage(message: popup))
+        let paused = await manager.state
+        XCTAssertEqual(paused.modalMessageState, .initial)
+        XCTAssertFalse(listener.messageShownCalled)
+    }
+
     func test_resume_whenCancelledManagerSubscribesDuringRetry_cleansUpOldEngine() async {
         await start()
         let popup = Message.random

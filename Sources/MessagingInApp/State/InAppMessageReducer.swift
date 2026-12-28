@@ -143,8 +143,8 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
         return state.copy(modalMessageState: .loading(message: message))
 
     case .cancelLoadingMessage(let message):
-        guard state.modalMessageState == .loading(message: message) else { return state }
-        return state.copy(modalMessageState: .initial)
+        guard state.modalMessageState.isLoading(message) else { return state }
+        return state.copy(modalMessageState: .initial, cancelledLoadIds: state.cancelledLoadIds.union([message.instanceId]))
 
     case .displayMessage(let message):
         guard let queueId = message.queueId else { return state }
