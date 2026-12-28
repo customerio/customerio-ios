@@ -324,8 +324,7 @@ extension ModalMessageState {
 
     /// Whether this very load is in progress. Messages are equal by queue ID, which a new load of the same popup shares.
     func isLoading(_ message: Message) -> Bool {
-        guard case .loading(let current) = self else { return false }
-        return current.instanceId == message.instanceId
+        isLoading && self.message?.instanceId == message.instanceId
     }
 
     var isDisplayed: Bool {
