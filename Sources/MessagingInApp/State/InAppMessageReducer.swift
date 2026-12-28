@@ -135,12 +135,16 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
     case .clearMessageQueue:
         return state.copy(messagesInQueue: [])
 
+    case .messageDisplayChanged:
+        guard case .loading(let message) = state.modalMessageState else { return state }
+        return state.copy(modalMessageState: .initial, cancelledLoadIds: state.cancelledLoadIds.union([message.instanceId]))
+
     case .loadMessage(let message):
         return state.copy(modalMessageState: .loading(message: message))
 
     case .cancelLoadingMessage(let message):
-        guard state.modalMessageState == .loading(message: message) else { return state }
-        return state.copy(modalMessageState: .initial)
+        guard state.modalMessageState.isLoading(message) else { return state }
+        return state.copy(modalMessageState: .initial, cancelledLoadIds: state.cancelledLoadIds.union([message.instanceId]))
 
     case .displayMessage(let message):
         guard let queueId = message.queueId else { return state }
@@ -240,6 +244,7 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
             dataCenter: state.dataCenter,
             environment: state.environment,
             colorScheme: state.colorScheme,
+            cancelledLoadIds: state.cancelledLoadIds,
             queueFetchGeneration: state.queueFetchGeneration + 1,
             sseInboxRevision: state.sseInboxRevision + 1
         )

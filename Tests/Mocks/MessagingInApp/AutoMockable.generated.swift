@@ -2148,6 +2148,12 @@ public class MessagingInAppInstanceMock: @unchecked Sendable, MessagingInAppInst
         _dismissMessageCallsCount.wrappedValue = 0
 
         mockCalled = false // do last as resetting properties above can make this true
+        _pauseMessageDisplayCallsCount.wrappedValue = 0
+
+        mockCalled = false // do last as resetting properties above can make this true
+        _resumeMessageDisplayCallsCount.wrappedValue = 0
+
+        mockCalled = false // do last as resetting properties above can make this true
         _setColorSchemeCallsCount.wrappedValue = 0
         _setColorSchemeReceivedArguments.wrappedValue = nil
         _setColorSchemeReceivedInvocations.wrappedValue = []
@@ -2256,6 +2262,56 @@ public class MessagingInAppInstanceMock: @unchecked Sendable, MessagingInAppInst
         mockCalled = true
         _dismissMessageCallsCount += 1
         dismissMessageClosure?()
+    }
+
+    // MARK: - pauseMessageDisplay
+
+    /// Number of times the function was called.
+    private let _pauseMessageDisplayCallsCount: CioInternalCommon.Synchronized<Int> = .init(0)
+    public var pauseMessageDisplayCallsCount: Int {
+        _pauseMessageDisplayCallsCount.wrappedValue
+    }
+
+    /// `true` if the function was ever called.
+    public var pauseMessageDisplayCalled: Bool {
+        pauseMessageDisplayCallsCount > 0
+    }
+
+    /**
+     Set closure to get called when function gets called. Great way to test logic or return a value for the function.
+     */
+    public var pauseMessageDisplayClosure: (() -> Void)?
+
+    /// Mocked function for `pauseMessageDisplay()`. Your opportunity to return a mocked value and check result of mock in test code.
+    public func pauseMessageDisplay() {
+        mockCalled = true
+        _pauseMessageDisplayCallsCount += 1
+        pauseMessageDisplayClosure?()
+    }
+
+    // MARK: - resumeMessageDisplay
+
+    /// Number of times the function was called.
+    private let _resumeMessageDisplayCallsCount: CioInternalCommon.Synchronized<Int> = .init(0)
+    public var resumeMessageDisplayCallsCount: Int {
+        _resumeMessageDisplayCallsCount.wrappedValue
+    }
+
+    /// `true` if the function was ever called.
+    public var resumeMessageDisplayCalled: Bool {
+        resumeMessageDisplayCallsCount > 0
+    }
+
+    /**
+     Set closure to get called when function gets called. Great way to test logic or return a value for the function.
+     */
+    public var resumeMessageDisplayClosure: (() -> Void)?
+
+    /// Mocked function for `resumeMessageDisplay()`. Your opportunity to return a mocked value and check result of mock in test code.
+    public func resumeMessageDisplay() {
+        mockCalled = true
+        _resumeMessageDisplayCallsCount += 1
+        resumeMessageDisplayClosure?()
     }
 
     // MARK: - setColorScheme
