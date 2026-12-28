@@ -12,6 +12,15 @@
 ### Features
 
 * **in-app:** let apps pause and resume popups ([#1477](https://github.com/customerio/customerio-ios/issues/1477)) ([9ab59ce](https://github.com/customerio/customerio-ios/commit/9ab59ce68086a848ab4c50a18e3417534fff24a1))
+  * `pauseMessageDisplay()` holds popups back, for example during a checkout or a video, and `resumeMessageDisplay()` lets them show again. To start paused, call `setMessageDisplayPaused(true)` on `MessagingInAppConfigBuilder`.
+  * A popup that's already open stays open. Inline messages and the inbox aren't affected.
+
+### Bug Fixes
+
+* **in-app:** keep a popup that finishes loading behind a permission prompt or Control Center, and show it once when the app is active again. It used to load again and again until then, and the app got a `messageDismissed` event each time for a popup nobody saw ([#1475](https://github.com/customerio/customerio-ios/issues/1475)) ([3b75ad3](https://github.com/customerio/customerio-ios/commit/3b75ad37a))
+* **in-app:** ignore a popup that finishes loading after it was dismissed, for example by a page rule or a sign-out. It counted as shown with nothing on screen, and could block every later popup ([#1476](https://github.com/customerio/customerio-ios/issues/1476)) ([13875bb](https://github.com/customerio/customerio-ios/commit/13875bbcb))
+* **push:** show the whole push carousel on an iPhone held sideways. The bottom of the image and the title were cut off ([#1474](https://github.com/customerio/customerio-ios/issues/1474)) ([4117ed4](https://github.com/customerio/customerio-ios/commit/4117ed486))
+* **live-activities:** `adopt(_:)` keeps the instance ID the server gave an activity, so its updates and end still reach it ([#1461](https://github.com/customerio/customerio-ios/issues/1461)) ([2a596cc](https://github.com/customerio/customerio-ios/commit/2a596cc3c))
 
 ## [5.7.0](https://github.com/customerio/customerio-ios/compare/5.6.2...5.7.0) (2026-12-22)
 
