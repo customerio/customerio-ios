@@ -71,8 +71,8 @@ final class ReplayHarness {
     private(set) var moduleLastKnownLocation: LocationData?
 
     /// As the location module does (`LocationSyncCoordinator.processLocationUpdate`), each delivered
-    /// fix becomes the last known location before it is published, and a sign-out clears it. Off for
-    /// ReplayMatcher's runs, which never set it; on for the shared runner's (`GeofenceReplayFileTests`),
+    /// fix becomes the last known location before it is published, and a sign-out clears it. Off by
+    /// default, as the unit tests never set it; on for the shared runner's (`GeofenceReplayFileTests`),
     /// as on Android's. It survives a relaunch: the module persists the fixes it tracks.
     var storesLastKnownLocation = false
 

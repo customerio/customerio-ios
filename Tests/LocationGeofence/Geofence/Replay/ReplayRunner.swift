@@ -26,7 +26,7 @@ enum ReplayRunner {
 
         let pulled = pulledReads(scenario, on: harness)
         unsupported.append(contentsOf: pulled.unsupported)
-        // Ascending: `ReplayMatcher.groups` uses `lastIndex { $0 <= record.at }`.
+        // Ascending: the harness grader (`grade_geofence.py`, `groups`) takes the last stimulus at or before each decision.
         let stimuli = Self.stableByTime(scenario.when)
             .filter(Self.isStimulus)
             .map(\.at)

@@ -14,8 +14,8 @@ extension ReplayHarness {
         let location = LocationData(latitude: latitude, longitude: longitude)
 
         guard source != .bus else {
-            // ReplayMatcher's runs don't cache it as last-known: that would anchor a post-login sync
-            // on a stale first fix. The location module does, so the shared runner's runs do.
+            // By default it isn't cached as last-known: that would anchor a post-login sync on a stale
+            // first fix. The location module does cache it, so the shared runner's runs do.
             if storesLastKnownLocation { recordLastKnownLocation(location) }
             trigger.onLocationAcquired(location)
             return
