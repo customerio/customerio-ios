@@ -132,6 +132,7 @@ jobs:
             -only-testing:LocationGeofenceTests/ScenarioReplayTests \
             -resultBundlePath "$RUNNER_TEMP/replay.xcresult" \
             -derivedDataPath .build/derivedData \
+            -collect-test-diagnostics never \
             > "$RUNNER_TEMP/xcodebuild.log" 2>&1
           status=$?
           echo "xcodebuild exit $status"

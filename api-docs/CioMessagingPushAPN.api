@@ -1,3 +1,10 @@
+public open class CioMessagingPushAPN.CioAppDelegate {
+	public fun convenience init();
+	public fun override func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data);
+}
+public open class CioMessagingPushAPN.CioAppDelegateWrapper {
+	public fun init();
+}
 public extension CioMessagingPushAPN.MessagingPush {
 	public fun func registerDeviceToken(apnDeviceToken: Data);
 	public fun func application(_ application: Any, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data);

@@ -16,7 +16,7 @@ extension PushClickHandlerMock {
     // Before the app potentially goes into the background, perform all other push click handling.
     func assertWillHandleDeepLinkLast(for push: PushNotification) {
         // When deep link is handled, we expect all other click handling to have already been done.
-        handleDeepLinkClosure = { _ in
+        handleDeepLinkClosure = { _, _ in
             // We expect all other push click handling to have already happened.
             self.assertHandledPushClick(for: push)
 
@@ -37,7 +37,7 @@ extension PushClickHandlerMock {
 
         if didTrackMetric {
             XCTAssertEqual(trackPushMetricsCallsCount, expectedNumberOfCalls)
-            XCTAssertEqual(trackPushMetricsReceivedArguments!.pushId, push.pushId)
+            XCTAssertEqual(trackPushMetricsReceivedArguments!.push.pushId, push.pushId)
         }
     }
 
@@ -46,7 +46,7 @@ extension PushClickHandlerMock {
 
         if didOpenDeepLink {
             XCTAssertEqual(handleDeepLinkCallsCount, expectedNumberOfCalls)
-            XCTAssertEqual(handleDeepLinkReceivedArguments?.cioDeepLink, push.cioDeepLink)
+            XCTAssertEqual(handleDeepLinkReceivedArguments?.push.cioDeepLink, push.cioDeepLink)
         }
     }
 }

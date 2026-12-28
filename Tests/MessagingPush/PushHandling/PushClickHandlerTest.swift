@@ -27,7 +27,7 @@ class PushClickHandlerTest: IntegrationTest {
     func test_handleDeepLink_givenNoDeepLinkAttached_expectDoNotHandleDeepLink() {
         let givenPush = PushNotificationStub.getPushSentFromCIO(imageUrl: "https://example.com/image.png")
 
-        pushClickHandler.handleDeepLink(for: givenPush)
+        pushClickHandler.handleDeepLink(for: givenPush, carouselSelection: nil)
 
         XCTAssertFalse(deepLinkUtilMock.mockCalled)
     }
@@ -36,7 +36,7 @@ class PushClickHandlerTest: IntegrationTest {
         let givenDeepLink = "https://example.com/\(String.random)"
         let givenPush = PushNotificationStub.getPushSentFromCIO(deepLink: givenDeepLink, imageUrl: "https://example.com/image.png")
 
-        pushClickHandler.handleDeepLink(for: givenPush)
+        pushClickHandler.handleDeepLink(for: givenPush, carouselSelection: nil)
 
         XCTAssertEqual(deepLinkUtilMock.handleDeepLinkCallsCount, 1)
         XCTAssertEqual(deepLinkUtilMock.handleDeepLinkReceivedArguments, URL(string: givenDeepLink))
@@ -45,7 +45,7 @@ class PushClickHandlerTest: IntegrationTest {
     func test_handleDeepLink_givenNilDeepLinkAttached_expectLogNotHandled() {
         let givenPush = PushNotificationStub.getPushSentFromCIO(deepLink: nil)
 
-        pushClickHandler.handleDeepLink(for: givenPush)
+        pushClickHandler.handleDeepLink(for: givenPush, carouselSelection: nil)
 
         XCTAssertEqual(commonLoggerMock.logDeepLinkWasNotHandledCallsCount, 1)
     }
@@ -55,7 +55,7 @@ class PushClickHandlerTest: IntegrationTest {
     func test_trackPushMetrics_expectTrackOpenedEvent() {
         let givenPush = PushNotificationStub.getPushSentFromCIO(imageUrl: "https://example.com/image.png")
 
-        pushClickHandler.trackPushMetrics(for: givenPush)
+        pushClickHandler.trackPushMetrics(for: givenPush, carouselSelection: nil)
 
         XCTAssertEqual(messagingPushMock.trackMetricCallsCount, 1)
     }

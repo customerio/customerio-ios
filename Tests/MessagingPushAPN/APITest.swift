@@ -58,6 +58,8 @@ class MessagingPushAPNAPITest: UnitTest {
         mock.deleteDeviceToken()
 
         MessagingPush.shared.trackMetric(deliveryID: "", event: .delivered, deviceToken: "")
+        let carouselSelection: PushCarouselSelection? = MessagingPush.shared.pushCarouselSelection(forRequestIdentifier: "", userInfo: [:])
+        MessagingPush.shared.trackCarouselCardOpened(deliveryID: "", deviceToken: "", cardId: carouselSelection?.cardId ?? "")
         mock.trackMetric(deliveryID: "", event: .delivered, deviceToken: "")
     }
 
