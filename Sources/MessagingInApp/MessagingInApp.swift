@@ -15,6 +15,7 @@ public protocol MessagingInAppInstance: AutoMockable {
 
     /// Holds queued popups until resume, including any still loading. An open popup stays visible.
     /// Inline messages and the inbox remain available.
+    /// Does nothing before `MessagingInApp.initialize`. To start paused, use `setMessageDisplayPaused(true)` on `MessagingInAppConfigBuilder`.
     func pauseMessageDisplay()
 
     /// Checks the queue immediately against the current screen and message priorities.
