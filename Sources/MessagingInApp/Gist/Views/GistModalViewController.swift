@@ -191,7 +191,7 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
             case .overFullScreen: allowed = allowedByAll.isEmpty ? own : allowedByAll
             // iOS leaves these to the app, even when they fill the screen.
             case .pageSheet, .formSheet: break
-            default: if replacesApp { allowed = own }
+            default: if replacesApp || presented.modalPresentationStyle == .custom { allowed = own }
             }
         }
         return allowed

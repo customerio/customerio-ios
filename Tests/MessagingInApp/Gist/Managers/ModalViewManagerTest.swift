@@ -38,15 +38,15 @@ class ModalViewManagerTest: UnitTest {
         XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
     }
 
-    func test_showModalView_givenFullScreenViewControllerOverApp_expectModalFollowsIt() {
-        let appRoot = LockedViewController(orientations: .portrait)
-        let video = LockedViewController(orientations: .landscape)
-        video.modalPresentationStyle = .fullScreen
-        appRoot.presentedStub = video
+    func test_showModalView_givenFullScreenOrCustomViewControllerOverApp_expectModalFollowsIt() {
+        for style in [UIModalPresentationStyle.fullScreen, .custom] {
+            let appRoot = LockedViewController(orientations: .portrait)
+            let video = LockedViewController(orientations: .landscape)
+            video.modalPresentationStyle = style
+            appRoot.presentedStub = video
 
-        let modal = showModal(over: appRoot)
-
-        XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
+            XCTAssertEqual(showModal(over: appRoot).supportedInterfaceOrientations, .landscape)
+        }
     }
 
     func test_showModalView_givenPopoverOverApp_expectModalFollowsItOnlyWhenAdaptedToFullScreen() {
