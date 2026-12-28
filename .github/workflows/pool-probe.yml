@@ -1,0 +1,55 @@
+name: Pool probe
+
+# Throwaway. Prints what each Mac pool has installed, then runs the unit tests on the second pool four
+# times, one after another.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pool-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  info:
+    name: info (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [macos-26, xcode-27, second]
+    runs-on: ${{ matrix.label == 'second' && vars.MACOS_OVERFLOW_RUNNER_LABEL || matrix.label }}
+    timeout-minutes: 10
+    steps:
+      - name: What is installed
+        run: |
+          sw_vers
+          uname -m
+          system_profiler SPHardwareDataType | grep -E "Chip|Total Number of Cores|Memory" || true
+          echo "--- Xcode"
+          ls -d /Applications/Xcode* || true
+          xcodebuild -version || true
+          echo "--- runtimes"
+          xcrun simctl list runtimes || true
+          echo "--- load"
+          sysctl -n vm.loadavg
+          uptime
+
+  tests:
+    name: tests (second pool, attempt ${{ matrix.attempt }})
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3, 4]
+    permissions:
+      contents: read
+      checks: write
+    uses: customerio/mobile-ci-tools/.github/workflows/ios-test.yml@main
+    with:
+      runner-label: ${{ vars.MACOS_OVERFLOW_RUNNER_LABEL }}
+      xcode-version: '27.0'
+      timeout-minutes: 30
+      scheme: 'Customer.io-Package'
+      xcresult-name: 'Customer.io-Package.xcresult'
+      ruby-version: '3.4'
