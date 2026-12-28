@@ -172,3 +172,47 @@ struct LiveActivityDeliveredMarkerTests {
         #expect(store.markDeliveredIfFresh("d1", ttl: ttl, at: Date()) == true)
     }
 }
+
+// MARK: - resolveInstanceId
+
+#if os(iOS)
+import ActivityKit
+import CioLiveActivities_Attributes
+
+@available(iOS 16.2, *)
+private struct ServerStartableAttributes: CIOActivityAttribute {
+    struct ContentState: Codable, Hashable {}
+    var cioInstanceId: String = ""
+}
+
+@available(iOS 16.2, *)
+private struct LocalOnlyAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {}
+}
+
+struct LiveActivityInstanceIdTests {
+    /// `adopt` can resolve a server-started activity before the observer sees it. It must take the
+    /// id the server stamped into the attributes, or the server's updates target an id the device
+    /// never reports.
+    @Test func resolveInstanceId_givenServerStartedAttributes_expectServerIdForEveryCaller() {
+        guard #available(iOS 16.2, *) else { return }
+        let (store, _) = makeStore()
+
+        let adopted = store.resolveInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes(cioInstanceId: "server-id"))
+
+        #expect(adopted == "server-id")
+        #expect(store.resolveInstanceId(forActivityId: "a1", attributesInstanceId: "server-id") == "server-id")
+    }
+
+    @Test func resolveInstanceId_givenAttributesWithoutServerId_expectMintedIdKept() {
+        guard #available(iOS 16.2, *) else { return }
+        let (store, _) = makeStore()
+
+        let minted = store.resolveInstanceId(forActivityId: "a1", attributes: LocalOnlyAttributes())
+
+        #expect(!minted.isEmpty)
+        #expect(store.resolveInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes(cioInstanceId: "server-id")) == minted)
+        #expect(!store.resolveInstanceId(forActivityId: "a2", attributes: ServerStartableAttributes()).isEmpty)
+    }
+}
+#endif
