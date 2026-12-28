@@ -51,6 +51,11 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     private let cardBadge = UILabel()
     let spinner = UIActivityIndicatorView(style: .medium)
     private let contentStack = UIStackView()
+    /// The space around the card's content.
+    private static let contentPadding: CGFloat = 12
+    /// How far short of the screen's height the card stays. iOS cut an open notification off 124 to 141 points short
+    /// of it on the phones measured. The rest is room for phones that cut off a little more.
+    private static let screenHeightMargin: CGFloat = 150
     /// Keeps the card within the height iOS shows, once the screen is known.
     private lazy var contentBottomLimit = contentStack.bottomAnchor.constraint(lessThanOrEqualTo: cardView.topAnchor)
 
@@ -112,16 +117,16 @@ open class PushCarouselViewController: UIViewController, UNNotificationContentEx
     override open func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if let screen = view.window?.screen {
-            // iOS cuts an open notification off up to 141 points short of the screen's height but still gives this view
-            // its full height, so nothing here says it was cut. Only a phone held sideways is short enough for that.
-            contentBottomLimit.constant = screen.bounds.height - 150 - 12
+            // iOS still gives this view its full height when it cuts the notification off, so nothing here says it was
+            // cut. Only a phone held sideways is short enough for that.
+            contentBottomLimit.constant = screen.bounds.height - Self.screenHeightMargin - Self.contentPadding
             contentBottomLimit.isActive = true
             // Larger text would leave that phone no room for the image and its controls.
             contentStack.maximumContentSizeCategory = screen.traitCollection.verticalSizeClass == .compact ? .accessibilityMedium : nil
         }
         // The stack sits a level below this view, so it hasn't been laid out yet in this pass.
         cardView.layoutIfNeeded()
-        let size = CGSize(width: view.bounds.width, height: contentStack.frame.maxY + 12)
+        let size = CGSize(width: view.bounds.width, height: contentStack.frame.maxY + Self.contentPadding)
         if preferredContentSize != size {
             preferredContentSize = size
         }
@@ -468,9 +473,9 @@ private extension PushCarouselViewController {
             cardView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             cardView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             cardView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            contentStack.topAnchor.constraint(equalTo: cardView.topAnchor, constant: 12),
-            contentStack.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 12),
-            contentStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -12),
+            contentStack.topAnchor.constraint(equalTo: cardView.topAnchor, constant: Self.contentPadding),
+            contentStack.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: Self.contentPadding),
+            contentStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -Self.contentPadding),
             imageAspect,
             cardBadge.topAnchor.constraint(equalTo: imageView.topAnchor, constant: 10),
             cardBadge.trailingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: -10),

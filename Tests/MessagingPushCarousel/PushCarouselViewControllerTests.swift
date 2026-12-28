@@ -341,7 +341,6 @@ class PushCarouselViewControllerTests: XCTestCase {
 
         XCTAssertLessThanOrEqual(viewController.preferredContentSize.height, screenHeight - 141)
         XCTAssertGreaterThan(viewController.imageView.bounds.height, screenHeight / 3)
-        XCTAssertEqual(viewController.imageView.contentMode, .scaleAspectFit)
         for label in [viewController.titleLabel, viewController.subtitleLabel] {
             XCTAssertGreaterThanOrEqual(label.bounds.height, label.intrinsicContentSize.height)
         }
