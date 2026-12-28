@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.8.1](https://github.com/customerio/customerio-ios/compare/5.8.0...5.8.1) (2026-12-28)
+
+### Bug Fixes
+
+* **in-app:** keep the app's orientation and status bar while a popup shows ([#1473](https://github.com/customerio/customerio-ios/issues/1473)) ([dff79f5](https://github.com/customerio/customerio-ios/commit/dff79f57bb8e0eb17de99fae85a119ec2eeb062f))
+
 ## [5.8.0](https://github.com/customerio/customerio-ios/compare/5.7.0...5.8.0) (2026-12-28)
 
 ### Features
