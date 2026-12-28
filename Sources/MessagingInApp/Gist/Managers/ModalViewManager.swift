@@ -126,8 +126,8 @@ class ModalViewManager {
     /// The front visible window at the normal level that is as large as the message's own, as iOS would pick. A smaller
     /// one, such as a floating button, has no say. iOS lists windows back to front, hidden ones too.
     func appWindow(in windows: [UIWindow]) -> UIWindow? {
-        let others = windows.filter { $0 !== window }
-        let fitting = others.filter { !$0.isHidden && $0.windowLevel <= .normal && $0.bounds.size == window?.bounds.size }
+        let others = windows.filter { $0 !== window && !$0.isHidden }
+        let fitting = others.filter { $0.windowLevel <= .normal && $0.bounds.size == window?.bounds.size }
         return fitting.last { $0.windowLevel == .normal } ?? fitting.last ?? others.last
     }
 

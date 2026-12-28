@@ -208,6 +208,10 @@ class ModalViewManagerTest: UnitTest {
         manager.window = UIWindow()
 
         XCTAssertIdentical(manager.appWindow(in: [appWindow, hidden, manager.window!, raised]), appWindow)
+
+        appWindow.frame.size.height -= 1 // No longer fills the screen.
+
+        XCTAssertIdentical(manager.appWindow(in: [appWindow, hidden, manager.window!]), appWindow)
     }
 }
 
