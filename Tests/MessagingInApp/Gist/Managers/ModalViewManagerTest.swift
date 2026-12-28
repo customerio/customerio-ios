@@ -73,6 +73,9 @@ class ModalViewManagerTest: UnitTest {
 
         let modal = showModal(over: appRoot)
 
+        // What iOS does when the sheet fills the screen.
+        appRoot.view.removeFromSuperview()
+
         XCTAssertEqual(modal.supportedInterfaceOrientations, .landscape)
     }
 
@@ -212,6 +215,17 @@ class ModalViewManagerTest: UnitTest {
         appWindow.frame.size.height -= 1 // No longer fills the screen.
 
         XCTAssertIdentical(manager.appWindow(in: [appWindow, hidden, manager.window!]), appWindow)
+    }
+
+    func test_appWindow_givenPreviousMessageStillClosing_expectAppWindow() {
+        let closing = UIWindow()
+        closing.rootViewController = GistModalViewController()
+        closing.isHidden = false
+        appWindow.isHidden = false
+        let manager = makeManager()
+        manager.window = UIWindow()
+
+        XCTAssertIdentical(manager.appWindow(in: [appWindow, closing, manager.window!]), appWindow)
     }
 }
 
