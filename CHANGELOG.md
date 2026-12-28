@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.8.0](https://github.com/customerio/customerio-ios/compare/5.7.0...5.8.0) (2026-12-28)
+
+### Features
+
+* **in-app:** let apps pause and resume popups ([#1477](https://github.com/customerio/customerio-ios/issues/1477)) ([9ab59ce](https://github.com/customerio/customerio-ios/commit/9ab59ce68086a848ab4c50a18e3417534fff24a1))
+
 ## [5.7.0](https://github.com/customerio/customerio-ios/compare/5.6.2...5.7.0) (2026-12-22)
 
 ### Features
