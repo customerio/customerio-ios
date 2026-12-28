@@ -58,35 +58,30 @@ class LogManager {
     }
 
     func updateInboxMessageOpened(state: InAppMessageState, queueId: String, opened: Bool, completionHandler: @escaping (Result<Void, Error>) -> Void) {
-        // Saved before the request, so a 304 poll while it's in flight keeps the new status.
-        let previous = inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
-        let rollBack = { [inboxMessageCache] in
-            inboxMessageCache.replaceOpenedStatus(queueId: queueId, expected: opened, with: previous)
+        let requestId = inboxMessageCache.startOpenedStatusRequest(queueId: queueId, opened: opened)
+        let finish = { [inboxMessageCache] (result: Result<Void, Error>) in
+            inboxMessageCache.finishOpenedStatusRequest(id: requestId, queueId: queueId, succeeded: (try? result.get()) != nil)
+            completionHandler(result)
         }
         do {
             try gistQueueNetwork.request(
                 state: state,
                 request: LogEndpoint.updateInboxMessageOpened(queueId: queueId, opened: opened),
-                completionHandler: { [inboxMessageCache] response in
+                completionHandler: { response in
                     switch response {
                     case .success(let (_, response)):
                         if response.statusCode == 200 {
-                            // A 200 poll during the request may have cleared the saved opened status.
-                            inboxMessageCache.replaceOpenedStatus(queueId: queueId, expected: nil, with: opened)
-                            completionHandler(.success(()))
+                            finish(.success(()))
                         } else {
-                            rollBack()
-                            completionHandler(.failure(GistNetworkError.requestFailed))
+                            finish(.failure(GistNetworkError.requestFailed))
                         }
                     case .failure(let error):
-                        rollBack()
-                        completionHandler(.failure(error))
+                        finish(.failure(error))
                     }
                 }
             )
         } catch {
-            rollBack()
-            completionHandler(.failure(error))
+            finish(.failure(error))
         }
     }
 

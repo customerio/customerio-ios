@@ -6,49 +6,62 @@ import Foundation
 class InboxMessageCacheManager {
     private let keyValueStore: SharedKeyValueStorage
     private let logger: Logger
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
     /// Inbox deletes the server accepted. A pending or failed one can still be retried or undone, so its message stays cached.
     private let confirmedDeleteIds = Synchronized<Set<String>>([])
+    /// Opened statuses whose requests are in flight, oldest first per message. Guarded by `lock`.
+    private var pendingOpenedStatuses: [String: [(id: UUID, opened: Bool)]] = [:]
 
     init(keyValueStore: SharedKeyValueStorage, logger: Logger) {
         self.keyValueStore = keyValueStore
         self.logger = logger
     }
 
-    /// Retrieves the cached opened status for a specific inbox message.
+    /// Retrieves the opened status for a specific inbox message: the latest one in flight, or else the cached one.
     /// - Parameter queueId: The unique identifier for the inbox message
-    /// - Returns: The cached opened status, or nil if not cached
+    /// - Returns: The opened status, or nil if none is in flight or cached
     func getOpenedStatus(queueId: String) -> Bool? {
         lock.lock()
         defer { lock.unlock() }
 
-        return getAllOpenedStatuses()[queueId]
+        return pendingOpenedStatuses[queueId]?.last?.opened ?? getAllOpenedStatuses()[queueId]
+    }
+
+    /// Records `opened` as in flight until its request finishes. A poll that gets a 304 response before then keeps
+    /// this status.
+    /// - Returns: The id to pass to `finishOpenedStatusRequest`
+    func startOpenedStatusRequest(queueId: String, opened: Bool) -> UUID {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let id = UUID()
+        pendingOpenedStatuses[queueId, default: []].append((id, opened))
+        return id
+    }
+
+    /// Caches the status if its request succeeded and drops it if not. Ignored once a newer request has succeeded.
+    func finishOpenedStatusRequest(id: UUID, queueId: String, succeeded: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard var pending = pendingOpenedStatuses[queueId], let index = pending.firstIndex(where: { $0.id == id }) else { return }
+        let finished = pending[index]
+        pending.removeSubrange((succeeded ? 0 : index) ... index)
+        pendingOpenedStatuses[queueId] = pending.isEmpty ? nil : pending
+
+        if succeeded { saveOpenedStatus(queueId: queueId, opened: finished.opened) }
     }
 
     /// Saves the opened status for a specific inbox message.
     /// - Parameters:
     ///   - queueId: The unique identifier for the inbox message
     ///   - opened: The opened status to cache
-    /// - Returns: The previously cached status, or nil if there was none
-    @discardableResult
-    func saveOpenedStatus(queueId: String, opened: Bool) -> Bool? {
+    func saveOpenedStatus(queueId: String, opened: Bool) {
         lock.lock()
         defer { lock.unlock() }
 
         var statusDict = getAllOpenedStatuses()
-        let previous = statusDict.updateValue(opened, forKey: queueId)
-        setAllOpenedStatuses(statusDict)
-        return previous
-    }
-
-    /// Swaps the cached opened status for `status`, only if it is still `expected` (nil means not cached).
-    func replaceOpenedStatus(queueId: String, expected: Bool?, with status: Bool?) {
-        lock.lock()
-        defer { lock.unlock() }
-
-        var statusDict = getAllOpenedStatuses()
-        guard statusDict[queueId] == expected else { return }
-        statusDict[queueId] = status
+        statusDict[queueId] = opened
         setAllOpenedStatuses(statusDict)
     }
 
