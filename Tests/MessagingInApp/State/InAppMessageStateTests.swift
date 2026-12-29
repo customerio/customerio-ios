@@ -53,6 +53,7 @@ class InAppMessageStateTests: IntegrationTest {
 
         diGraphShared.override(value: CioThreadUtil(), forType: ThreadUtil.self)
         diGraphShared.override(value: engineWebProvider, forType: EngineWebProvider.self)
+        diGraphShared.override(value: applicationStateProviderMock, forType: ApplicationStateProvider.self)
 
         inAppMessageManager = InAppMessageStoreManager(
             logger: diGraphShared.logger,
@@ -192,6 +193,7 @@ class InAppMessageStateTests: IntegrationTest {
         let message = Message(queueId: "1")
 
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .loadMessage(message: message))
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
 
         let state = await inAppMessageManager.state
@@ -365,6 +367,118 @@ class InAppMessageStateTests: IntegrationTest {
         } else {
             XCTFail("Expected dismissed state")
         }
+    }
+
+    // MARK: - Modal Loaded While App Is Not Active Tests
+
+    /// Loads the message's modal and has the engine report it loaded while the app is in the given state.
+    private func loadModal(_ message: Message, whileAppIs applicationState: UIApplication.State) async {
+        applicationStateProviderMock.underlyingApplicationState = applicationState
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [message]))
+        await waitUntil { self.engineWebMock.delegate != nil }
+        await MainActor.run { engineWebMock.delegate?.routeLoaded(route: message.messageId) }
+    }
+
+    private func activateApp() async {
+        applicationStateProviderMock.underlyingApplicationState = .active
+        await MainActor.run {
+            NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        }
+    }
+
+    func test_modalLoaded_whenAppIsActive_thenShownImmediately() async {
+        await loadModal(Message(queueId: "1"), whileAppIs: .active)
+
+        _ = await inAppMessageManager.waitForState { $0.modalMessageState.isDisplayed }
+        XCTAssertEqual(globalEventListener.messageShownCallsCount, 1)
+    }
+
+    func test_modalLoaded_whenAppIsInactive_thenWaitsAndIsShownOnceWhenAppBecomesActive() async {
+        let message = Message(queueId: "1")
+        await loadModal(message, whileAppIs: .inactive)
+
+        let stoppedWaiting = await stateBecomes(within: 0.5) { $0.modalMessageState != .loading(message: message) }
+        XCTAssertFalse(stoppedWaiting, "The loaded modal must be kept, not dismissed and loaded again")
+        XCTAssertFalse(globalEventListener.messageDismissedCalled)
+        XCTAssertFalse(globalEventListener.messageShownCalled)
+
+        await activateApp()
+        _ = await inAppMessageManager.waitForState { $0.modalMessageState == .displayed(message: message) }
+        await activateApp()
+
+        let shownAgain = await stateBecomes(within: 0.5) { _ in self.globalEventListener.messageShownCallsCount > 1 }
+        XCTAssertFalse(shownAgain)
+    }
+
+    func test_modalLoaded_whenAppIsInBackground_thenLetGoWithoutDismissedEvent() async {
+        let message = Message(queueId: "1")
+        await loadModal(message, whileAppIs: .background)
+
+        let state = await inAppMessageManager.waitForState { $0.modalMessageState == .initial }
+        XCTAssertEqual(state.messagesInQueue, [message])
+        XCTAssertFalse(globalEventListener.messageDismissedCalled)
+    }
+
+    func test_modalWaitingForActiveApp_whenAppEntersBackground_thenLetGoWithoutDismissedEvent() async {
+        let message = Message(queueId: "1")
+        await loadModal(message, whileAppIs: .inactive)
+
+        // Back at once, before the store has let go of the modal.
+        await MainActor.run {
+            NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+            NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        }
+
+        let state = await inAppMessageManager.waitForState { $0.modalMessageState == .initial }
+        XCTAssertEqual(state.messagesInQueue, [message])
+        let shown = await stateBecomes(within: 0.5) { $0.modalMessageState.isDisplayed }
+        XCTAssertFalse(shown)
+        XCTAssertFalse(globalEventListener.messageDismissedCalled)
+    }
+
+    func test_modalWaitingForActiveApp_whenUserSignsOut_thenNotShown() async {
+        await loadModal(Message(queueId: "1"), whileAppIs: .inactive)
+        // Held so the test doesn't depend on when the dismissed modal is released.
+        let modal = engineWebMock.delegate
+
+        await inAppMessageManager.dispatchAsync(action: .resetState)
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await activateApp()
+
+        let shown = await stateBecomes(within: 0.5) { $0.modalMessageState.isDisplayed }
+        XCTAssertFalse(shown)
+        withExtendedLifetime(modal) {}
+    }
+
+    func test_modalWaitingForActiveApp_whenRouteStopsMatchingPageRule_thenNotShown() async {
+        await inAppMessageManager.dispatchAsync(action: .setPageRoute(route: "home"))
+        await loadModal(Message(pageRule: "home", queueId: "1"), whileAppIs: .inactive)
+        // Held so the test doesn't depend on when the dismissed modal is released.
+        let modal = engineWebMock.delegate
+
+        await inAppMessageManager.dispatchAsync(action: .setPageRoute(route: "profile"))
+        await activateApp()
+
+        let shown = await stateBecomes(within: 0.5) { $0.modalMessageState.isDisplayed }
+        XCTAssertFalse(shown)
+        withExtendedLifetime(modal) {}
+    }
+
+    func test_modalWaitingForActiveApp_whenSameMessageIsLoadedAgain_thenStaysLoading() async {
+        await inAppMessageManager.dispatchAsync(action: .setPageRoute(route: "home"))
+        let message = Message(pageRule: "home", queueId: "1")
+        await loadModal(message, whileAppIs: .inactive)
+        // Held so the test doesn't depend on when the dismissed modal is released.
+        let modal = engineWebMock.delegate
+
+        await inAppMessageManager.dispatchAsync(action: .setPageRoute(route: "profile"))
+        await inAppMessageManager.dispatchAsync(action: .setPageRoute(route: "home"))
+        await activateApp()
+
+        let shownBeforeLoaded = await stateBecomes(within: 0.5) { $0.modalMessageState != .loading(message: message) }
+        XCTAssertFalse(shownBeforeLoaded, "The first modal must not show the message its replacement is still loading")
+        withExtendedLifetime(modal) {}
     }
 
     // MARK: - Inline Tests
@@ -551,6 +665,7 @@ class InAppMessageStateTests: IntegrationTest {
         let inlineView = await MainActor.run { GistInlineMessageUIView(elementId: "banner") }
         await waitUntil { await MainActor.run { inlineView.inAppMessageView != nil } }
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: inlineMessage))
+        await inAppMessageManager.dispatchAsync(action: .loadMessage(message: modalMessage))
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: modalMessage))
 
         // What tearing down an inline view dispatches for its message.
@@ -564,6 +679,60 @@ class InAppMessageStateTests: IntegrationTest {
         let state = await inAppMessageManager.state
         XCTAssertEqual(state.embeddedMessagesState.getMessage(forElementId: "banner"), .dismissed(message: inlineMessage))
         XCTAssertEqual(globalEventListener.messageDismissedCallsCount, 1, "Only the inline message is dismissed")
+    }
+
+    // MARK: - Late Modal Display Tests
+
+    /// Checks that the message is loading, can be shown, and is the only one that counts as shown.
+    private func assertOnlyModalShown(_ message: Message, file: StaticString = #filePath, line: UInt = #line) async {
+        var state = await inAppMessageManager.state
+        XCTAssertEqual(state.modalMessageState, .loading(message: message), file: file, line: line)
+
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
+        state = await inAppMessageManager.state
+        XCTAssertEqual(state.modalMessageState, .displayed(message: message), file: file, line: line)
+        XCTAssertEqual(state.shownMessageQueueIds, [message.queueId], file: file, line: line)
+        XCTAssertEqual(globalEventListener.messageShownCallsCount, 1, file: file, line: line)
+    }
+
+    func test_displayModal_whenAlreadyDismissed_thenIgnoredAndNextModalIsShown() async {
+        let message = Message(queueId: "1")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [message]))
+        await inAppMessageManager.dispatchAsync(action: .dismissMessage(message: message, shouldLog: false, viaCloseAction: false))
+
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
+
+        let nextMessage = Message(queueId: "2")
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [nextMessage]))
+        await assertOnlyModalShown(nextMessage)
+    }
+
+    func test_displayModal_whenUserSignedOut_thenIgnoredAndNextModalIsShown() async {
+        let message = Message(queueId: "1")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [message]))
+        await inAppMessageManager.dispatchAsync(action: .resetState)
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
+
+        let nextMessage = Message(queueId: "2")
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [nextMessage]))
+        await assertOnlyModalShown(nextMessage)
+    }
+
+    func test_displayModal_whenAnotherModalIsLoading_thenIgnoredAndOtherModalIsShown() async {
+        let message = Message(queueId: "1")
+        let otherMessage = Message(queueId: "2")
+        await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [message]))
+        await inAppMessageManager.dispatchAsync(action: .dismissMessage(message: message, shouldLog: false, viaCloseAction: false))
+        await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [otherMessage]))
+
+        await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
+
+        await assertOnlyModalShown(otherMessage)
     }
 
     // MARK: - Engine Action Tests
@@ -603,6 +772,7 @@ class InAppMessageStateTests: IntegrationTest {
         let inlineMessage = Message(elementId: "banner", queueId: "inline")
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
         await inAppMessageManager.dispatchAsync(action: .processMessageQueue(messages: [inlineMessage]))
+        await inAppMessageManager.dispatchAsync(action: .loadMessage(message: modalMessage))
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: modalMessage))
 
         await inAppMessageManager.dispatchAsync(action: .engineAction(action: .messageLoadingFailed(message: inlineMessage, error: InAppMessageError(reason: .timeout))))
@@ -734,6 +904,7 @@ class InAppMessageStateTests: IntegrationTest {
         let message = Message(queueId: "1")
 
         await inAppMessageManager.dispatchAsync(action: .setUserIdentifier(user: .random))
+        await inAppMessageManager.dispatchAsync(action: .loadMessage(message: message))
         await inAppMessageManager.dispatchAsync(action: .displayMessage(message: message))
 
         XCTAssertTrue(globalEventListener.messageShownCalled)

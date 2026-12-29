@@ -115,10 +115,7 @@ final class LiveActivityObserver: @unchecked Sendable {
                 localEndTracker.consume(instanceId)
             },
             resolveInstanceId: { activityId, attributesInstanceId in
-                store.resolveInstanceId(forActivityId: activityId) {
-                    if let attributesInstanceId, !attributesInstanceId.isEmpty { return attributesInstanceId }
-                    return ULID.generate()
-                }
+                store.resolveInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
             },
             clearInstanceIdMapping: { activityId in
                 store.clearInstanceId(forActivityId: activityId)
