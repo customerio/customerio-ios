@@ -46,7 +46,7 @@ public struct LiveActivityConfigBuilder {
     /// Conform `T` to `CIOActivityAttribute` (adding a `cioInstanceId` field) to also enable
     /// **push-to-start**. A plain `ActivityAttributes` type is fully supported for local
     /// `start`/`adopt`, instance-token push updates, and relaunch recovery — everything except
-    /// push-to-start. The correct behavior is selected automatically by which overload applies.
+    /// push-to-start. The correct behavior is selected automatically.
     #if os(iOS)
     /// Registers a type that declares its own identifier (``CIOActivityTemplate``) — the built-in
     /// Customer.io templates — so you don't repeat the id: `register(CIOSegmentsAttributes.self)`.

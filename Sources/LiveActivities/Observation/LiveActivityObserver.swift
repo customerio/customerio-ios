@@ -192,30 +192,16 @@ enum LiveActivityObservation {
     /// under this one lock; iterating the created streams concurrently is safe.
     private static let pushToStartCreationLock = NSLock()
 
-    /// Registration for a `CIOActivityAttribute` type: full observation **including push-to-start**.
-    @available(iOS 16.2, *)
-    static func registration<T: CIOActivityAttribute>(for type: T.Type, identifier: String) -> ActivityTypeRegistration {
-        makeRegistration(for: T.self, identifier: identifier, observesPushToStart: true)
-    }
-
-    /// Registration for a plain `ActivityAttributes` type: instance-token, lifecycle and relaunch
-    /// observation only — **no push-to-start** (the backend can't stamp an id into attributes the
-    /// SDK can read).
+    /// Observes instance tokens, lifecycle and relaunch for every type, and **push-to-start** only for a
+    /// `CIOActivityAttribute` type (the backend can't stamp an id into other attributes). Checked at
+    /// runtime for the same reason as `serverInstanceId`.
     @available(iOS 16.2, *)
     static func registration<T: ActivityAttributes>(for type: T.Type, identifier: String) -> ActivityTypeRegistration {
-        makeRegistration(for: T.self, identifier: identifier, observesPushToStart: false)
-    }
-
-    /// Shared observation wiring for both registration flavors.
-    @available(iOS 16.2, *)
-    private static func makeRegistration<T: ActivityAttributes>(
-        for type: T.Type,
-        identifier: String,
-        observesPushToStart: Bool
-    ) -> ActivityTypeRegistration {
-        ActivityTypeRegistration(
+        let observesPushToStart = T.self is any CIOActivityAttribute.Type
+        return ActivityTypeRegistration(
             activityIdentifier: identifier,
             attributesTypeName: String(describing: T.self),
+            observesPushToStart: observesPushToStart,
             startObserving: { sinks in
                 Task {
                     await withTaskGroup(of: Void.self) { group in

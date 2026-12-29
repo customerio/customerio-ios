@@ -52,6 +52,9 @@ struct ActivityTypeRegistration: Sendable {
     /// backend as the APNs `attributes-type` so it can build push-to-start payloads.
     let attributesTypeName: String
 
+    /// Whether this type's push-to-start token is observed, so the backend can start it.
+    var observesPushToStart = false
+
     /// Bridges this type's ActivityKit streams into `sinks`. Returns the root observation task;
     /// cancelling it stops all observation for this type.
     let startObserving: @Sendable (_ sinks: LiveActivityObservationSinks) -> Task<Void, Never>
