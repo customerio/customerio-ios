@@ -114,8 +114,8 @@ final class LiveActivityObserver: @unchecked Sendable {
             consumeLocalEnd: { instanceId in
                 localEndTracker.consume(instanceId)
             },
-            resolveInstanceId: { activityId, attributesInstanceId in
-                store.resolveInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
+            followedInstanceId: { activityId, attributesInstanceId in
+                store.followedInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
             },
             clearInstanceIdMapping: { activityId in
                 store.clearInstanceId(forActivityId: activityId)
@@ -159,9 +159,8 @@ enum LiveActivityObservation {
     }
 
     /// Shared observation wiring for both registration flavors. `attributesInstanceId` extracts the
-    /// id from an activity's attributes (conforming types) or returns `nil` (plain types); the
-    /// resolved id then comes from the token store's persisted map, falling back to that value or a
-    /// freshly minted ULID.
+    /// id from an activity's attributes (conforming types) or returns `nil` (plain types); the id in
+    /// the token store's persisted map takes precedence over it.
     @available(iOS 16.2, *)
     private static func makeRegistration<T: ActivityAttributes>(
         for type: T.Type,
@@ -233,16 +232,20 @@ enum LiveActivityObservation {
 
     @available(iOS 16.2, *)
     private static func observe<T: ActivityAttributes>(_ activity: Activity<T>, attributesInstanceId: String?, sinks: LiveActivityObservationSinks) async {
-        let instanceId = sinks.resolveInstanceId(activity.id, attributesInstanceId)
+        // Looked up for each signal, not once: the app can adopt the activity after it was first observed.
+        let followedInstanceId: @Sendable () -> String? = { sinks.followedInstanceId(activity.id, attributesInstanceId) }
+        let surfaceMetadata: @Sendable (T.ContentState) -> Void = { state in
+            guard let metadata = (state as? CIOMetadataCarrying)?.cioMetadata, let instanceId = followedInstanceId() else { return }
+            sinks.onContentMetadata(instanceId, metadata)
+        }
         // The initial content-state (from the start push) may carry Customer.io delivery metadata;
         // surface it so a push-to-start `delivered` receipt is reported and the tap destination is
         // recorded — even on a cold-launch snapshot where no `contentUpdates` will replay.
-        if let metadata = (activity.content.state as? CIOMetadataCarrying)?.cioMetadata {
-            sinks.onContentMetadata(instanceId, metadata)
-        }
+        surfaceMetadata(activity.content.state)
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 for await token in activity.pushTokenUpdates {
+                    guard let instanceId = followedInstanceId() else { continue }
                     sinks.onInstanceToken(instanceId, token)
                 }
             }
@@ -251,9 +254,7 @@ enum LiveActivityObservation {
                 // it for a per-update `delivered` receipt. (Runs only while the process is alive —
                 // updates delivered to a killed app can't be observed and are dropped by design.)
                 for await content in activity.contentUpdates {
-                    if let metadata = (content.state as? CIOMetadataCarrying)?.cioMetadata {
-                        sinks.onContentMetadata(instanceId, metadata)
-                    }
+                    surfaceMetadata(content.state)
                 }
             }
             // Drive terminal detection here (not in a child task) so that on the first terminal we can
@@ -275,6 +276,7 @@ enum LiveActivityObservation {
                 case .dismissed: firstTerminalIsDismissed = true
                 default: continue // not terminal — keep observing
                 }
+                guard let instanceId = followedInstanceId() else { break }
                 let action = liveActivityTerminalAction(
                     firstTerminalIsDismissed: firstTerminalIsDismissed,
                     // Consume the marker on any terminal so a local end never leaks a marker

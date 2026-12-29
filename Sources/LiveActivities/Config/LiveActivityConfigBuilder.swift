@@ -32,9 +32,10 @@ public struct LiveActivityConfigBuilder {
 
     /// Register an `ActivityAttributes` type for SDK observation.
     ///
-    /// The SDK monitors all live activities whose attributes type is `T`, forwarding
-    /// push-to-start and per-instance push tokens to the Customer.io backend, and enables the
-    /// local `start`/`update`/`end` API for this type. Call once per distinct type.
+    /// The SDK monitors live activities of type `T` that were started through `start`, passed to
+    /// `adopt` or started by Customer.io, forwarding push-to-start and per-instance push tokens to
+    /// the Customer.io backend, and enables the local `start`/`update`/`end` API for this type.
+    /// Call once per distinct type.
     ///
     /// - Parameters:
     ///   - type: The `ActivityAttributes` conformance to observe.

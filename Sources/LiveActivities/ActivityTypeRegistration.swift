@@ -28,11 +28,11 @@ struct LiveActivityObservationSinks: Sendable {
     /// reaches `.dismissed` without an observed `.ended` (e.g. `.immediate` dismissal policy).
     let consumeLocalEnd: @Sendable (_ cioInstanceId: String) -> Bool
 
-    /// Resolves the stable CIO instance id for an observed activity, given the system `Activity.id`
-    /// and the id read from the activity's attributes (`cioInstanceId`) when the type conforms to
-    /// `CIOActivityAttribute`, or `nil` for a plain `ActivityAttributes` type. Backed by the token
-    /// store's persisted map so a locally-started activity keeps its minted id across relaunch.
-    let resolveInstanceId: @Sendable (_ activityId: String, _ attributesInstanceId: String?) -> String
+    /// The CIO instance id of an observed activity, given the system `Activity.id` and the id read
+    /// from the activity's attributes (`cioInstanceId`) when the type conforms to
+    /// `CIOActivityAttribute`, or `nil` for a plain `ActivityAttributes` type. Returns `nil` while the
+    /// SDK doesn't follow the activity: the app created it and hasn't passed it to `adopt`.
+    let followedInstanceId: @Sendable (_ activityId: String, _ attributesInstanceId: String?) -> String?
 
     /// Drops the `Activity.id` → instance id mapping when the activity reaches a terminal state.
     let clearInstanceIdMapping: @Sendable (_ activityId: String) -> Void

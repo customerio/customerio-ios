@@ -135,6 +135,10 @@ final class KeyValueLiveActivityTokenStore: LiveActivityTokenStorage {
         }
     }
 
+    func instanceId(forActivityId activityId: String) -> String? {
+        lock.withLock { load()[Self.instanceIdKey(activityId)] }
+    }
+
     func clearInstanceId(forActivityId activityId: String) {
         lock.withLock {
             var map = load()
