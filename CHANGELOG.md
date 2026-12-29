@@ -1,6 +1,12 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.8.2](https://github.com/customerio/customerio-ios/compare/5.8.1...5.8.2) (2026-12-29)
+
+### Bug Fixes
+
+* **live-activities:** follow only activities started or adopted through the SDK or started by Customer.io ([#1464](https://github.com/customerio/customerio-ios/issues/1464)) ([3f38e96](https://github.com/customerio/customerio-ios/commit/3f38e965a4e1479f0aae039715e11b9c18acd0ee))
+
 ## [5.8.1](https://github.com/customerio/customerio-ios/compare/5.8.0...5.8.1) (2026-12-28)
 
 ### Bug Fixes
