@@ -85,6 +85,15 @@ class InboxMessageCacheManager {
         keyValueStore.setData(nil, forKey: .inboxMessagesOpenedStatus)
     }
 
+    /// Drops the opened statuses still in flight, so a request that finishes later saves nothing.
+    /// This is separate from `clearAll` because a 200 poll also calls `clearAll` and must keep these statuses.
+    func dropPendingOpenedStatuses() {
+        lock.lock()
+        defer { lock.unlock() }
+
+        pendingOpenedStatuses = [:]
+    }
+
     func confirmDelete(queueId: String) {
         confirmedDeleteIds.mutating { _ = $0.insert(queueId) }
     }

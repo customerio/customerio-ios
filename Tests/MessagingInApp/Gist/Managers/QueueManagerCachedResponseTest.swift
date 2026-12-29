@@ -404,6 +404,21 @@ class QueueManagerCachedResponseTest: UnitTest {
         XCTAssertEqual(dispatchedInboxOpened.last, [false])
     }
 
+    func test_clearCachedUserQueue_givenOpenRequestInFlight_expectStatusDroppedAndLateSuccessNotSaved() {
+        let user = InAppMessageState(userId: "user-a")
+        let finishOldRequest = startOpenRequest("q1", state: user)
+
+        queueManager.clearCachedUserQueue()
+        XCTAssertNil(inboxMessageCache.getOpenedStatus(queueId: "q1"))
+
+        // A new request for the same message is unaffected by the old one finishing.
+        let finishNewRequest = startOpenRequest("q1", opened: false, state: user)
+        finishOldRequest(200)
+        XCTAssertNil(keyValueStore.data(.inboxMessagesOpenedStatus))
+        finishNewRequest(200)
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "q1"), false)
+    }
+
     // The server answers 304 from what it last sent the user, not from what this device cached.
     func test_fetchUserQueue_givenSseBeforeAnyCachedResponseThenNotModified_expectSseMessagesReplayed() async {
         let user = InAppMessageState(userId: "user-a")
