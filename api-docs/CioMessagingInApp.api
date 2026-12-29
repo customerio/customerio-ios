@@ -13,6 +13,12 @@ public extension CioMessagingInApp.AnyEncodable {
 public interface CioMessagingInApp.AnyStoreSubscriber {
 	public fun func _newState(state: Any);
 }
+public open class CioMessagingInApp.BaseMessageManager {
+	public open fun deinit;
+	public open fun func removeEngineWebView();
+	public fun func showNewMessage(url: URL);
+	public fun func convertToDictionary(text: String) -> List<String: Any>?;
+}
 public extension CioMessagingInApp.BaseMessageManager {
 	public fun func bootstrapped();
 	public fun func tap(name: String, action: String, system: Boolean);
@@ -208,12 +214,15 @@ public final class CioMessagingInApp.MessagingInApp {
 	public fun func setEventListener(_ eventListener: InAppEventListener?);
 	public fun func setInboxEventListener(_ inboxEventListener: InboxEventListener?);
 	public fun func dismissMessage();
+	public fun func pauseMessageDisplay();
+	public fun func resumeMessageDisplay();
 	public fun func setColorScheme(_ colorScheme: ColorScheme);
 }
 public final class CioMessagingInApp.MessagingInAppConfigBuilder {
 	public fun init();
 	public fun init(siteId: String);
 	public fun init(siteId: String, region: Region);
+	public fun func setMessageDisplayPaused(_ paused: Boolean) -> MessagingInAppConfigBuilder;
 	public fun func setColorScheme(_ colorScheme: ColorScheme) -> MessagingInAppConfigBuilder;
 	public fun func setNotificationInboxAccessibilityLabels(_ labels: NotificationInboxAccessibilityLabels) -> MessagingInAppConfigBuilder;
 	public fun func build() -> MessagingInAppConfigOptions;
@@ -227,6 +236,7 @@ public final class CioMessagingInApp.MessagingInAppConfigOptions {
 	public final val siteId: String;
 	public final val region: Region;
 	public final val colorScheme: ColorScheme;
+	public final val messageDisplayPaused: Boolean;
 	public final val notificationInboxAccessibilityLabels: NotificationInboxAccessibilityLabels;
 }
 public interface CioMessagingInApp.MessagingInAppInstance {
@@ -234,14 +244,19 @@ public interface CioMessagingInApp.MessagingInAppInstance {
 	public fun func setEventListener(_ eventListener: InAppEventListener?);
 	public fun func setInboxEventListener(_ inboxEventListener: InboxEventListener?);
 	public fun func dismissMessage();
+	public fun func pauseMessageDisplay();
+	public fun func resumeMessageDisplay();
 	public fun func setColorScheme(_ colorScheme: ColorScheme);
 }
 public extension CioMessagingInApp.MessagingInAppInstance {
 	public fun func setInboxEventListener(_: InboxEventListener?);
+	public fun func pauseMessageDisplay();
+	public fun func resumeMessageDisplay();
 }
 public final class CioMessagingInApp.ModalMessageManager {
 	public fun deinit;
 	public fun func subscribeToInAppMessageState();
+	public open fun func unsubscribeFromInAppMessageState();
 	public fun func showMessage();
 }
 public extension CioMessagingInApp.ModalMessageManager {

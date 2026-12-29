@@ -112,6 +112,11 @@ public class MessagingPushInstanceMock: @unchecked Sendable, MessagingPushInstan
         _trackMetricReceivedInvocations.wrappedValue = []
 
         mockCalled = false // do last as resetting properties above can make this true
+        _trackCarouselCardOpenedCallsCount.wrappedValue = 0
+        _trackCarouselCardOpenedReceivedArguments.wrappedValue = nil
+        _trackCarouselCardOpenedReceivedInvocations.wrappedValue = []
+
+        mockCalled = false // do last as resetting properties above can make this true
         #if canImport(UserNotifications)
         _didReceiveNotificationRequestCallsCount.wrappedValue = 0
         _didReceiveNotificationRequestReceivedArguments.wrappedValue = nil
@@ -227,6 +232,45 @@ public class MessagingPushInstanceMock: @unchecked Sendable, MessagingPushInstan
         _trackMetricReceivedArguments.wrappedValue = (deliveryID: deliveryID, event: event, deviceToken: deviceToken)
         _trackMetricReceivedInvocations.append((deliveryID: deliveryID, event: event, deviceToken: deviceToken))
         trackMetricClosure?(deliveryID, event, deviceToken)
+    }
+
+    // MARK: - trackCarouselCardOpened
+
+    /// Number of times the function was called.
+    private let _trackCarouselCardOpenedCallsCount: CioInternalCommon.Synchronized<Int> = .init(0)
+    public var trackCarouselCardOpenedCallsCount: Int {
+        _trackCarouselCardOpenedCallsCount.wrappedValue
+    }
+
+    /// `true` if the function was ever called.
+    public var trackCarouselCardOpenedCalled: Bool {
+        trackCarouselCardOpenedCallsCount > 0
+    }
+
+    /// The arguments from the *last* time the function was called.
+    private let _trackCarouselCardOpenedReceivedArguments: CioInternalCommon.Synchronized<(deliveryID: String, deviceToken: String, cardId: String)?> = .init(nil)
+    public var trackCarouselCardOpenedReceivedArguments: (deliveryID: String, deviceToken: String, cardId: String)? {
+        _trackCarouselCardOpenedReceivedArguments.wrappedValue
+    }
+
+    /// Arguments from *all* of the times that the function was called.
+    private let _trackCarouselCardOpenedReceivedInvocations: CioInternalCommon.Synchronized<[(deliveryID: String, deviceToken: String, cardId: String)]> = .init([])
+    public var trackCarouselCardOpenedReceivedInvocations: [(deliveryID: String, deviceToken: String, cardId: String)] {
+        _trackCarouselCardOpenedReceivedInvocations.wrappedValue
+    }
+
+    /**
+     Set closure to get called when function gets called. Great way to test logic or return a value for the function.
+     */
+    public var trackCarouselCardOpenedClosure: ((String, String, String) -> Void)?
+
+    /// Mocked function for `trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String)`. Your opportunity to return a mocked value and check result of mock in test code.
+    public func trackCarouselCardOpened(deliveryID: String, deviceToken: String, cardId: String) {
+        mockCalled = true
+        _trackCarouselCardOpenedCallsCount += 1
+        _trackCarouselCardOpenedReceivedArguments.wrappedValue = (deliveryID: deliveryID, deviceToken: deviceToken, cardId: cardId)
+        _trackCarouselCardOpenedReceivedInvocations.append((deliveryID: deliveryID, deviceToken: deviceToken, cardId: cardId))
+        trackCarouselCardOpenedClosure?(deliveryID, deviceToken, cardId)
     }
 
     // MARK: - didReceive
@@ -397,29 +441,29 @@ class PushClickHandlerMock: @unchecked Sendable, PushClickHandler, Mock {
     }
 
     /// The arguments from the *last* time the function was called.
-    private let _trackPushMetricsReceivedArguments: CioInternalCommon.Synchronized<PushNotification?> = .init(nil)
-    var trackPushMetricsReceivedArguments: PushNotification? {
+    private let _trackPushMetricsReceivedArguments: CioInternalCommon.Synchronized<(push: PushNotification, carouselSelection: PushCarouselSelection?)?> = .init(nil)
+    var trackPushMetricsReceivedArguments: (push: PushNotification, carouselSelection: PushCarouselSelection?)? {
         _trackPushMetricsReceivedArguments.wrappedValue
     }
 
     /// Arguments from *all* of the times that the function was called.
-    private let _trackPushMetricsReceivedInvocations: CioInternalCommon.Synchronized<[PushNotification]> = .init([])
-    var trackPushMetricsReceivedInvocations: [PushNotification] {
+    private let _trackPushMetricsReceivedInvocations: CioInternalCommon.Synchronized<[(push: PushNotification, carouselSelection: PushCarouselSelection?)]> = .init([])
+    var trackPushMetricsReceivedInvocations: [(push: PushNotification, carouselSelection: PushCarouselSelection?)] {
         _trackPushMetricsReceivedInvocations.wrappedValue
     }
 
     /**
      Set closure to get called when function gets called. Great way to test logic or return a value for the function.
      */
-    var trackPushMetricsClosure: ((PushNotification) -> Void)?
+    var trackPushMetricsClosure: ((PushNotification, PushCarouselSelection?) -> Void)?
 
-    /// Mocked function for `trackPushMetrics(for push: PushNotification)`. Your opportunity to return a mocked value and check result of mock in test code.
-    func trackPushMetrics(for push: PushNotification) {
+    /// Mocked function for `trackPushMetrics(for push: PushNotification, carouselSelection: PushCarouselSelection?)`. Your opportunity to return a mocked value and check result of mock in test code.
+    func trackPushMetrics(for push: PushNotification, carouselSelection: PushCarouselSelection?) {
         mockCalled = true
         _trackPushMetricsCallsCount += 1
-        _trackPushMetricsReceivedArguments.wrappedValue = push
-        _trackPushMetricsReceivedInvocations.append(push)
-        trackPushMetricsClosure?(push)
+        _trackPushMetricsReceivedArguments.wrappedValue = (push: push, carouselSelection: carouselSelection)
+        _trackPushMetricsReceivedInvocations.append((push: push, carouselSelection: carouselSelection))
+        trackPushMetricsClosure?(push, carouselSelection)
     }
 
     // MARK: - handleDeepLink
@@ -436,29 +480,29 @@ class PushClickHandlerMock: @unchecked Sendable, PushClickHandler, Mock {
     }
 
     /// The arguments from the *last* time the function was called.
-    private let _handleDeepLinkReceivedArguments: CioInternalCommon.Synchronized<PushNotification?> = .init(nil)
-    var handleDeepLinkReceivedArguments: PushNotification? {
+    private let _handleDeepLinkReceivedArguments: CioInternalCommon.Synchronized<(push: PushNotification, carouselSelection: PushCarouselSelection?)?> = .init(nil)
+    var handleDeepLinkReceivedArguments: (push: PushNotification, carouselSelection: PushCarouselSelection?)? {
         _handleDeepLinkReceivedArguments.wrappedValue
     }
 
     /// Arguments from *all* of the times that the function was called.
-    private let _handleDeepLinkReceivedInvocations: CioInternalCommon.Synchronized<[PushNotification]> = .init([])
-    var handleDeepLinkReceivedInvocations: [PushNotification] {
+    private let _handleDeepLinkReceivedInvocations: CioInternalCommon.Synchronized<[(push: PushNotification, carouselSelection: PushCarouselSelection?)]> = .init([])
+    var handleDeepLinkReceivedInvocations: [(push: PushNotification, carouselSelection: PushCarouselSelection?)] {
         _handleDeepLinkReceivedInvocations.wrappedValue
     }
 
     /**
      Set closure to get called when function gets called. Great way to test logic or return a value for the function.
      */
-    var handleDeepLinkClosure: ((PushNotification) -> Void)?
+    var handleDeepLinkClosure: ((PushNotification, PushCarouselSelection?) -> Void)?
 
-    /// Mocked function for `handleDeepLink(for push: PushNotification)`. Your opportunity to return a mocked value and check result of mock in test code.
-    func handleDeepLink(for push: PushNotification) {
+    /// Mocked function for `handleDeepLink(for push: PushNotification, carouselSelection: PushCarouselSelection?)`. Your opportunity to return a mocked value and check result of mock in test code.
+    func handleDeepLink(for push: PushNotification, carouselSelection: PushCarouselSelection?) {
         mockCalled = true
         _handleDeepLinkCallsCount += 1
-        _handleDeepLinkReceivedArguments.wrappedValue = push
-        _handleDeepLinkReceivedInvocations.append(push)
-        handleDeepLinkClosure?(push)
+        _handleDeepLinkReceivedArguments.wrappedValue = (push: push, carouselSelection: carouselSelection)
+        _handleDeepLinkReceivedInvocations.append((push: push, carouselSelection: carouselSelection))
+        handleDeepLinkClosure?(push, carouselSelection)
     }
 }
 

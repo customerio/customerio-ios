@@ -164,10 +164,6 @@ final class FakeTokenStore: LiveActivityTokenStorage, @unchecked Sendable {
         }
     }
 
-    func instanceId(forActivityId activityId: String) -> String? {
-        lock.withLock { _instanceIds[activityId] }
-    }
-
     func clearInstanceId(forActivityId activityId: String) {
         lock.withLock { _instanceIds[activityId] = nil }
     }

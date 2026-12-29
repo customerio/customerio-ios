@@ -120,16 +120,15 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             content: ActivityContent(state: contentState, staleDate: staleDate, relevanceScore: relevanceScore),
             pushType: .token
         )
-        // Mint (and persist) the correlation id keyed by the system Activity.id, so the observer and
-        // relaunch recovery resolve the identical id.
+        // Mint (and persist) the correlation id keyed by the system Activity.id, atomically so the
+        // registration observer picking up this same activity resolves to the identical id.
         let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
-        registrar.reportStart(
+        reporter.reportStart(
             instanceUUID: id,
             notificationType: notificationType,
             attributes: LiveActivityReporter.encode(attributes),
             contentState: LiveActivityReporter.encode(contentState)
         )
-        observer.follow(activity, notificationType: notificationType)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -170,13 +169,12 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             pushType: .token
         )
         _ = tokenStorage.resolveInstanceId(forActivityId: activity.id) { id }
-        registrar.reportStart(
+        reporter.reportStart(
             instanceUUID: id,
             notificationType: notificationType,
             attributes: LiveActivityReporter.encode(attributes),
             contentState: LiveActivityReporter.encode(contentState)
         )
-        observer.follow(activity, notificationType: notificationType)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -187,6 +185,15 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         )
     }
 
+    /// Wrap an activity your app created directly, so you can drive `update`/`end` through the
+    /// returned handle — only `end` is reported; `update` applies locally and is not reported.
+    /// Does not report a `start` event (use `start` for that). Token capture for
+    /// registered types happens automatically via observation regardless of `adopt`.
+    ///
+    /// `Attributes` must have been registered via `LiveActivityConfigBuilder.register`; an
+    /// unregistered type returns `nil` (logged, not thrown), matching `start`. Reporting an `end`
+    /// for an unregistered type would have to invent a `notificationType` the backend cannot match,
+    /// so there is nothing meaningful to hand back.
     @available(iOS 16.2, *)
     @discardableResult
     func adopt<Attributes: ActivityAttributes>(_ activity: Activity<Attributes>) -> CIOLiveActivity<Attributes>? {
@@ -194,17 +201,9 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             sdk.logger.liveActivityTypeNotRegistered(String(describing: Attributes.self))
             return nil
         }
-        // Nothing is left to follow once it has ended, and its start would arrive after its end.
-        guard activity.activityState != .ended, activity.activityState != .dismissed else {
-            sdk.logger.debug("adopt: activity \(activity.id) has already ended; not following it.", "LiveActivities")
-            return nil
-        }
-        let id = handOver(
-            activity,
-            attributes: activity.attributes,
-            contentState: activity.content.state,
-            notificationType: notificationType
-        )
+        // A server-started activity carries its id in the attributes. Read it here too, so the
+        // result doesn't depend on whether adopt or the observer sees the activity first.
+        let id = tokenStorage.resolveInstanceId(forActivityId: activity.id, attributes: activity.attributes)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -213,33 +212,6 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             logger: sdk.logger,
             markLocalEnd: { [localEndTracker] in localEndTracker.markEnded($0) }
         )
-    }
-
-    /// The part of `adopt` that doesn't need a real `Activity`, so tests can drive it. Returns the
-    /// activity's instance id: the stored one, else the server's (`cioInstanceId`), else a new one.
-    /// An activity that carries an id came from the server or from `start`, so Customer.io already has
-    /// its start unless that one was dropped.
-    @available(iOS 16.2, *)
-    func handOver<Attributes: ActivityAttributes>(
-        _ activity: some Identifiable<String>,
-        attributes: Attributes,
-        contentState: Attributes.ContentState,
-        notificationType: String
-    ) -> String {
-        let serverId = (attributes as? any CIOActivityAttribute)?.cioInstanceId ?? ""
-        let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) {
-            serverId.isEmpty ? ULID.generate() : serverId
-        }
-        if serverId.isEmpty || registrar.isStartDropped(instanceUUID: id) {
-            registrar.reportStart(
-                instanceUUID: id,
-                notificationType: notificationType,
-                attributes: LiveActivityReporter.encode(attributes),
-                contentState: LiveActivityReporter.encode(contentState)
-            )
-        }
-        observer.follow(activity, notificationType: notificationType)
-        return id
     }
     #endif
 
@@ -339,11 +311,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         // one-shot, and ULID-keyed, so keeping them is inert for any other activity.
         for registration in config.registrations {
             await registration.endAllActivities { [tokenStorage, localEndTracker] activityId, attributesInstanceId in
-                // The observer isn't following an activity the app never handed over, so there is no
-                // swipe-away report to suppress for one.
-                guard let instanceId = tokenStorage.trackedInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId) else {
-                    return
-                }
+                let instanceId = tokenStorage.resolveInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
                 localEndTracker.markEnded(instanceId)
             }
         }

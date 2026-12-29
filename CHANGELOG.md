@@ -1,6 +1,33 @@
 > [!IMPORTANT]
 > CocoaPods support ended with 5.3.2. Later versions are released only as a Swift package (a git tag of this repository) and a GitHub Release. To keep getting fixes, move your app to Swift Package Manager: see [Moving from CocoaPods to Swift Package Manager](docs/migrate-cocoapods-to-spm.md).
 
+## [5.8.1](https://github.com/customerio/customerio-ios/compare/5.8.0...5.8.1) (2026-12-28)
+
+### Bug Fixes
+
+* **in-app:** keep the app's orientation and status bar while a popup shows ([#1473](https://github.com/customerio/customerio-ios/issues/1473)) ([dff79f5](https://github.com/customerio/customerio-ios/commit/dff79f57bb8e0eb17de99fae85a119ec2eeb062f))
+
+## [5.8.0](https://github.com/customerio/customerio-ios/compare/5.7.0...5.8.0) (2026-12-28)
+
+### Features
+
+* **in-app:** let apps pause and resume popups ([#1477](https://github.com/customerio/customerio-ios/issues/1477)) ([9ab59ce](https://github.com/customerio/customerio-ios/commit/9ab59ce68086a848ab4c50a18e3417534fff24a1))
+  * `pauseMessageDisplay()` holds popups back, for example during a checkout or a video, and `resumeMessageDisplay()` lets them show again. To start paused, call `setMessageDisplayPaused(true)` on `MessagingInAppConfigBuilder`.
+  * A popup that's already open stays open. Inline messages and the inbox aren't affected.
+
+### Bug Fixes
+
+* **in-app:** keep a popup that finishes loading behind a permission prompt or Control Center, and show it once when the app is active again. It used to load again and again until then, and the app got a `messageDismissed` event each time for a popup nobody saw ([#1475](https://github.com/customerio/customerio-ios/issues/1475)) ([3b75ad3](https://github.com/customerio/customerio-ios/commit/3b75ad37a))
+* **in-app:** ignore a popup that finishes loading after it was dismissed, for example by a page rule or a sign-out. It counted as shown with nothing on screen, and could block every later popup ([#1476](https://github.com/customerio/customerio-ios/issues/1476)) ([13875bb](https://github.com/customerio/customerio-ios/commit/13875bbcb))
+* **push:** show the whole push carousel on an iPhone held sideways. The bottom of the image and the title were cut off ([#1474](https://github.com/customerio/customerio-ios/issues/1474)) ([4117ed4](https://github.com/customerio/customerio-ios/commit/4117ed486))
+* **live-activities:** `adopt(_:)` keeps the instance ID the server gave an activity, so its updates and end still reach it ([#1461](https://github.com/customerio/customerio-ios/issues/1461)) ([2a596cc](https://github.com/customerio/customerio-ios/commit/2a596cc3c))
+
+## [5.7.0](https://github.com/customerio/customerio-ios/compare/5.6.2...5.7.0) (2026-12-22)
+
+### Features
+
+* **push:** add push carousels to the iOS SDK ([#1444](https://github.com/customerio/customerio-ios/issues/1444)) ([d1aabc8](https://github.com/customerio/customerio-ios/commit/d1aabc8bcfa0f0e755461368797d0425861794f5))
+
 ## [5.6.2](https://github.com/customerio/customerio-ios/compare/5.6.1...5.6.2) (2026-12-17)
 
 ### Bug Fixes
