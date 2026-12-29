@@ -131,6 +131,55 @@ final class LiveActivityObserver: @unchecked Sendable {
     }
 }
 
+// MARK: - Signals of one activity
+
+#if os(iOS)
+/// Forwards what one activity emits to the sinks while the SDK follows it. Apart from the ActivityKit
+/// streams, because a test can't create an `Activity`.
+@available(iOS 16.2, *)
+struct LiveActivitySignals: Sendable {
+    private let activityId: String
+    private let attributesInstanceId: String?
+    private let sinks: LiveActivityObservationSinks
+
+    init(activityId: String, attributes: some ActivityAttributes, sinks: LiveActivityObservationSinks) {
+        self.activityId = activityId
+        self.attributesInstanceId = attributes.serverInstanceId
+        self.sinks = sinks
+    }
+
+    /// Looked up for each signal, not once: the app can adopt the activity after it was first observed.
+    private var followedInstanceId: String? {
+        sinks.followedInstanceId(activityId, attributesInstanceId)
+    }
+
+    func handleToken(_ token: Data) {
+        guard let instanceId = followedInstanceId else { return }
+        sinks.onInstanceToken(instanceId, token)
+    }
+
+    func handleContent(_ state: some Any) {
+        guard let metadata = (state as? CIOMetadataCarrying)?.cioMetadata, let instanceId = followedInstanceId else { return }
+        sinks.onContentMetadata(instanceId, metadata)
+    }
+
+    func handleFirstTerminal(isDismissed: Bool) {
+        guard let instanceId = followedInstanceId else { return }
+        let action = liveActivityTerminalAction(
+            firstTerminalIsDismissed: isDismissed,
+            // Consume the marker on any terminal so a local end never leaks a marker
+            // and never double-reports.
+            wasLocalEnd: sinks.consumeLocalEnd(instanceId)
+        )
+        if action == .reportUserDismiss {
+            sinks.onUserDismissed(instanceId)
+        }
+        sinks.onActivityEnded(instanceId)
+        sinks.clearInstanceIdMapping(activityId)
+    }
+}
+#endif
+
 // MARK: - ActivityKit bridge
 
 /// Builds the type-erased `ActivityTypeRegistration` for a concrete attributes type, keeping all
@@ -144,29 +193,25 @@ enum LiveActivityObservation {
     private static let pushToStartCreationLock = NSLock()
 
     /// Registration for a `CIOActivityAttribute` type: full observation **including push-to-start**.
-    /// For a backend-created activity the instance id is read from its attributes (`cioInstanceId`).
     @available(iOS 16.2, *)
     static func registration<T: CIOActivityAttribute>(for type: T.Type, identifier: String) -> ActivityTypeRegistration {
-        makeRegistration(for: T.self, identifier: identifier, observesPushToStart: true) { $0.attributes.cioInstanceId }
+        makeRegistration(for: T.self, identifier: identifier, observesPushToStart: true)
     }
 
     /// Registration for a plain `ActivityAttributes` type: instance-token, lifecycle and relaunch
     /// observation only — **no push-to-start** (the backend can't stamp an id into attributes the
-    /// SDK can read), so the instance id is the SDK-minted one recovered from the persisted map.
+    /// SDK can read).
     @available(iOS 16.2, *)
     static func registration<T: ActivityAttributes>(for type: T.Type, identifier: String) -> ActivityTypeRegistration {
-        makeRegistration(for: T.self, identifier: identifier, observesPushToStart: false) { _ in nil }
+        makeRegistration(for: T.self, identifier: identifier, observesPushToStart: false)
     }
 
-    /// Shared observation wiring for both registration flavors. `attributesInstanceId` extracts the
-    /// id from an activity's attributes (conforming types) or returns `nil` (plain types); the id in
-    /// the token store's persisted map takes precedence over it.
+    /// Shared observation wiring for both registration flavors.
     @available(iOS 16.2, *)
     private static func makeRegistration<T: ActivityAttributes>(
         for type: T.Type,
         identifier: String,
-        observesPushToStart: Bool,
-        attributesInstanceId: @escaping @Sendable (Activity<T>) -> String?
+        observesPushToStart: Bool
     ) -> ActivityTypeRegistration {
         ActivityTypeRegistration(
             activityIdentifier: identifier,
@@ -208,10 +253,10 @@ enum LiveActivityObservation {
                             }
                             await withTaskGroup(of: Void.self) { perActivity in
                                 for activity in Activity<T>.activities where claimUnobserved(activity.id) {
-                                    perActivity.addTask { await observe(activity, attributesInstanceId: attributesInstanceId(activity), sinks: sinks) }
+                                    perActivity.addTask { await observe(activity, sinks: sinks) }
                                 }
                                 for await activity in Activity<T>.activityUpdates where claimUnobserved(activity.id) {
-                                    perActivity.addTask { await observe(activity, attributesInstanceId: attributesInstanceId(activity), sinks: sinks) }
+                                    perActivity.addTask { await observe(activity, sinks: sinks) }
                                 }
                             }
                         }
@@ -223,7 +268,7 @@ enum LiveActivityObservation {
                     // Mark as an SDK-initiated end first: the `.immediate` dismissal below surfaces
                     // as a `.dismissed` terminal, which the observer would otherwise report as a user
                     // swipe. On reset no `end` may fire (the user is being de-identified).
-                    prepareLocalEnd(activity.id, attributesInstanceId(activity))
+                    prepareLocalEnd(activity.id, activity.attributes.serverInstanceId)
                     await activity.end(nil, dismissalPolicy: .immediate)
                 }
             }
@@ -231,22 +276,16 @@ enum LiveActivityObservation {
     }
 
     @available(iOS 16.2, *)
-    private static func observe<T: ActivityAttributes>(_ activity: Activity<T>, attributesInstanceId: String?, sinks: LiveActivityObservationSinks) async {
-        // Looked up for each signal, not once: the app can adopt the activity after it was first observed.
-        let followedInstanceId: @Sendable () -> String? = { sinks.followedInstanceId(activity.id, attributesInstanceId) }
-        let surfaceMetadata: @Sendable (T.ContentState) -> Void = { state in
-            guard let metadata = (state as? CIOMetadataCarrying)?.cioMetadata, let instanceId = followedInstanceId() else { return }
-            sinks.onContentMetadata(instanceId, metadata)
-        }
+    private static func observe<T: ActivityAttributes>(_ activity: Activity<T>, sinks: LiveActivityObservationSinks) async {
+        let signals = LiveActivitySignals(activityId: activity.id, attributes: activity.attributes, sinks: sinks)
         // The initial content-state (from the start push) may carry Customer.io delivery metadata;
         // surface it so a push-to-start `delivered` receipt is reported and the tap destination is
         // recorded — even on a cold-launch snapshot where no `contentUpdates` will replay.
-        surfaceMetadata(activity.content.state)
+        signals.handleContent(activity.content.state)
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 for await token in activity.pushTokenUpdates {
-                    guard let instanceId = followedInstanceId() else { continue }
-                    sinks.onInstanceToken(instanceId, token)
+                    signals.handleToken(token)
                 }
             }
             group.addTask {
@@ -254,7 +293,7 @@ enum LiveActivityObservation {
                 // it for a per-update `delivered` receipt. (Runs only while the process is alive —
                 // updates delivered to a killed app can't be observed and are dropped by design.)
                 for await content in activity.contentUpdates {
-                    surfaceMetadata(content.state)
+                    signals.handleContent(content.state)
                 }
             }
             // Drive terminal detection here (not in a child task) so that on the first terminal we can
@@ -270,24 +309,11 @@ enum LiveActivityObservation {
             //                       `end(.immediate)` whose `.ended` the stream coalesced (caught by
             //                       the local-end marker).
             for await state in activity.activityStateUpdates {
-                let firstTerminalIsDismissed: Bool
                 switch state {
-                case .ended: firstTerminalIsDismissed = false
-                case .dismissed: firstTerminalIsDismissed = true
+                case .ended: signals.handleFirstTerminal(isDismissed: false)
+                case .dismissed: signals.handleFirstTerminal(isDismissed: true)
                 default: continue // not terminal — keep observing
                 }
-                guard let instanceId = followedInstanceId() else { break }
-                let action = liveActivityTerminalAction(
-                    firstTerminalIsDismissed: firstTerminalIsDismissed,
-                    // Consume the marker on any terminal so a local end never leaks a marker
-                    // and never double-reports.
-                    wasLocalEnd: sinks.consumeLocalEnd(instanceId)
-                )
-                if action == .reportUserDismiss {
-                    sinks.onUserDismissed(instanceId)
-                }
-                sinks.onActivityEnded(instanceId)
-                sinks.clearInstanceIdMapping(activity.id)
                 break
             }
             // Terminal reached (or the state stream ended): stop observing tokens/content for this

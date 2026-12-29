@@ -64,15 +64,16 @@ extension LiveActivityTokenStorage {
         guard let attributesInstanceId, !attributesInstanceId.isEmpty else { return nil }
         return attributesInstanceId
     }
-
-    #if os(iOS)
-    /// Same rule, reading the server's id from `attributes` when the type is a `CIOActivityAttribute`.
-    @available(iOS 16.2, *)
-    func followedInstanceId(forActivityId activityId: String, attributes: some ActivityAttributes) -> String? {
-        followedInstanceId(
-            forActivityId: activityId,
-            attributesInstanceId: (attributes as? any CIOActivityAttribute)?.cioInstanceId
-        )
-    }
-    #endif
 }
+
+#if os(iOS)
+@available(iOS 16.2, *)
+extension ActivityAttributes {
+    /// The id the server stamped into `cioInstanceId`, or `nil` for a type without one. Checked at
+    /// runtime, since an app can register its type through a helper that only knows it as
+    /// `ActivityAttributes`.
+    var serverInstanceId: String? {
+        (self as? any CIOActivityAttribute)?.cioInstanceId
+    }
+}
+#endif

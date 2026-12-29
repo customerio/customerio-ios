@@ -129,7 +129,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             attributes: LiveActivityReporter.encode(attributes),
             contentState: LiveActivityReporter.encode(contentState)
         )
-        registerCurrentToken(of: activity, instanceId: id, notificationType: notificationType)
+        registrar.handleCurrentInstanceToken(notificationType: notificationType, instanceUUID: id, token: activity.pushToken)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -204,10 +204,10 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         }
         // A server-started activity carries its id in the attributes. Read it here too, so the
         // result doesn't depend on whether adopt or the observer sees the activity first.
-        let followedId = tokenStorage.followedInstanceId(forActivityId: activity.id, attributes: activity.attributes)
+        let followedId = tokenStorage.followedInstanceId(forActivityId: activity.id, attributesInstanceId: activity.attributes.serverInstanceId)
         let id = followedId ?? tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
         if followedId == nil {
-            registerCurrentToken(of: activity, instanceId: id, notificationType: notificationType)
+            registrar.handleCurrentInstanceToken(notificationType: notificationType, instanceUUID: id, token: activity.pushToken)
         }
         return CIOLiveActivity(
             id: id,
@@ -217,14 +217,6 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             logger: sdk.logger,
             markLocalEnd: { [localEndTracker] in localEndTracker.markEnded($0) }
         )
-    }
-
-    /// Call once a new id is stored: the observer passes over a token that arrives before that, and
-    /// ActivityKit won't emit it again.
-    @available(iOS 16.2, *)
-    private func registerCurrentToken(of activity: Activity<some ActivityAttributes>, instanceId: String, notificationType: String) {
-        guard let token = activity.pushToken else { return }
-        registrar.handleInstanceToken(notificationType: notificationType, instanceUUID: instanceId, token: token)
     }
     #endif
 

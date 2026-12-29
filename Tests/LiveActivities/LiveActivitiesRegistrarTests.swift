@@ -191,6 +191,20 @@ struct LiveActivityRegistrarTests {
         #expect(h.cap.count == 2)
     }
 
+    /// `start` and `adopt` can read a token just before iOS replaces it and the observer registers the
+    /// new one. Sending the old one last would leave the server unable to update the activity.
+    @Test func currentInstanceToken_whenObserverDeliveredOne_isIgnored_otherwiseSent() {
+        let h = makeHarness()
+        h.identity.userId = "user-1"
+        h.stored.value = "dev"
+        h.registrar.handleInstanceToken(notificationType: "t", instanceUUID: "i1", token: Data([0xCC]))
+
+        h.registrar.handleCurrentInstanceToken(notificationType: "t", instanceUUID: "i1", token: token)
+        h.registrar.handleCurrentInstanceToken(notificationType: "t", instanceUUID: "i2", token: token)
+
+        #expect(h.cap.events.map { $0.properties[LiveActivityContract.Key.instanceToken] as? String } == ["cc", "aabb"])
+    }
+
     @Test func handleReset_clearsDedupSignatures_keepsPersistedPushToStartTokens() {
         let h = makeHarness()
         h.identity.userId = "user-1"

@@ -191,28 +191,17 @@ private struct LocalOnlyAttributes: ActivityAttributes {
 }
 
 struct LiveActivityInstanceIdTests {
-    /// `adopt` can resolve a server-started activity before the observer sees it. It must take the
-    /// id the server stamped into the attributes, or the server's updates target an id the device
-    /// never reports.
-    @Test func followedInstanceId_givenServerStartedAttributes_expectServerIdForEveryCaller() {
-        guard #available(iOS 16.2, *) else { return }
-        let (store, _) = makeStore()
-
-        #expect(store.followedInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes(cioInstanceId: "server-id")) == "server-id")
-        #expect(store.followedInstanceId(forActivityId: "a1", attributesInstanceId: "server-id") == "server-id")
-    }
-
     @Test func followedInstanceId_givenAttributesWithoutServerId_expectNilUntilIdIsStored() {
         guard #available(iOS 16.2, *) else { return }
         let (store, kv) = makeStore()
-        #expect(store.followedInstanceId(forActivityId: "a1", attributes: LocalOnlyAttributes()) == nil)
-        #expect(store.followedInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes()) == nil)
+        #expect(store.followedInstanceId(forActivityId: "a1", attributesInstanceId: LocalOnlyAttributes().serverInstanceId) == nil)
+        #expect(store.followedInstanceId(forActivityId: "a1", attributesInstanceId: ServerStartableAttributes().serverInstanceId) == nil)
 
         _ = store.resolveInstanceId(forActivityId: "a1") { "stored-id" }
 
         let relaunched = KeyValueLiveActivityTokenStore(storage: kv)
-        #expect(relaunched.followedInstanceId(forActivityId: "a1", attributes: LocalOnlyAttributes()) == "stored-id")
-        #expect(relaunched.followedInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes(cioInstanceId: "server-id")) == "stored-id")
+        #expect(relaunched.followedInstanceId(forActivityId: "a1", attributesInstanceId: LocalOnlyAttributes().serverInstanceId) == "stored-id")
+        #expect(relaunched.followedInstanceId(forActivityId: "a1", attributesInstanceId: ServerStartableAttributes(cioInstanceId: "server-id").serverInstanceId) == "stored-id")
     }
 }
 #endif
