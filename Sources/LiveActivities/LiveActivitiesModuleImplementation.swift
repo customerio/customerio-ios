@@ -120,8 +120,8 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             content: ActivityContent(state: contentState, staleDate: staleDate, relevanceScore: relevanceScore),
             pushType: .token
         )
-        // Mint (and persist) the correlation id keyed by the system Activity.id, atomically so the
-        // registration observer picking up this same activity resolves to the identical id.
+        // Mint (and persist) the correlation id keyed by the system Activity.id, so the registration
+        // observer picking up this same activity finds the identical id.
         let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
         reporter.reportStart(
             instanceUUID: id,
@@ -129,6 +129,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             attributes: LiveActivityReporter.encode(attributes),
             contentState: LiveActivityReporter.encode(contentState)
         )
+        registrar.handleCurrentInstanceToken(notificationType: notificationType, instanceUUID: id, token: activity.pushToken)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -187,8 +188,8 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
 
     /// Wrap an activity your app created directly, so you can drive `update`/`end` through the
     /// returned handle — only `end` is reported; `update` applies locally and is not reported.
-    /// Does not report a `start` event (use `start` for that). Token capture for
-    /// registered types happens automatically via observation regardless of `adopt`.
+    /// Does not report a `start` event (use `start` for that). Until you adopt it, the SDK reports
+    /// nothing for an activity your app created directly.
     ///
     /// `Attributes` must have been registered via `LiveActivityConfigBuilder.register`; an
     /// unregistered type returns `nil` (logged, not thrown), matching `start`. Reporting an `end`
@@ -203,7 +204,11 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         }
         // A server-started activity carries its id in the attributes. Read it here too, so the
         // result doesn't depend on whether adopt or the observer sees the activity first.
-        let id = tokenStorage.resolveInstanceId(forActivityId: activity.id, attributes: activity.attributes)
+        let followedId = tokenStorage.followedInstanceId(forActivityId: activity.id, attributesInstanceId: activity.attributes.serverInstanceId)
+        let id = followedId ?? tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
+        if followedId == nil {
+            registrar.handleCurrentInstanceToken(notificationType: notificationType, instanceUUID: id, token: activity.pushToken)
+        }
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -311,8 +316,9 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         // one-shot, and ULID-keyed, so keeping them is inert for any other activity.
         for registration in config.registrations {
             await registration.endAllActivities { [tokenStorage, localEndTracker] activityId, attributesInstanceId in
-                let instanceId = tokenStorage.resolveInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId)
-                localEndTracker.markEnded(instanceId)
+                if let instanceId = tokenStorage.followedInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId) {
+                    localEndTracker.markEnded(instanceId)
+                }
             }
         }
         registrar.handleReset()
