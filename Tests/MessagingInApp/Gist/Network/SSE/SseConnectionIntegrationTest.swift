@@ -328,12 +328,18 @@ private final class StubSseServer: URLProtocol {
 
         func waitForConnection(_ number: Int, timeout: TimeInterval) async throws -> StubSseConnection {
             let deadline = Date().addingTimeInterval(timeout)
+            var froze = false // TEMP (MBL-3131 proof)
             while Date() < deadline {
                 let connection: StubSseConnection? = StubSseServer.withState { state in
                     guard let connections = state?.connections, connections.count >= number else { return nil }
                     return connections[number - 1]
                 }
                 if let connection = connection { return connection }
+                if !froze { // TEMP (MBL-3131 proof): freeze this test past the wait, as a stalled CI simulator does
+                    froze = true
+                    freezeTestThread(seconds: timeout + 1)
+                    print("MBL-3131 freeze: waited \(timeout + 1) s for connection \(number), arrived meanwhile: \(connectionCount >= number)")
+                }
                 try await Task.sleep(nanoseconds: 10000000)
             }
             XCTFail("Timed out waiting for SSE connection \(number)")
@@ -456,4 +462,9 @@ private final class StubSseConnection {
         guard !isStopped else { return }
         urlProtocol.client?.urlProtocolDidFinishLoading(urlProtocol)
     }
+}
+
+// TEMP (MBL-3131 proof): blocks the calling thread, the way a frozen simulator stops the test.
+private func freezeTestThread(seconds: TimeInterval) {
+    Thread.sleep(forTimeInterval: seconds)
 }
