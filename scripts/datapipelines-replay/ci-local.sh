@@ -15,8 +15,8 @@
 #                   commit it resolves to goes into the run manifest. Only committed files are seen,
 #                   so commit a known-failure list before running.
 #   --out           default: a new directory under $TMPDIR
-# Env: as run.sh (CIO_DATAPIPELINES_SIMULATORS, _DERIVED_DATA, ...), except CIO_DATAPIPELINES_REPS
-#      defaults to 5 here.
+# Env: as run.sh (CIO_DATAPIPELINES_SIMULATORS, _DERIVED_DATA, _SKIP_PIN_CHECK, ...), except
+#      CIO_DATAPIPELINES_REPS defaults to 5 here.
 # Exit: the gate's (0 green, 1 unexpected, 2 nothing ran or missing), 1 when replay cases failed,
 # 3 when the build failed or the tests could not be launched.
 set -u
@@ -42,7 +42,7 @@ if ! sha=$(git -C "$harness_repo" rev-parse --verify --quiet "$ref^{commit}"); t
 fi
 corpus=$(mktemp -d "${TMPDIR:-/tmp}/datapipelines-corpus.XXXXXX")
 trap 'rm -rf "$corpus"' EXIT
-if ! git -C "$harness_repo" archive --format=tar "$sha" scenarios/datapipelines known-failures/datapipelines tools | tar -x -C "$corpus"; then
+if ! git -C "$harness_repo" archive --format=tar "$sha" scenarios/datapipelines known-failures/datapipelines tools guards/segment-pins.json | tar -x -C "$corpus"; then
   echo "::error::Corpus setup failed: could not export mobile-replay-harness@$sha." | tee "$out/public.log"
   exit 2
 fi
@@ -64,6 +64,8 @@ done
   [ -f "$out/public.log" ] && cat "$out/public.log"
   case "$code" in
     3) echo "::error::The SDK did not build, or its tests could not run." ;;
+    # A stop other than the pin check (the gate's exit 2) adds no line here, and must not drop the log
+    2) grep -q '^::error::Replay stopped' "$out/run.log" && grep -E '^::error::(Segment is pinned|no Segment pin found)' "$out/run.log" || true ;;
     1) grep -q 'replay or self-test cases failed' "$out/run.log" && echo "::error::Replay test cases failed: a harness problem, not a grade. Details stay out of this public log." ;;
   esac
 } > "$out/public.log.tmp" && mv "$out/public.log.tmp" "$out/public.log"

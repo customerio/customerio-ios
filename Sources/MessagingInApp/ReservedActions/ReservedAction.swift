@@ -1,150 +1,135 @@
 import Foundation
 
-/// An in-app message action the SDK runs itself, with no handler in the host app.
+/// A `customerio://` link tapped in an in-app message: an action the SDK runs itself, with no handler in the host app.
 ///
-/// A marketer sets one of the reserved `customerio://` URLs (`ReservedActionUrl`) as a button's action.
-/// SDKs that don't know a URL pass it on as a normal action, as they do today.
-enum ReservedAction: Equatable {
-    /// Asks for notification permission, or opens the app's notification settings when iOS no longer shows the prompt.
-    case requestPushPermission
-    /// Opens the app's notification settings.
-    case openNotificationSettings
-
-    /// Recognizes a reserved URL, ignoring the case of its scheme and host.
-    ///
-    /// The renderer can wrap a link as `gist://loadPage?url=<url>`; the URL inside is read then.
-    /// Returns nil for every other action.
-    init?(action: String) {
-        guard let url = ReservedActionUrl.parse(action) else { return nil }
-
-        switch url.host {
-        case ReservedActionUrl.requestPushPermissionHost:
-            self = .requestPushPermission
-        case ReservedActionUrl.openNotificationSettingsHost:
-            self = .openNotificationSettings
-        default:
-            return nil
-        }
-    }
-
-    /// For logs: the action and any event or attribute name, never a value.
-    var describeForLogs: String {
-        switch self {
-        case .requestPushPermission:
-            return "requestPushPermission"
-        case .openNotificationSettings:
-            return "openNotificationSettings"
-        }
-    }
-}
-
-/// The wire contract for reserved actions. Each string lives here only.
-enum ReservedActionUrl {
+/// `ReservedActionPerformer` decides which hosts it knows. A link with any other host keeps its normal handling.
+struct ReservedAction: Equatable {
+    /// The scheme every reserved action link uses.
     static let scheme = "customerio"
-    /// `customerio://request-push-permission`
-    static let requestPushPermissionHost = "request-push-permission"
-    /// `customerio://open-notification-settings`
-    static let openNotificationSettingsHost = "open-notification-settings"
     static let nameParameter = "name"
     static let propertiesParameter = "properties"
     static let valueParameter = "value"
-    /// The query keys reserved actions read. An escaped `&` (`%26`) right before one of them separates parameters.
+    /// The query keys reserved actions read. In a wrapped link, an escaped `&` (`%26`) right before one of them
+    /// separates parameters.
     static let queryKeys = [nameParameter, propertiesParameter, valueParameter]
 
+    /// Which action it is, in lowercase, such as `track-event`.
+    let host: String
+    /// The query values, each percent-decoded exactly once. A parameter with no `=` is left out.
+    let query: [String: String]
+
+    /// For logs: the action and any event or attribute name, never a value.
+    var describeForLogs: String {
+        guard let name = query[Self.nameParameter] else { return host }
+        return "\(host)(\(name))"
+    }
+}
+
+// MARK: - Parsing
+
+/// The rules here are shared with the Android SDK, which reads the same links: change both together.
+extension ReservedAction {
     /// The renderer's own scheme, and the action it uses to wrap a plain link.
     private static let gistLoadPagePrefix = "gist://loadpage?"
-    private static let wrappedUrlParameter = "url"
+    private static let wrappedUrlParameter = "url="
+    private static let encodedSchemePrefix = "\(scheme)%3a"
+    private static let escapedAmpersand = "%26"
 
-    /// A reserved URL taken apart: the lowercased host and the query values, each percent-decoded exactly once.
-    struct Parts: Equatable {
-        let host: String
-        let query: [String: String]
-    }
-
-    /// Takes a reserved URL apart, or returns nil when `action` is not one.
+    /// Reads a `customerio://` link, plain or wrapped by the renderer, or returns nil when `action` is not one.
     ///
     /// The renderer wraps a plain link as `gist://loadPage?url=<href>` and escapes only the href's `&` (`%26`).
     /// Captured on a simulator:
     /// `gist://loadPage?url=customerio://track-event?name=wishlist_added%26properties=%7B%22category%22%3A%22sneakers%22%7D`.
     /// So the wrapped query is split first, at a raw `&` or at a `%26` right before a known key, and each value is
     /// then decoded once. A value's own `%26`, `%23`, `%25` or `%3D` survives as `&`, `#`, `%` or `=`.
-    static func parse(_ action: String) -> Parts? {
-        var href = wrappedHref(action) ?? action
-        // A fully percent-encoded href (`customerio%3A%2F%2F...`) is decoded once; its values stay encoded once.
-        if !href.contains("://"), let decoded = href.removingPercentEncoding, decoded.contains("://") {
-            href = decoded
+    init?(action: String) {
+        let action = action.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard action.lowercased().hasPrefix(Self.gistLoadPagePrefix) else {
+            self.init(link: action, isWrapped: false)
+            return
         }
-        guard let schemeEnd = href.range(of: "://"),
-              href[..<schemeEnd.lowerBound].lowercased() == scheme
+
+        guard let href = Self.wrappedHref(in: action.dropFirst(Self.gistLoadPagePrefix.count)) else { return nil }
+        if href.lowercased().hasPrefix(Self.encodedSchemePrefix), let decoded = href.removingPercentEncoding {
+            // The whole link was encoded. One decode gives the plain link, whose values are still encoded once.
+            self.init(link: decoded, isWrapped: false)
+        } else {
+            self.init(link: href, isWrapped: true)
+        }
+    }
+
+    private init?(link: String, isWrapped: Bool) {
+        guard let schemeEnd = link.range(of: "://"),
+              link[..<schemeEnd.lowerBound].lowercased() == Self.scheme
         else { return nil }
 
         // A raw `#` starts the fragment; a value's own `#` arrives encoded (`%23`).
-        let rest = href[schemeEnd.upperBound...].prefix { $0 != "#" }
-        let hostAndQuery = rest.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
-        let host = String(hostAndQuery[0]).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let rest = link[schemeEnd.upperBound...].prefix { $0 != "#" }
+        let host = rest.prefix { $0 != "/" && $0 != "?" }.lowercased()
         guard !host.isEmpty else { return nil }
-        let query = hostAndQuery.count > 1 ? queryValues(String(hostAndQuery[1])) : [:]
-        return Parts(host: host, query: query)
+
+        let query = rest.firstIndex(of: "?").map { String(rest[rest.index(after: $0)...]) } ?? ""
+        self.init(host: host, query: Self.queryValues(query, isWrapped: isWrapped))
     }
 
-    /// The href a `gist://loadPage` action wraps, still raw. Nil when `action` is not a `loadPage` action.
-    private static func wrappedHref(_ action: String) -> String? {
-        guard action.lowercased().hasPrefix(gistLoadPagePrefix) else { return nil }
-
-        let query = action.dropFirst(gistLoadPagePrefix.count)
-        let firstParameterPrefix = "\(wrappedUrlParameter)="
-        if query.hasPrefix(firstParameterPrefix) {
-            // Everything after `url=`: the href's own query is not escaped as a whole.
-            return String(query.dropFirst(firstParameterPrefix.count))
+    /// Everything after `url=`: the renderer does not escape the href's own query as a whole, so the href runs to the end.
+    private static func wrappedHref(in query: Substring) -> String? {
+        if query.hasPrefix(wrappedUrlParameter) {
+            return String(query.dropFirst(wrappedUrlParameter.count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        // `url` is not the first parameter: read it as a normal query item, which decodes it once.
-        let items = URLComponents(string: action.percentEncode(character: "#"))?.queryItems ?? []
-        return items.first { $0.name == wrappedUrlParameter }?.value
+        guard let parameter = query.range(of: "&\(wrappedUrlParameter)") else { return nil }
+        return String(query[parameter.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Splits `query` into its parameters before decoding anything, then decodes each value once.
     /// The first value wins when a name repeats.
-    private static func queryValues(_ query: String) -> [String: String] {
+    private static func queryValues(_ query: String, isWrapped: Bool) -> [String: String] {
         var values: [String: String] = [:]
-        for parameter in splitParameters(query) {
+        for parameter in splitParameters(query, isWrapped: isWrapped) {
             let pair = parameter.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard pair.count == 2 else { continue }
-            let name = String(pair[0]).removingPercentEncoding ?? String(pair[0])
-            let rawValue = String(pair[1])
+            let name = decode(pair[0])
             if values[name] == nil {
-                values[name] = rawValue.removingPercentEncoding ?? rawValue
+                values[name] = decode(pair[1])
             }
         }
         return values
     }
 
-    /// Splits at a raw `&`, or at an escaped `&` (`%26`) followed by a known key and `=`.
-    private static func splitParameters(_ query: String) -> [String] {
-        let escapedAmpersand = "%26"
-        var parameters: [String] = []
-        var current = ""
+    /// Percent-decodes `text` once. A `+` stays a plus sign: a space is written as `%20`.
+    private static func decode(_ text: Substring) -> String {
+        String(text).removingPercentEncoding ?? String(text)
+    }
+
+    /// Splits at a raw `&`. In a wrapped link the renderer escaped the link's own `&`, so a `%26` followed by a known
+    /// key and `=` separates parameters too. Any other `%26` is part of a value.
+    private static func splitParameters(_ query: String, isWrapped: Bool) -> [Substring] {
+        guard isWrapped else { return query.split(separator: "&") }
+
+        var parameters: [Substring] = []
+        var start = query.startIndex
         var index = query.startIndex
         while index < query.endIndex {
-            let remainder = query[index...]
-            if remainder.hasPrefix("&") {
-                parameters.append(current)
-                current = ""
+            let separatorLength: Int
+            if query[index] == "&" {
+                separatorLength = 1
+            } else if isEscapedSeparator(query[index...]) {
+                separatorLength = escapedAmpersand.count
+            } else {
                 index = query.index(after: index)
                 continue
             }
-            if remainder.prefix(escapedAmpersand.count).lowercased() == escapedAmpersand {
-                let afterEscape = remainder.dropFirst(escapedAmpersand.count)
-                if queryKeys.contains(where: { afterEscape.hasPrefix("\($0)=") }) {
-                    parameters.append(current)
-                    current = ""
-                    index = query.index(index, offsetBy: escapedAmpersand.count)
-                    continue
-                }
-            }
-            current.append(query[index])
-            index = query.index(after: index)
+            parameters.append(query[start ..< index])
+            index = query.index(index, offsetBy: separatorLength)
+            start = index
         }
-        parameters.append(current)
-        return parameters.filter { !$0.isEmpty }
+        parameters.append(query[start...])
+        return parameters
+    }
+
+    private static func isEscapedSeparator(_ text: Substring) -> Bool {
+        guard text.hasPrefix(escapedAmpersand) else { return false }
+        let afterEscape = text.dropFirst(escapedAmpersand.count)
+        return queryKeys.contains { afterEscape.hasPrefix("\($0)=") }
     }
 }

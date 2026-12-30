@@ -1082,6 +1082,7 @@
                         <outlet property="cdpApiKeyTextField" destination="0Hu-Nh-kNj" id="Flp-0Z-k4J"/>
                         <outlet property="inAppRegionEUButton" destination="Km8-gA-jBp" id="QVM-cN-GYp"/>
                         <outlet property="inAppRegionUSButton" destination="Rfp-c5-NMF" id="jRk-Td-R1R"/>
+                        <outlet property="inAppSettingsStackView" destination="dkp-JU-ItE" id="UjG-MB-W61"/>
                         <outlet property="inAppSiteIdTextField" destination="aIf-6F-nHW" id="igd-xd-aCZ"/>
                         <outlet property="logLevelDebugButton" destination="KqK-4q-mL1" id="YMy-ZG-2j0"/>
                         <outlet property="logLevelErrorButton" destination="y2r-TD-cne" id="UbV-7T-KfI"/>

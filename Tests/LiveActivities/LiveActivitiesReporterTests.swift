@@ -32,7 +32,7 @@ struct LiveActivityReporterGateTests {
     @Test func tokenEvent_dropped_whenAnonymous() {
         let cap = TrackCapture()
         cap.deviceToken = "dev-token"
-        cap.makeReporter().sendPushToStartToken(notificationType: "t", attributesType: "A", pushToStartToken: "aabb")
+        cap.makeReporter().sendPushToStartToken(notificationType: "t", attributesType: "A", pushToStartToken: "aabb", deviceToken: "dev-token")
         #expect(cap.isEmpty)
     }
 }
@@ -91,7 +91,7 @@ struct LiveActivityReporterShapeTests {
 
     @Test func pushToStartToken_includesAttributesType_andNoInstallationId() {
         let cap = identifiedCapture()
-        cap.makeReporter().sendPushToStartToken(notificationType: "type.a", attributesType: "MyAttributes", pushToStartToken: "aabbcc")
+        cap.makeReporter().sendPushToStartToken(notificationType: "type.a", attributesType: "MyAttributes", pushToStartToken: "aabbcc", deviceToken: "dev-token")
         #expect(cap.events[0].name == "Live Notification Token")
         #expect(cap.string(0, "registrationType") == "push_to_start")
         #expect(cap.string(0, "attributesType") == "MyAttributes")
@@ -101,7 +101,7 @@ struct LiveActivityReporterShapeTests {
 
     @Test func instanceToken_includesInstanceFields() {
         let cap = identifiedCapture()
-        cap.makeReporter().sendInstanceToken(notificationType: "type.a", instanceUUID: "i1", instanceToken: "ddeeff")
+        cap.makeReporter().sendInstanceToken(notificationType: "type.a", instanceUUID: "i1", instanceToken: "ddeeff", deviceToken: "dev-token")
         #expect(cap.string(0, "registrationType") == "instance")
         #expect(cap.string(0, "cioInstanceId") == "i1")
         #expect(cap.string(0, "instanceToken") == "ddeeff")

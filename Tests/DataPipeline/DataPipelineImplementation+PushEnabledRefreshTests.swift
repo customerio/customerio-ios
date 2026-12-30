@@ -6,6 +6,27 @@ import Foundation
 @testable import SharedTests
 import XCTest
 
+// Runs `action` once, right after the SDK tracks the named event
+private class AfterEventHook: Plugin {
+    let type = PluginType.after
+    var analytics: Analytics?
+    private let eventName: String
+    private var action: (() -> Void)?
+
+    init(eventName: String, action: @escaping () -> Void) {
+        self.eventName = eventName
+        self.action = action
+    }
+
+    func execute<T>(event: T?) -> T? where T: RawEvent {
+        if (event as? TrackEvent)?.event == eventName, let action {
+            self.action = nil
+            action()
+        }
+        return event
+    }
+}
+
 class DataPipelinePushEnabledRefreshTests: IntegrationTest {
     private var outputReader: OutputReaderPlugin!
 
@@ -300,6 +321,26 @@ class DataPipelinePushEnabledRefreshTests: IntegrationTest {
         simulateAppBecameActive()
 
         XCTAssertEqual(deviceInfoStub.isPushSubscribedCallCount.wrappedValue, checksAfterDelete)
+        XCTAssertEqual(outputReader.deviceUpdateEvents.count, 0)
+    }
+
+    func test_becomeActive_givenPermissionCheckLandsDuringDelete_expectNoDeviceUpdate() {
+        setUpSdk()
+        customerIO.registerDeviceToken(String.random)
+        deviceInfoStub.defersPushSubscribed.wrappedValue = true
+        deviceInfoStub.pushSubscribed = true
+        simulateAppBecameActive()
+        // The pending check lands right after the Device Deleted event, while the delete is still running
+        let deviceInfo: DeviceInfoStub = deviceInfoStub
+        _ = customerIO.add(plugin: AfterEventHook(eventName: "Device Deleted") {
+            deviceInfo.defersPushSubscribed.wrappedValue = false
+            deviceInfo.pendingPushSubscribed.atomicSetAndFetch([]).forEach { $0() }
+        })
+        outputReader.resetPlugin()
+
+        customerIO.deleteDeviceToken()
+
+        XCTAssertEqual(outputReader.deviceDeleteEvents.count, 1)
         XCTAssertEqual(outputReader.deviceUpdateEvents.count, 0)
     }
 

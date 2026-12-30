@@ -62,6 +62,29 @@ class PushPermissionActionsTests: UnitTest {
         XCTAssertEqual(system.requestCount, 0)
     }
 
+    // MARK: - Links
+
+    func test_requestPushPermissionLink_expectAskedOnlyWhenTheWorkRuns() throws {
+        let work = try prepare("customerio://request-push-permission")
+        XCTAssertEqual(system.fetchCount, 0)
+
+        work()
+
+        XCTAssertEqual(system.requestCount, 1)
+    }
+
+    func test_wrappedOpenNotificationSettingsLink_expectSettingsOpened() throws {
+        try prepare("gist://loadPage?url=customerio://open-notification-settings")()
+
+        XCTAssertEqual(system.openSettingsCount, 1)
+        XCTAssertEqual(system.requestCount, 0)
+    }
+
+    private func prepare(_ link: String) throws -> () -> Void {
+        let performer = ReservedActionPerformer(pushPermissionActions: actions)
+        return try XCTUnwrap(performer.prepare(XCTUnwrap(ReservedAction(action: link)), message: Message(messageId: "message-1")))
+    }
+
     // MARK: - PushPermissionState
 
     func test_pushPermissionState_givenAuthorizationStatus_expectMapped() {

@@ -97,7 +97,7 @@ public extension PushNotification {
     // After an image is downloaded, this points to the local file on the device where the image file is located.
     var cioRichPushImageFile: URL? {
         get {
-            // At this time, an image is the only attachment our SDK adds to a push.
+            // The push's own image. A carousel's card images only ever follow it.
             cioAttachments.first?.localFileUrl
         }
         set {

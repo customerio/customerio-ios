@@ -25,7 +25,7 @@ public class MessagingPush: ModuleTopLevelObject<MessagingPushInstance>, Messagi
     /// drains this via ``awaitPendingMetricsFlushForTests()`` so a flush can never outlive its test.
     private(set) static var pendingMetricsFlushTask: Task<Void, Never>?
 
-    private var globalDataStore: GlobalDataStore
+    var globalDataStore: GlobalDataStore
 
     /// Holds a strong reference to the installed CioNotificationCenterDelegate. UNUserNotificationCenter only holds a weak reference.
     /// AnyObject avoids a stored-property availability conflict (CioNotificationCenterDelegate is unavailable in app extensions).
@@ -150,13 +150,12 @@ public class MessagingPush: ModuleTopLevelObject<MessagingPushInstance>, Messagi
             // Some part of the initialize is specific only to non-NSE targets.
             // Put those parts in this non-NSE initialize method.
             if config.autoTrackPushEvents {
-                Self.installNotificationCenterDelegate(
-                    centerProvider: { UNUserNotificationCenter.current() }
-                )
+                Self.installNotificationCenterDelegate(centerProvider: { UNUserNotificationCenter.current() })
             }
             DIGraphShared.shared.registerPendingPushDeliveryStore()
             Self.schedulePendingPushDeliveryMetricsFlush()
             Self.startBackgroundPushReceipts(config: config)
+            Self.prepareForPushCarousels()
 
             return shared.getImplementation(config: config)
         }
@@ -209,10 +208,17 @@ public class MessagingPush: ModuleTopLevelObject<MessagingPushInstance>, Messagi
     }
 
     /// Registers a token the SDK fetched from Firebase, along with its type.
+    /// `confirmsPushSetup` is false for a token that doesn't show push works, so the push setup status is kept.
     @_spi(Internal)
-    public func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?) {
+    public func registerDeviceToken(_ deviceToken: String, tokenType: DeviceTokenType?, confirmsPushSetup: Bool = true) {
+        // Saved before the token is registered, so the token's device update carries it. DataPipeline drops a blank token.
+        let isSetupStatusToSend = recordRegisteredToken(deviceToken, confirmsPushSetup: confirmsPushSetup)
         // Skip tokens already registered, as registerDeviceToken is already called on SDK initialization.
-        guard !globalDataStore.isPushDeviceTokenStored(deviceToken, type: tokenType) else { return }
+        guard !globalDataStore.isPushDeviceTokenStored(deviceToken, type: tokenType) else {
+            // No device update follows, so a status to send goes on its own; a first ok waits for the next one
+            if isSetupStatusToSend { postPushSetupStatusChanged() }
+            return
+        }
 
         // The implementation registers the token and updates the globalDataStore as well.
         if let implementation = implementation {
@@ -233,13 +239,6 @@ public class MessagingPush: ModuleTopLevelObject<MessagingPushInstance>, Messagi
      */
     public func deleteDeviceToken() {
         implementation?.deleteDeviceToken()
-    }
-
-    /// Handles a failed registration for remote notifications, from every integration path.
-    /// Only logs, so the device stays on the profile.
-    @_spi(Internal)
-    public func didFailToRegisterForRemoteNotifications(error: Error) {
-        logger.error("CIO: Failed to register for remote notifications: \(error.localizedDescription)")
     }
 
     /**

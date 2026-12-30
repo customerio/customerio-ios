@@ -32,6 +32,12 @@ on:
       CUSTOMERIO_FCM_WORKSPACE_CDP_API_KEY:
         required: true
         description: "Secret for the FCM sample app's CDP API key in Customer.io."
+      CUSTOMERIO_APN_WORKSPACE_NAME:
+        required: true
+        description: "Secret for the APN sample app's workspace name, shown in the app's settings screen."
+      CUSTOMERIO_FCM_WORKSPACE_NAME:
+        required: true
+        description: "Secret for the FCM sample app's workspace name, shown in the app's settings screen."
       SAMPLE_APPS_APN_FIREBASE_APP_ID:
         required: true
         description: "Secret for the APN sample app's Firebase App ID."
@@ -60,7 +66,6 @@ jobs:
         sample-app: ["APN-UIKit", "CocoaPods-FCM"]
     env:
       APN_OR_FCM: ${{ matrix.sample-app == 'CocoaPods-FCM' && 'FCM' || 'APN' }}
-      CIO_WORKSPACE_NAME: "${{ matrix.sample-app == 'CocoaPods-FCM' && 'Mobile: xiOS CocoaPods FCM + Kotlin Android' || 'Mobile: Native iOS & Android' }}"
 
     steps:
       - name: Check out code (with full history for tags)
@@ -218,6 +223,15 @@ jobs:
             echo "CUSTOMERIO_SDK_VERSION=" >> $GITHUB_ENV
           fi
 
+      - name: Check workspace name secret
+        env:
+          WORKSPACE_NAME: ${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_NAME', env.APN_OR_FCM)] }}
+        run: |
+          if [[ -z "$WORKSPACE_NAME" ]]; then
+            echo "::error::Secret CUSTOMERIO_${APN_OR_FCM}_WORKSPACE_NAME is empty or not set."
+            exit 1
+          fi
+
       - name: Build sample app
         uses: ./.github/actions/build-sample-app
         with:
@@ -226,7 +240,7 @@ jobs:
           sample-app: ${{ matrix.sample-app }}
           customerio-workspace-siteid: ${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_SITE_ID', env.APN_OR_FCM)] }}
           customerio-workspace-cdp-api-key: ${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_CDP_API_KEY', env.APN_OR_FCM)] }}
-          customerio-workspace-name: ${{ env.CIO_WORKSPACE_NAME }}
+          customerio-workspace-name: ${{ secrets[format('CUSTOMERIO_{0}_WORKSPACE_NAME', env.APN_OR_FCM)] }}
           customerio-public-sdk-version: ${{ env.CUSTOMERIO_SDK_VERSION }}
           firebase-app-id: ${{ secrets[format('SAMPLE_APPS_{0}_FIREBASE_APP_ID', env.APN_OR_FCM)] }}
           instructions-guide-link: ${{ secrets.SAMPLE_APPS_INSTRUCTIONS_GUIDE_LINK }}

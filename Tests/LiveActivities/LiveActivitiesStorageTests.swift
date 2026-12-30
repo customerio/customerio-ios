@@ -172,3 +172,36 @@ struct LiveActivityDeliveredMarkerTests {
         #expect(store.markDeliveredIfFresh("d1", ttl: ttl, at: Date()) == true)
     }
 }
+
+// MARK: - followedInstanceId
+
+#if os(iOS)
+import ActivityKit
+import CioLiveActivities_Attributes
+
+@available(iOS 16.2, *)
+private struct ServerStartableAttributes: CIOActivityAttribute {
+    struct ContentState: Codable, Hashable {}
+    var cioInstanceId: String = ""
+}
+
+@available(iOS 16.2, *)
+private struct LocalOnlyAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {}
+}
+
+struct LiveActivityInstanceIdTests {
+    @Test func followedInstanceId_givenAttributesWithoutServerId_expectNilUntilIdIsStored() {
+        guard #available(iOS 16.2, *) else { return }
+        let (store, kv) = makeStore()
+        #expect(store.followedInstanceId(forActivityId: "a1", attributesInstanceId: LocalOnlyAttributes().serverInstanceId) == nil)
+        #expect(store.followedInstanceId(forActivityId: "a1", attributesInstanceId: ServerStartableAttributes().serverInstanceId) == nil)
+
+        _ = store.resolveInstanceId(forActivityId: "a1") { "stored-id" }
+
+        let relaunched = KeyValueLiveActivityTokenStore(storage: kv)
+        #expect(relaunched.followedInstanceId(forActivityId: "a1", attributesInstanceId: LocalOnlyAttributes().serverInstanceId) == "stored-id")
+        #expect(relaunched.followedInstanceId(forActivityId: "a1", attributesInstanceId: ServerStartableAttributes(cioInstanceId: "server-id").serverInstanceId) == "stored-id")
+    }
+}
+#endif
