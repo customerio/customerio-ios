@@ -23,6 +23,8 @@ extension DataPipelineImplementation {
         defer { deviceTokenLock.unlock() }
 
         deviceDeletionCount += 1
+        // The next registration re-creates the device
+        lastSentDeviceUpdate = nil
         // In the same lock section, so a refresh can't see the old value after the count changed
         forgetSentPushEnabled()
     }
