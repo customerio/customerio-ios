@@ -24,6 +24,8 @@ open class BaseMessageManager {
     var engine: EngineWebInstance!
     var gistView: GistView!
     var deeplinkUtil: DeepLinkUtil
+    /// Runs the SDK's reserved `customerio://` actions. A property so tests can replace what it runs.
+    var reservedActionRouter: ReservedActionRouter
     private var lastResolvedColorScheme: String?
     private var colorSchemeSubscriber: InAppMessageStoreSubscriber?
 
@@ -49,6 +51,7 @@ open class BaseMessageManager {
         self.applicationStateProvider = diGraph.applicationStateProvider
         self.logger = diGraph.logger
         self.deeplinkUtil = diGraph.deepLinkUtil
+        self.reservedActionRouter = Self.makeReservedActionRouter(diGraph: diGraph)
 
         // Create engine
         let resolvedColorScheme = MessagingInAppImplementation.currentColorScheme.resolve(with: UITraitCollection.current)
@@ -83,6 +86,17 @@ open class BaseMessageManager {
         gistView.onTraitCollectionChange = { [weak self] traitCollection in
             self?.handleTraitCollectionChange(traitCollection)
         }
+    }
+
+    private static func makeReservedActionRouter(diGraph: DIGraphShared) -> ReservedActionRouter {
+        let inAppMessageManager = diGraph.inAppMessageManager
+        return ReservedActionRouter(
+            performer: ReservedActionPerformer(),
+            logger: diGraph.logger,
+            dismiss: { message in
+                inAppMessageManager.dispatch(action: ReservedActionPolicy.dismissal(of: message))
+            }
+        )
     }
 
     private func subscribeToColorSchemeChanges() {
@@ -171,8 +185,43 @@ extension BaseMessageManager: EngineWebDelegate {
     }
 
     public func tap(name: String, action: String, system: Bool) {
-        logger.logWithModuleTag("Action triggered: \(action) with name: \(name)", level: .info)
+        // A reserved action can carry profile values (an attribute value, event properties), so only its kind and
+        // name are logged; the renderer also passes the link itself as `name`.
+        if let reservedAction = ReservedAction(action: action) {
+            logger.logWithModuleTag("Action triggered: reserved \(reservedAction.describeForLogs)", level: .info)
+        } else {
+            logger.logWithModuleTag("Action triggered: \(action) with name: \(name)", level: .info)
+        }
 
+        // Reserved `customerio://` actions run in the SDK, before any host-app deep link handling.
+        if reservedActionRouter.route(action: action, message: currentMessage, recordTap: { recordTap(name: name, action: action) }) {
+            return
+        }
+
+        recordTap(name: name, action: action)
+
+        // Gist-based or other?
+        guard let url = URL(string: action), url.scheme == "gist" else {
+            // Non-gist actions (deep links, system actions, etc.)
+            handleNonGistAction(action, system: system)
+            return
+        }
+
+        // Switch on gist action
+        switch url.host {
+        case "close":
+            handleGistCloseAction(action: action)
+        case "loadPage":
+            handleGistLoadPageAction(url: url, originalAction: action)
+        case "showMessage":
+            handleGistShowMessageAction(url: url)
+        default:
+            break
+        }
+    }
+
+    /// Records a button tap: the engine tap event (click metric, listener callback) and the view delegate.
+    private func recordTap(name: String, action: String) {
         // 1) Dispatch engine tap event
         inAppMessageManager.dispatch(
             action: .engineAction(
@@ -191,25 +240,6 @@ extension BaseMessageManager: EngineWebDelegate {
             action: action,
             name: name
         )
-
-        // 3) Gist-based or other?
-        guard let url = URL(string: action), url.scheme == "gist" else {
-            // Non-gist actions (deep links, system actions, etc.)
-            handleNonGistAction(action, system: system)
-            return
-        }
-
-        // 4) Switch on gist action
-        switch url.host {
-        case "close":
-            handleGistCloseAction(action: action)
-        case "loadPage":
-            handleGistLoadPageAction(url: url, originalAction: action)
-        case "showMessage":
-            handleGistShowMessageAction(url: url)
-        default:
-            break
-        }
     }
 
     private func handleGistCloseAction(action: String) {
