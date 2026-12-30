@@ -15,9 +15,12 @@ class MessageTest: XCTestCase {
         XCTAssertEqual(message.gistProperties.position, .top)
     }
 
-    func test_fullScreen_givenMissingOrNotABool_expectFalse() {
-        XCTAssertFalse(Message(messageId: "test-message", properties: ["gist": [:]]).gistProperties.fullScreen)
-        XCTAssertFalse(Message(messageId: "test-message", properties: ["gist": ["fullScreen": "true"]]).gistProperties.fullScreen)
+    func test_fullScreen_givenAnythingButTrueInJson_expectFalse() throws {
+        for gist in ["{}"] + ["false", "1", "1.0", "0", #""true""#, "null"].map({ #"{"fullScreen": \#($0)}"# }) {
+            let properties = try ["gist": JSONSerialization.jsonObject(with: Data(gist.utf8))]
+
+            XCTAssertFalse(Message(messageId: "test-message", properties: properties).gistProperties.fullScreen, gist)
+        }
     }
 
     // MARK: - doesHavePageRule

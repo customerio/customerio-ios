@@ -111,7 +111,9 @@ public class Message {
         let campaignId = gist["campaignId"] as? String
         let persistent = gist["persistent"] as? Bool ?? false
         let overlayColor = gist["overlayColor"] as? String
-        let fullScreen = gist["fullScreen"] as? Bool ?? false
+        // Accept only a JSON true, as the renderer does. `as? Bool` would also accept 1, but the renderer
+        // doesn't fill the screen for 1.
+        let fullScreen = (gist["fullScreen"] as? NSNumber) === kCFBooleanTrue
         let broadcast = parseBroadcastProperties(from: gist["broadcast"] as? [String: Any], messageId: messageId, queueId: queueId)
 
         return GistProperties(
