@@ -6,9 +6,9 @@ import XCTest
 
 class MessagingPushFCMTests: XCTestCase {
     private class RecordingMessagingPushFCM: MessagingPushFCM {
-        var registrations: [(token: String?, tokenType: DeviceTokenType)] = []
+        var registrations: [(token: String?, tokenType: DeviceTokenType?)] = []
 
-        override func registerFirebaseDeviceToken(_ deviceToken: String?, tokenType: DeviceTokenType) {
+        override func registerFirebaseDeviceToken(_ deviceToken: String?, tokenType: DeviceTokenType?) {
             registrations.append((deviceToken, tokenType))
         }
     }
@@ -47,5 +47,14 @@ class MessagingPushFCMTests: XCTestCase {
 
         XCTAssertEqual(messagingPushFCM.registrations.map(\.token), ["fcm-token"])
         XCTAssertEqual(messagingPushFCM.registrations.map(\.tokenType), [.token])
+    }
+
+    func testRegisterDeviceToken_whenCalled_thenRegisteredThroughFirebasePathWithoutType() {
+        let messagingPushFCM = RecordingMessagingPushFCM()
+
+        messagingPushFCM.registerDeviceToken(fcmToken: "app-token")
+
+        XCTAssertEqual(messagingPushFCM.registrations.map(\.token), ["app-token"])
+        XCTAssertEqual(messagingPushFCM.registrations.map(\.tokenType), [nil])
     }
 }

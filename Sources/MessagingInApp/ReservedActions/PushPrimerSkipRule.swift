@@ -12,6 +12,10 @@ enum PushPrimerRole: Equatable {
 
 /// Holds back a push primer that can't help with the current notification permission.
 enum PushPrimerSkipRule {
+    /// The reserved URLs, as a marketer writes them in a message.
+    private static let requestPermissionUrl = "\(ReservedAction.scheme)://\(ReservedActionPerformer.requestPushPermissionHost)"
+    private static let openSettingsUrl = "\(ReservedAction.scheme)://\(ReservedActionPerformer.openNotificationSettingsHost)"
+
     /// The one place that says whether `message` is a push primer, and which kind. Nil for every other message.
     ///
     /// Reads the message HTML the queue delivers (`properties.gist.encodedMessageHtml`, the HTML the renderer shows)
@@ -26,10 +30,10 @@ enum PushPrimerSkipRule {
 
     static func role(html: String) -> PushPrimerRole? {
         let html = html.lowercased()
-        if html.contains(ReservedActionUrl.requestPushPermission) {
+        if html.contains(requestPermissionUrl) {
             return .primer
         }
-        if html.contains(ReservedActionUrl.openNotificationSettings) {
+        if html.contains(openSettingsUrl) {
             return .winBack
         }
         return nil

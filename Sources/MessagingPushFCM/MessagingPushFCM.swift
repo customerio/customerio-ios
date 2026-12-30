@@ -26,7 +26,7 @@ public protocol MessagingPushFCMInstance: AutoMockable {
     )
 
     // sourcery:Name=didFailToRegisterForRemoteNotifications
-    /// Logs the failure. The device stays registered with Customer.io.
+    /// Logs the failure and reports it as the push setup status. The device stays registered with Customer.io.
     func application(
         _ application: Any,
         didFailToRegisterForRemoteNotificationsWithError error: Error
@@ -68,6 +68,14 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
 
     var firebaseService: FirebaseService?
 
+    /// Counts fetch chains started, so only the newest one retries and reports.
+    let fetchChainCount = Synchronized(0)
+
+    /// Runs a retry after a delay, on main like the first fetch. Replaced in tests.
+    var scheduleRetry: (TimeInterval, @escaping () -> Void) -> Void = { delay, retry in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: retry)
+    }
+
     func firebaseMessaging() -> FirebaseService? {
         firebaseService
     }
@@ -87,21 +95,19 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
             if Self.isInstallationIdEnabledInInfoPlist {
                 logger.error("CIO: FirebaseMessagingInstallationIdEnabled is set, but FID registration isn't available. Registering FCM token instead. Update FirebaseMessaging and CioFirebaseWrapper to use FIDs.")
             }
-            firebaseService.fetchToken { token, error in
-                guard let token = token else {
-                    logger.error("CIO: Failed to fetch FCM token: \(error?.localizedDescription ?? "unknown error")")
-                    return
-                }
+            fetchRetryingTransientErrors(fetch: firebaseService.fetchToken) { [weak self] error in
+                logger.error("CIO: Failed to fetch FCM token: \(error?.localizedDescription ?? "unknown error")")
+                self?.didFailToGetPushToken(error: error)
+            } onFetched: { token in
                 onFetched(token, .token)
             }
             return
         }
 
-        firebaseService.fetchInstallationId { fid, error in
-            guard let fid = fid else {
-                logger.error("CIO: Failed to register Firebase Installation ID: \(error?.localizedDescription ?? "unknown error")")
-                return
-            }
+        fetchRetryingTransientErrors(fetch: firebaseService.fetchInstallationId) { [weak self] error in
+            logger.error("CIO: Failed to register Firebase Installation ID: \(error?.localizedDescription ?? "unknown error")")
+            self?.didFailToGetPushToken(error: error)
+        } onFetched: { fid in
             onFetched(fid, .fid)
         }
     }
@@ -113,22 +119,34 @@ public class MessagingPushFCM: MessagingPushFCMInstance {
     }
 
     public func registerDeviceToken(fcmToken: String?) {
-        guard let deviceToken = fcmToken else {
-            return
-        }
-        messagingPush.registerDeviceToken(deviceToken)
+        registerFirebaseDeviceToken(fcmToken, tokenType: nil)
     }
 
     public func messaging(_ messaging: Any, didReceiveRegistrationToken fcmToken: String?) {
         registerFirebaseDeviceToken(fcmToken, tokenType: .token)
     }
 
-    /// Registers a value received from Firebase, along with its type.
-    func registerFirebaseDeviceToken(_ deviceToken: String?, tokenType: DeviceTokenType) {
+    /// Registers a value received from Firebase, along with its type when known.
+    func registerFirebaseDeviceToken(_ deviceToken: String?, tokenType: DeviceTokenType?) {
         guard let deviceToken = deviceToken else {
+            // Firebase sends nil after a token is deleted, e.g. on logout, so it isn't a setup failure
             return
         }
-        MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: tokenType)
+        MessagingPush.shared.registerDeviceToken(deviceToken, tokenType: tokenType, confirmsPushSetup: hasApnsToken)
+    }
+
+    /// Confirms push setup for the stored token once Firebase has the APNs token.
+    /// Used when auto-fetch is off: Firebase may send its cached token before it has the APNs token, and doesn't send it again.
+    func confirmStoredFirebaseToken() {
+        guard hasApnsToken else { return }
+
+        MessagingPush.shared.confirmPushSetupForStoredToken()
+    }
+
+    /// Firebase re-sends its cached token on every launch, even when the app couldn't register for remote notifications.
+    /// So a Firebase token shows push works only once Firebase has an APNs token.
+    private var hasApnsToken: Bool {
+        firebaseMessaging().map { $0.apnsToken != nil } ?? true
     }
 
     public func messaging(_ messaging: Any, didReceiveRegistration installationId: String?) {

@@ -17,6 +17,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
     let currentRoute: String?
     let useSse: Bool
     let modalMessageState: ModalMessageState
+    // Engine callbacks and manager subscriptions can arrive after a retry or a sign-out.
+    let cancelledLoadIds: Set<String>
     let embeddedMessagesState: EmbeddedMessagesState
     let messagesInQueue: Set<Message>
     let inboxMessages: [InboxMessage] // Array allows all-properties equality to work
@@ -25,6 +27,8 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
     /// from incoming messages, and prune once the server no longer returns them.
     /// Internal-only: not part of equality / public API.
     let deletedInboxMessageIds: Set<String>
+    /// Deletes the server rejected, hidden but not tombstoned and retried after the next successful queue fetch while listed. Not part of equality.
+    let failedInboxDeletes: [String: FailedInboxDelete]
     /// Bumped by each SSE inbox snapshot, so a queue response requested before it leaves the inbox alone. Not part of equality.
     let sseInboxRevision: Int
 
@@ -40,11 +44,13 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         currentRoute: String? = nil,
         useSse: Bool = false,
         modalMessageState: ModalMessageState = .initial,
+        cancelledLoadIds: Set<String> = [],
         embeddedMessagesState: EmbeddedMessagesState = EmbeddedMessagesState(),
         messagesInQueue: Set<Message> = [],
         inboxMessages: [InboxMessage] = [],
         shownMessageQueueIds: Set<String> = [],
         deletedInboxMessageIds: Set<String> = [],
+        failedInboxDeletes: [String: FailedInboxDelete] = [:],
         queueFetchGeneration: Int = 0,
         sseInboxRevision: Int = 0
     ) {
@@ -60,11 +66,13 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         self.currentRoute = currentRoute
         self.useSse = useSse
         self.modalMessageState = modalMessageState
+        self.cancelledLoadIds = cancelledLoadIds
         self.embeddedMessagesState = embeddedMessagesState
         self.messagesInQueue = messagesInQueue
         self.inboxMessages = inboxMessages
         self.shownMessageQueueIds = shownMessageQueueIds
         self.deletedInboxMessageIds = deletedInboxMessageIds
+        self.failedInboxDeletes = failedInboxDeletes
         self.sseInboxRevision = sseInboxRevision
     }
 
@@ -77,11 +85,13 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
         currentRoute: String? = nil,
         useSse: Bool? = nil,
         modalMessageState: ModalMessageState? = nil,
+        cancelledLoadIds: Set<String>? = nil,
         embeddedMessagesState: EmbeddedMessagesState? = nil,
         messagesInQueue: Set<Message>? = nil,
         inboxMessages: [InboxMessage]? = nil,
         shownMessageQueueIds: Set<String>? = nil,
         deletedInboxMessageIds: Set<String>? = nil,
+        failedInboxDeletes: [String: FailedInboxDelete]? = nil,
         sseInboxRevision: Int? = nil
     ) -> InAppMessageState {
         InAppMessageState(
@@ -96,11 +106,13 @@ struct InAppMessageState: Equatable, CustomStringConvertible {
             currentRoute: currentRoute ?? self.currentRoute,
             useSse: useSse ?? self.useSse,
             modalMessageState: modalMessageState ?? self.modalMessageState,
+            cancelledLoadIds: cancelledLoadIds ?? self.cancelledLoadIds,
             embeddedMessagesState: embeddedMessagesState ?? self.embeddedMessagesState,
             messagesInQueue: messagesInQueue ?? self.messagesInQueue,
             inboxMessages: inboxMessages ?? self.inboxMessages,
             shownMessageQueueIds: shownMessageQueueIds ?? self.shownMessageQueueIds,
             deletedInboxMessageIds: deletedInboxMessageIds ?? self.deletedInboxMessageIds,
+            failedInboxDeletes: failedInboxDeletes ?? self.failedInboxDeletes,
             queueFetchGeneration: queueFetchGeneration,
             sseInboxRevision: sseInboxRevision ?? self.sseInboxRevision
         )
@@ -196,22 +208,6 @@ extension InAppMessageState {
         putIfDifferent(\.sseInboxRevision, as: "sseInboxRevision")
 
         return diffs
-    }
-
-    func updateEmbeddedMessage(
-        queueId: String,
-        newState: InlineMessageState,
-        shownMessageQueueIds: Set<String>,
-        messagesInQueue: Set<Message>? = nil
-    ) -> InAppMessageState {
-        var updatedEmbeddedMessages = embeddedMessagesState
-        updatedEmbeddedMessages.updateState(forQueueId: queueId, to: newState)
-
-        return copy(
-            embeddedMessagesState: updatedEmbeddedMessages,
-            messagesInQueue: messagesInQueue ?? self.messagesInQueue,
-            shownMessageQueueIds: shownMessageQueueIds
-        )
     }
 }
 
@@ -324,6 +320,11 @@ extension ModalMessageState {
             return true
         }
         return false
+    }
+
+    /// Whether this very load is in progress. Messages are equal by queue ID, which a new load of the same popup shares.
+    func isLoading(_ message: Message) -> Bool {
+        isLoading && self.message?.instanceId == message.instanceId
     }
 
     var isDisplayed: Bool {

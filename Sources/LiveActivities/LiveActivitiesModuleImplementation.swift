@@ -21,7 +21,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
     private let sdk: CIOLiveActivitiesSDKProviding
     private let tokenStorage: LiveActivityTokenStorage
 
-    private let identity = LiveActivityIdentity()
+    private let identity: LiveActivityIdentity
     private let localEndTracker: LiveActivityLocalEndTracker
     private let reporter: LiveActivityReporter
     private let registrar: LiveActivityRegistrar
@@ -41,7 +41,8 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         self.tokenStorage = tokenStorage
         self.localEndTracker = localEndTracker
 
-        let identity = self.identity
+        let identity = LiveActivityIdentity(storedDeviceToken: { sdk.registeredDeviceToken })
+        self.identity = identity
         let reporter = LiveActivityReporter(
             track: { name, properties in sdk.track(name: name, properties: properties) },
             // Gate on the SDK's synchronous identified flag (backed by DataPipelineTracking),
@@ -119,8 +120,8 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             content: ActivityContent(state: contentState, staleDate: staleDate, relevanceScore: relevanceScore),
             pushType: .token
         )
-        // Mint (and persist) the correlation id keyed by the system Activity.id, atomically so the
-        // registration observer picking up this same activity resolves to the identical id.
+        // Mint (and persist) the correlation id keyed by the system Activity.id, so the registration
+        // observer picking up this same activity finds the identical id.
         let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
         reporter.reportStart(
             instanceUUID: id,
@@ -128,6 +129,7 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             attributes: LiveActivityReporter.encode(attributes),
             contentState: LiveActivityReporter.encode(contentState)
         )
+        registrar.handleCurrentInstanceToken(notificationType: notificationType, instanceUUID: id, token: activity.pushToken)
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -186,8 +188,8 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
 
     /// Wrap an activity your app created directly, so you can drive `update`/`end` through the
     /// returned handle — only `end` is reported; `update` applies locally and is not reported.
-    /// Does not report a `start` event (use `start` for that). Token capture for
-    /// registered types happens automatically via observation regardless of `adopt`.
+    /// Does not report a `start` event (use `start` for that). Until you adopt it, the SDK reports
+    /// nothing for an activity your app created directly.
     ///
     /// `Attributes` must have been registered via `LiveActivityConfigBuilder.register`; an
     /// unregistered type returns `nil` (logged, not thrown), matching `start`. Reporting an `end`
@@ -200,7 +202,13 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             sdk.logger.liveActivityTypeNotRegistered(String(describing: Attributes.self))
             return nil
         }
-        let id = tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
+        // A server-started activity carries its id in the attributes. Read it here too, so the
+        // result doesn't depend on whether adopt or the observer sees the activity first.
+        let followedId = tokenStorage.followedInstanceId(forActivityId: activity.id, attributesInstanceId: activity.attributes.serverInstanceId)
+        let id = followedId ?? tokenStorage.resolveInstanceId(forActivityId: activity.id) { ULID.generate() }
+        if followedId == nil {
+            registrar.handleCurrentInstanceToken(notificationType: notificationType, instanceUUID: id, token: activity.pushToken)
+        }
         return CIOLiveActivity(
             id: id,
             activity: activity,
@@ -258,8 +266,6 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
 
         sdk.logger.debug("LiveActivities module initialized.", "LiveActivities")
 
-        identity.deviceToken = sdk.registeredDeviceToken
-
         // Seed any persisted push-to-start token before adding observers: the event-bus replays the
         // last identify / device-token events to the new observers, and that replay flushes the
         // seeded token — so registration no longer depends on ActivityKit re-yielding the token.
@@ -278,12 +284,12 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
             // An anonymous profile is not an identified user — Live Activities stay gated off.
             identity.userId = nil
         }
-        sdk.eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { [identity, registrar] event in
-            identity.deviceToken = event.token
+        sdk.eventBusHandler.addObserver(RegisterDeviceTokenEvent.self) { [identity, registrar] _ in
+            identity.deviceTokenRegistered()
             registrar.reevaluate()
         }
         sdk.eventBusHandler.addObserver(DeleteDeviceTokenEvent.self) { [identity] _ in
-            identity.deviceToken = nil
+            identity.deleteDeviceToken()
         }
         sdk.eventBusHandler.addObserver(ResetEvent.self) { [weak self] _ in
             Task { [weak self] in await self?.handleReset() }
@@ -310,11 +316,9 @@ final class LiveActivitiesModuleImplementation: LiveActivitiesInstance {
         // one-shot, and ULID-keyed, so keeping them is inert for any other activity.
         for registration in config.registrations {
             await registration.endAllActivities { [tokenStorage, localEndTracker] activityId, attributesInstanceId in
-                let instanceId = tokenStorage.resolveInstanceId(forActivityId: activityId) {
-                    if let attributesInstanceId, !attributesInstanceId.isEmpty { return attributesInstanceId }
-                    return ULID.generate()
+                if let instanceId = tokenStorage.followedInstanceId(forActivityId: activityId, attributesInstanceId: attributesInstanceId) {
+                    localEndTracker.markEnded(instanceId)
                 }
-                localEndTracker.markEnded(instanceId)
             }
         }
         registrar.handleReset()

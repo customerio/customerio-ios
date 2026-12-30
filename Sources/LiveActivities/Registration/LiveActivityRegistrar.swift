@@ -109,6 +109,18 @@ final class LiveActivityRegistrar: @unchecked Sendable {
         flushPending()
     }
 
+    /// Registers the token an activity already has. `start` and `adopt` call this once its id is stored:
+    /// the observer passes over a token that arrives before that, and ActivityKit won't emit it again.
+    /// A token the observer did deliver is at least as new, so it is kept.
+    func handleCurrentInstanceToken(notificationType: String, instanceUUID: String, token: Data?) {
+        guard let tokenHex = token?.hexString else { return }
+        pendingInstance.mutating {
+            guard $0[instanceUUID] == nil else { return }
+            $0[instanceUUID] = PendingInstance(notificationType: notificationType, tokenHex: tokenHex)
+        }
+        flushPending()
+    }
+
     /// An activity ended — drop its per-instance state (in-memory + persisted) so the store
     /// doesn't grow unbounded and a reused id would re-register.
     func handleActivityEnded(instanceUUID: String) {
@@ -149,7 +161,8 @@ final class LiveActivityRegistrar: @unchecked Sendable {
             reporter.sendPushToStartToken(
                 notificationType: notificationType,
                 attributesType: pending.attributesType,
-                pushToStartToken: pending.tokenHex
+                pushToStartToken: pending.tokenHex,
+                deviceToken: deviceToken
             )
             store.setRegistrationSignature(activityType: notificationType, signature: signature)
         }
@@ -165,7 +178,8 @@ final class LiveActivityRegistrar: @unchecked Sendable {
             reporter.sendInstanceToken(
                 notificationType: pending.notificationType,
                 instanceUUID: instanceUUID,
-                instanceToken: pending.tokenHex
+                instanceToken: pending.tokenHex,
+                deviceToken: deviceToken
             )
             store.setRegistrationSignature(activityType: storeKey, signature: sendKey)
         }

@@ -11,6 +11,7 @@ open class BaseMessageManager {
     let threadUtil: ThreadUtil
     let gist: GistProvider
     let engineWebProvider: EngineWebProvider
+    let applicationStateProvider: ApplicationStateProvider
 
     // MARK: - Message & State
 
@@ -47,23 +48,10 @@ open class BaseMessageManager {
         self.threadUtil = diGraph.threadUtil
         self.gist = diGraph.gistProvider
         self.engineWebProvider = diGraph.engineWebProvider
+        self.applicationStateProvider = diGraph.applicationStateProvider
         self.logger = diGraph.logger
         self.deeplinkUtil = diGraph.deepLinkUtil
-        let inAppMessageManager = diGraph.inAppMessageManager
-        let logger = diGraph.logger
-        self.reservedActionRouter = ReservedActionRouter(
-            performer: ReservedActionPerformer(
-                pushPermissionActions: PushPermissionActions(
-                    system: DevicePushPermissionSystem(logger: logger),
-                    threadUtil: diGraph.threadUtil,
-                    logger: logger
-                )
-            ),
-            logger: logger,
-            dismiss: { message in
-                inAppMessageManager.dispatch(action: ReservedActionPolicy.dismissal(of: message))
-            }
-        )
+        self.reservedActionRouter = Self.makeReservedActionRouter(diGraph: diGraph)
 
         // Create engine
         let resolvedColorScheme = MessagingInAppImplementation.currentColorScheme.resolve(with: UITraitCollection.current)
@@ -98,6 +86,23 @@ open class BaseMessageManager {
         gistView.onTraitCollectionChange = { [weak self] traitCollection in
             self?.handleTraitCollectionChange(traitCollection)
         }
+    }
+
+    private static func makeReservedActionRouter(diGraph: DIGraphShared) -> ReservedActionRouter {
+        let inAppMessageManager = diGraph.inAppMessageManager
+        return ReservedActionRouter(
+            performer: ReservedActionPerformer(
+                pushPermissionActions: PushPermissionActions(
+                    system: DevicePushPermissionSystem(logger: diGraph.logger),
+                    threadUtil: diGraph.threadUtil,
+                    logger: diGraph.logger
+                )
+            ),
+            logger: diGraph.logger,
+            dismiss: { message in
+                inAppMessageManager.dispatch(action: ReservedActionPolicy.dismissal(of: message))
+            }
+        )
     }
 
     private func subscribeToColorSchemeChanges() {
@@ -354,17 +359,42 @@ extension BaseMessageManager: EngineWebDelegate {
                 inAppMessageManager.dispatch(action: .dismissMessage(message: currentMessage, shouldLog: false, viaCloseAction: false))
             } else if isMessageEmbed {
                 inAppMessageManager.dispatch(action: .displayMessage(message: currentMessage))
-            } else if UIApplication.shared.applicationState == .active {
-                inAppMessageManager.dispatch(action: .displayMessage(message: currentMessage))
             } else {
-                inAppMessageManager.dispatch(
-                    action: .dismissMessage(
-                        message: currentMessage,
-                        shouldLog: false,
-                        viaCloseAction: false
-                    )
-                )
+                displayModalWhenActive()
             }
         }
+    }
+
+    /// A modal needs an active scene to show in, so it waits out a short interruption such as a system alert.
+    /// In the background it is let go: the queue is fetched again on return and may no longer have it.
+    private func displayModalWhenActive() {
+        switch MainActor.assumeIsolated({ applicationStateProvider.applicationState }) {
+        case .active:
+            displayModal()
+        case .background:
+            cancelModal()
+        default:
+            let notificationCenter = NotificationCenter.default
+            notificationCenter.addObserver(self, selector: #selector(displayModal), name: UIApplication.didBecomeActiveNotification, object: nil)
+            notificationCenter.addObserver(self, selector: #selector(cancelModal), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        }
+    }
+
+    func stopWaitingForActiveApp() {
+        let notificationCenter = NotificationCenter.default
+        notificationCenter.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
+        notificationCenter.removeObserver(self, name: UIApplication.didEnterBackgroundNotification, object: nil)
+    }
+
+    @objc
+    private func displayModal() {
+        stopWaitingForActiveApp()
+        inAppMessageManager.dispatch(action: .displayMessage(message: currentMessage))
+    }
+
+    @objc
+    private func cancelModal() {
+        stopWaitingForActiveApp()
+        inAppMessageManager.dispatch(action: .cancelLoadingMessage(message: currentMessage))
     }
 }

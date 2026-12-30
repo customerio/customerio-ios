@@ -21,6 +21,8 @@ var products: [PackageDescription.Product] = [
     .library(name: "MessagingPush", targets: ["CioMessagingPush"]),
     .library(name: "MessagingPushAPN", targets: ["CioMessagingPushAPN"]),
     .library(name: "MessagingPushFCM", targets: ["CioMessagingPushFCM"]),
+    // The Notification Content Extension that shows push carousels. Only the extension target links it.
+    .library(name: "MessagingPushCarousel", targets: ["CioMessagingPushCarousel"]),
     // Firebase adapter for MessagingPushFCM, previously the separate customerio-ios-fcm package. It declares no Firebase
     // dependency: the app links FirebaseMessaging, and the adapter finds it at runtime.
     .library(name: "CioFirebaseWrapper", targets: ["CioFirebaseWrapper"]),
@@ -59,7 +61,7 @@ let package = Package(
         .package(name: "CioAnalytics", url: "https://github.com/customerio/cdp-analytics-swift.git", .exact("1.10.4+cio.1")),
         
         // SSE (Server-Sent Events) client for real-time in-app messaging.
-        // Allows 3.3.x and 3.4.x, matching the podspec. 3.4.0 reports a server-closed stream to the
+        // Allows 3.3.x and 3.4.x. 3.4.0 reports a server-closed stream to the
         // connection error handler before `onClosed`, and `SseConnectionManager` handles both. Apps that also
         // use LaunchDarkly's iOS SDK 11.7 or later need 3.4.0. Check what 3.5 changes before allowing it.
         .package(url: "https://github.com/LaunchDarkly/swift-eventsource.git", "3.3.0"..<"3.5.0"),
@@ -67,8 +69,8 @@ let package = Package(
         // Jist SwiftUI renderer used by the Visual Inbox overlay (`CioMessagingInbox`).
         // Published release from the Jist monorepo (its root Package.swift exposes the `Jist` product;
         // the SwiftPM release is the `vX.Y.Z` git tag).
-        // Pinned exactly, matching the podspec and the Android Gradle pin, so one SDK version always
-        // resolves one Jist across every package manager (Jist is 0.x — minor bumps may break).
+        // Pinned exactly, matching the Android Gradle pin, so one SDK version always
+        // resolves one Jist on iOS and Android (Jist is 0.x — minor bumps may break).
         .package(url: "https://github.com/customerio/jist.git", .exact("0.1.0"))
     ],
     targets: [ 
@@ -172,6 +174,15 @@ let package = Package(
         .testTarget(name: "MessagingPushFCMTests",
                     dependencies: ["CioMessagingPushFCM", "SharedTests", "CioInternalCommonMocks", "CioMessagingPushMocks", "CioMessagingPushFCMMocks"],
                     path: "Tests/MessagingPushFCM"),
+        // Push carousel content extension
+        .target(name: "CioMessagingPushCarousel",
+                dependencies: ["CioMessagingPush"],
+                path: "Sources/MessagingPushCarousel",
+                // Without an explicit link the extension crashes on launch.
+                linkerSettings: [.linkedFramework("UserNotificationsUI")]),
+        .testTarget(name: "MessagingPushCarouselTests",
+                    dependencies: ["CioMessagingPushCarousel", "CioMessagingPush", "SharedTests"],
+                    path: "Tests/MessagingPushCarousel"),
         // FCM Firebase adapter. No package dependency on Firebase, so APN-only apps never resolve, fetch or build it.
         .target(name: "CioFirebaseWrapper",
                 dependencies: ["CioMessagingPushFCM", "CioMessagingPush", "CioInternalCommon"],

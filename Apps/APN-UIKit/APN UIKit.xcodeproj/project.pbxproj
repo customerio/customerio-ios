@@ -79,6 +79,8 @@
 		EEF4FFF42FECE96B003FFED7 /* LiveActivitiesViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEF4FFF32FECE96B003FFED7 /* LiveActivitiesViewController.swift */; };
 		EEF4FFFB2FECEAC0003FFED7 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EEF4FFFA2FECEAC0003FFED7 /* WidgetKit.framework */; };
 		EEF4FFFD2FECEAC0003FFED7 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EEF4FFFC2FECEAC0003FFED7 /* SwiftUI.framework */; };
+		C1057000000000000000A00E /* MessagingPushCarousel in Frameworks */ = {isa = PBXBuildFile; productRef = C1057000000000000000A00F /* MessagingPushCarousel */; };
+		C1057000000000000000A00D /* PushCarouselContentExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C1057000000000000000A002 /* PushCarouselContentExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -110,6 +112,13 @@
 			remoteGlobalIDString = EEF4FFF82FECEAC0003FFED7;
 			remoteInfo = LiveActivityExtensionExtension;
 		};
+		C1057000000000000000A00B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46D5D97529E459D600EAF40B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C1057000000000000000A001;
+			remoteInfo = PushCarouselContentExtension;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -121,6 +130,7 @@
 			files = (
 				4650330629F68FEB001B6552 /* NotificationServiceExtension.appex in Embed Foundation Extensions */,
 				EEF4000A2FECEAC1003FFED7 /* LiveActivityExtensionExtension.appex in Embed Foundation Extensions */,
+				C1057000000000000000A00D /* PushCarouselContentExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -202,6 +212,7 @@
 		EEF4FFFA2FECEAC0003FFED7 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		EEF4FFFC2FECEAC0003FFED7 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		F05F9BD3E50444AD44796B66 /* DMSans-Bold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "DMSans-Bold.ttf"; path = "APN UIKit/Fonts/DMSans-Bold.ttf"; sourceTree = "<group>"; };
+		C1057000000000000000A002 /* PushCarouselContentExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PushCarouselContentExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -212,11 +223,19 @@
 			);
 			target = EEF4FFF82FECEAC0003FFED7 /* LiveActivityExtensionExtension */;
 		};
+		C1057000000000000000A004 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = C1057000000000000000A001 /* PushCarouselContentExtension */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		D1A6C05C2322000000000001 /* Diagnostics */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Diagnostics; sourceTree = "<group>"; };
 		EEF4FFFE2FECEAC0003FFED7 /* LiveActivityExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (EEF4000B2FECEAC1003FFED7 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = LiveActivityExtension; sourceTree = "<group>"; };
+		C1057000000000000000A003 /* PushCarouselContentExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (C1057000000000000000A004 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = PushCarouselContentExtension; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -261,6 +280,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C1057000000000000000A006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C1057000000000000000A00E /* MessagingPushCarousel in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -273,6 +300,7 @@
 				669B9FDB2D8B2D4D0087CC20 /* APN UIKitUITests */,
 				669B9FE02D8B2D500087CC20 /* NotificationServiceExtension */,
 				EEF4FFFE2FECEAC0003FFED7 /* LiveActivityExtension */,
+				C1057000000000000000A003 /* PushCarouselContentExtension */,
 				46D5D97E29E459D600EAF40B /* Products */,
 				46EE275329E9E2960068F9A3 /* Frameworks */,
 				41BF079617E97D419E8E4B20 /* DMSans-Medium.ttf */,
@@ -292,6 +320,7 @@
 				46D5D99D29E459D800EAF40B /* APN UIKitUITests.xctest */,
 				465032FF29F68FEB001B6552 /* NotificationServiceExtension.appex */,
 				EEF4FFF92FECEAC0003FFED7 /* LiveActivityExtensionExtension.appex */,
+				C1057000000000000000A002 /* PushCarouselContentExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -543,6 +572,7 @@
 			dependencies = (
 				4650330529F68FEB001B6552 /* PBXTargetDependency */,
 				EEF400092FECEAC1003FFED7 /* PBXTargetDependency */,
+				C1057000000000000000A00C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				D1A6C05C2322000000000001 /* Diagnostics */,
@@ -615,6 +645,29 @@
 			productReference = EEF4FFF92FECEAC0003FFED7 /* LiveActivityExtensionExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		C1057000000000000000A001 /* PushCarouselContentExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C1057000000000000000A008 /* Build configuration list for PBXNativeTarget "PushCarouselContentExtension" */;
+			buildPhases = (
+				C1057000000000000000A005 /* Sources */,
+				C1057000000000000000A006 /* Frameworks */,
+				C1057000000000000000A007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C1057000000000000000A003 /* PushCarouselContentExtension */,
+			);
+			name = PushCarouselContentExtension;
+			packageProductDependencies = (
+				C1057000000000000000A00F /* MessagingPushCarousel */,
+			);
+			productName = PushCarouselContentExtension;
+			productReference = C1057000000000000000A002 /* PushCarouselContentExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -666,6 +719,7 @@
 				46D5D99C29E459D800EAF40B /* APN UIKitUITests */,
 				465032FE29F68FEB001B6552 /* NotificationServiceExtension */,
 				EEF4FFF82FECEAC0003FFED7 /* LiveActivityExtensionExtension */,
+				C1057000000000000000A001 /* PushCarouselContentExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -709,6 +763,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		EEF4FFF72FECEAC0003FFED7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C1057000000000000000A007 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -808,6 +869,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C1057000000000000000A005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -830,6 +898,11 @@
 			isa = PBXTargetDependency;
 			target = EEF4FFF82FECEAC0003FFED7 /* LiveActivityExtensionExtension */;
 			targetProxy = EEF400082FECEAC1003FFED7 /* PBXContainerItemProxy */;
+		};
+		C1057000000000000000A00C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C1057000000000000000A001 /* PushCarouselContentExtension */;
+			targetProxy = C1057000000000000000A00B /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1264,6 +1337,65 @@
 			};
 			name = Release;
 		};
+		C1057000000000000000A009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PushCarouselContentExtension/PushCarouselContentExtension.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				"DEVELOPMENT_TEAM[sdk=iphoneos*]" = 2YC97BQN3N;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PushCarouselContentExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PushCarouselContentExtension;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.customer.ios-sample.apn-spm.APN-UIKit.pushcarousel";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "match Development io.customer.ios-sample.apn-spm.APN-UIKit.pushcarousel";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C1057000000000000000A00A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PushCarouselContentExtension/PushCarouselContentExtension.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				"DEVELOPMENT_TEAM[sdk=iphoneos*]" = 2YC97BQN3N;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PushCarouselContentExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PushCarouselContentExtension;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.customer.ios-sample.apn-spm.APN-UIKit.pushcarousel";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "match Development io.customer.ios-sample.apn-spm.APN-UIKit.pushcarousel";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1321,6 +1453,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		C1057000000000000000A008 /* Build configuration list for PBXNativeTarget "PushCarouselContentExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C1057000000000000000A009 /* Debug */,
+				C1057000000000000000A00A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -1335,6 +1476,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		C1057000000000000000A00F /* MessagingPushCarousel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MessagingPushCarousel;
+		};
 		30F117072D63531A00DB1E11 /* SampleAppsCommon */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SampleAppsCommon;

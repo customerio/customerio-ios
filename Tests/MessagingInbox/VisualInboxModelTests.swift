@@ -258,6 +258,25 @@ final class VisualInboxModelTests: XCTestCase {
         XCTAssertEqual(provider.dismissedIds, ["a", "a"])
     }
 
+    /// A message that comes back after a dismiss (its server delete failed) must be dismissable again.
+    func test_dismiss_whenMessageComesBackAfterDismiss_thenDismissesAgain() async {
+        let provider = FakeVisualInboxProvider()
+        provider.stubMessages = [makeSnapshot(id: "a", opened: false)]
+        let model = VisualInboxModel(provider: provider)
+        await model.refresh()
+        let snapshotsBefore = provider.snapshotCount
+
+        model.dismiss(messageId: "a")
+        await provider.waitForDismisses(expected: 1)
+        // The dismiss Task refreshes after releasing the id
+        await provider.waitForSnapshots(expected: snapshotsBefore + 1)
+
+        model.dismiss(messageId: "a")
+        await provider.waitForDismisses(expected: 2)
+
+        XCTAssertEqual(provider.dismissedIds, ["a", "a"])
+    }
+
     // MARK: - non-dismiss action mapping (items 12, 13)
 
     func test_isDismiss_whenBehaviorDismiss_thenTrue() {
@@ -557,6 +576,9 @@ private final class FakeVisualInboxProvider: VisualInboxProvider, @unchecked Sen
     /// Ids passed to `dismiss`, in order, for the dismiss/onAction tests.
     private(set) var dismissedIds: [String] = []
 
+    /// Number of `snapshot()` reads, so a test can wait for the model's post-dismiss refresh.
+    private(set) var snapshotCount = 0
+
     /// Ids passed to `notifyMessageShown`, in order, for the shown-callback tests.
     private(set) var shownIds: [String] = []
 
@@ -579,6 +601,7 @@ private final class FakeVisualInboxProvider: VisualInboxProvider, @unchecked Sen
     func snapshot() async -> VisualInboxSnapshot {
         lock.lock()
         defer { lock.unlock() }
+        snapshotCount += 1
         return VisualInboxSnapshot(
             state: stubState,
             messages: stubMessages,
@@ -725,6 +748,16 @@ private final class FakeVisualInboxProvider: VisualInboxProvider, @unchecked Sen
         for _ in 0 ..< 200 {
             lock.lock()
             let count = dismissedIds.count
+            lock.unlock()
+            if count >= expected { return }
+            try? await Task.sleep(nanoseconds: 1000000) // 1ms
+        }
+    }
+
+    func waitForSnapshots(expected: Int) async {
+        for _ in 0 ..< 200 {
+            lock.lock()
+            let count = snapshotCount
             lock.unlock()
             if count >= expected { return }
             try? await Task.sleep(nanoseconds: 1000000) // 1ms

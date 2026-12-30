@@ -26,4 +26,8 @@ derived_data_path(".build/derivedData")
 
 skip_build(true) # speed up testing 
 
+# By default a failed test makes xcodebuild collect diagnostics from the simulator, which has stalled for up to 20 minutes
+# on CI and can run the job into its time limit, leaving no log. CI never uploads them.
+xcargs("-collect-test-diagnostics never")
+
 package_path("./")

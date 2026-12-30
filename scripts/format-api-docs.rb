@@ -102,13 +102,14 @@ class SwiftApiFormatter
     accessibility = structure['key.accessibility'] || ''
     
     # Only include public APIs
-    return nil unless accessibility.include?('public')
+    return nil unless exported?(accessibility)
     
     full_name = module_name.empty? ? name : "#{module_name}.#{name}"
     
     class_info = {
       name: full_name,
       kind: kind.split('.').last,
+      open: open?(accessibility),
       methods: [],
       fields: []
     }
@@ -127,7 +128,7 @@ class SwiftApiFormatter
     accessibility = member['key.accessibility'] || ''
     
     # Only process public members
-    return unless accessibility.include?('public')
+    return unless exported?(accessibility)
     
     if kind.include?('function')
       # Method
@@ -138,6 +139,29 @@ class SwiftApiFormatter
       field_sig = extract_field_signature(member)
       class_info[:fields] << field_sig if field_sig
     end
+  end
+
+  # `open` is public too. It's recorded as its own level, so a class or member that loses subclassing or overriding
+  # access shows as a change.
+  def exported?(accessibility)
+    accessibility.include?('public') || open?(accessibility)
+  end
+
+  def open?(accessibility)
+    accessibility.end_with?('.open')
+  end
+
+  def open_prefix(member)
+    open?(member['key.accessibility'] || '') ? 'public open' : 'public'
+  end
+
+  # Removes a modifier from the words before the declaration's keyword, so a parameter label or name that matches it
+  # stays.
+  def remove_modifier(declaration, modifier)
+    head, keyword, rest = declaration.partition(/\b(?:func|var|let|init|subscript)\b/)
+    return declaration if keyword.empty?
+
+    head.gsub(/\b#{modifier}\s+/, '') + keyword + rest
   end
 
   def extract_method_signature(method)
@@ -152,6 +176,7 @@ class SwiftApiFormatter
     cleaned.gsub!(/public\s+/, '')
     cleaned.gsub!(/static\s+/, '')
     cleaned.gsub!(/final\s+/, '')
+    cleaned = remove_modifier(cleaned, 'open')
     
     # Convert Swift syntax to more generic format
     cleaned = convert_swift_types(cleaned)
@@ -163,7 +188,7 @@ class SwiftApiFormatter
     # signature is collapsed — those spaces don't appear in single-line output.
     cleaned = cleaned.gsub(/\s+/, ' ').gsub(/\( +/, '(').gsub(/ +\)/, ')').strip
 
-    "public fun #{cleaned}"
+    "#{open_prefix(method)} fun #{cleaned}"
   end
 
   def extract_field_signature(field)
@@ -176,10 +201,11 @@ class SwiftApiFormatter
     # Convert Swift types to generic format
     converted_type = typename.empty? ? 'Any' : convert_swift_types(typename)
     
-    if parsed_decl.include?('let')
+    # The keyword, not the name: `outlet` and `onDelete` are vars.
+    if parsed_decl.match?(/(?:\A|\s)let\s/)
       "public final val #{name}: #{converted_type}"
     else
-      "public var #{name}: #{converted_type}"
+      "#{open_prefix(field)} var #{name}: #{converted_type}"
     end
   end
 
@@ -223,7 +249,10 @@ class SwiftApiFormatter
     }
     
     kind = kind_map[class_info[:kind]] || 'class'
-    modifier = kind == 'class' ? 'public final' : 'public'
+    modifier = if kind != 'class' then 'public'
+               elsif class_info[:open] then 'public open'
+               else 'public final'
+               end
     
     # Class declaration
     lines << "#{modifier} #{kind} #{class_info[:name]} {"

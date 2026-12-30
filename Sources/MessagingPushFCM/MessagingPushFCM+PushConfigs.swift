@@ -17,6 +17,9 @@ extension MessagingPushFCM {
         AppDelegateSwizzler.swizzleDidRegisterForRemoteNotifications(of: appDelegate) { [weak self] application, deviceToken in
             self?.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
         }
+        AppDelegateSwizzler.swizzleDidFailToRegisterForRemoteNotifications(of: appDelegate) { [weak self] application, error in
+            self?.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
+        }
     }
 
     // Runs after the app delegate's own `didRegisterForRemoteNotificationsWithDeviceToken`.

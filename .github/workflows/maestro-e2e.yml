@@ -160,7 +160,7 @@ jobs:
           ruby -pi -e '
             gsub("CUSTOMERIO_WORKSPACE_CDP_API_KEY", ENV.fetch("CDP_API_KEY"))
             gsub("CUSTOMERIO_WORKSPACE_SITE_ID", ENV.fetch("SITE_ID"))
-            gsub("CUSTOMERIO_WORKSPACE_NAME", "Mobile E2E")
+            gsub("CUSTOMERIO_WORKSPACE_NAME", "E2E")
           ' "Apps/APN-UIKit/BuildEnvironment.swift"
 
       - name: Validate E2E backend configuration

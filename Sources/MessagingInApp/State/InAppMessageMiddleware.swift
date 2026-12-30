@@ -30,6 +30,7 @@ func userAuthenticationMiddleware() -> InAppMessageMiddleware {
         switch action {
         case .initialize,
              .setColorScheme,
+             .messageDisplayChanged,
              .setUserIdentifier,
              .setAnonymousIdentifier,
              .setPageRoute,
@@ -87,13 +88,41 @@ func routeMatchingMiddleware(logger: Logger) -> InAppMessageMiddleware {
 }
 
 func modalMessageDisplayStateMiddleware(logger: Logger, threadUtil: ThreadUtil) -> InAppMessageMiddleware {
-    middleware { _, getState, next, action in
+    middleware { dispatch, getState, next, action in
+        let paused = MessagingInAppImplementation.messageDisplayPaused.wrappedValue
+        if paused, getState().modalMessageState.isLoading {
+            next(.messageDisplayChanged)
+        }
+        // Read after the cancellation above, so it already counts for this very action.
+        let state = getState()
+
+        switch action {
+        case .messageDisplayChanged:
+            if !paused, !state.messagesInQueue.isEmpty {
+                dispatch(.processMessageQueue(messages: Array(state.messagesInQueue)))
+            }
+            return
+        case .displayMessage(let message), .dismissMessage(let message, _, _), .cancelLoadingMessage(let message),
+             .engineAction(.messageLoadingFailed(let message, _)):
+            if state.cancelledLoadIds.contains(message.instanceId) { return }
+        default:
+            break
+        }
+
+        // A modal can finish loading after it was dismissed, for example by a page rule or a sign-out. Displaying it then
+        // would mark it as shown with nothing on screen, and block every later modal.
+        if case .displayMessage(let message) = action, !message.isEmbedded, !state.modalMessageState.isLoading(message) {
+            logger.logWithModuleTag("Ignoring display of message that is not loading: \(message.describeForLogs), current state: \(state.modalMessageState)", level: .debug)
+            return
+        }
+
         // Continue to next middleware if action is not loadMessage
         guard case .loadMessage(let message) = action else {
             return next(action)
         }
 
-        let state = getState()
+        guard !paused else { return }
+
         // If there is a message currently displayed, block loading new message
         guard !state.modalMessageState.isDisplayed else {
             let currentMessage = state.modalMessageState.message?.describeForLogs ?? "nil"
@@ -208,7 +237,9 @@ func messageQueueProcessorMiddleware(logger: Logger) -> InAppMessageMiddleware {
             }
             .reduce(into: [Message]()) { result, message in
                 if !result.contains(where: { $0.queueId == message.queueId }) {
-                    result.append(message)
+                    // The retry of a cancelled load is an instance of its own, so late results of the old one can't count for it.
+                    let isCancelled = state.cancelledLoadIds.contains(message.instanceId)
+                    result.append(isCancelled ? Message(messageId: message.messageId, queueId: message.queueId, priority: message.priority, properties: message.properties) : message)
                 }
             }
             .sorted { ($0.priority ?? Int.max) < ($1.priority ?? Int.max) }
@@ -313,11 +344,34 @@ private func handleUpdateOpened(
 
 // swiftlint:enable function_parameter_count
 
-private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager) {
+private func sendInboxDelete(_ message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, onSuccess: (() -> Void)? = nil, onFailure: @escaping () -> Void) {
     logger.logWithModuleTag("Deleting inbox message: \(message.describeForLogs)", level: .debug)
     logManager.markInboxMessageDeleted(state: state, queueId: message.queueId) { response in
-        if case .failure(let error) = response {
+        switch response {
+        case .success:
+            onSuccess?()
+        case .failure(let error):
             logger.logWithModuleTag("Failed to delete inbox message \(message.describeForLogs): \(error)", level: .error)
+            onFailure()
+        }
+    }
+}
+
+private func handleDeleteMessage(message: InboxMessage, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
+    sendInboxDelete(message, state: state, logger: logger, logManager: logManager) {
+        dispatchAsync(.recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: message, retries: 0)))
+    }
+}
+
+private func retryInboxDelete(_ failedDelete: FailedInboxDelete, state: InAppMessageState, logger: Logger, logManager: LogManager, dispatchAsync: @escaping DispatchFunction) {
+    sendInboxDelete(failedDelete.message, state: state, logger: logger, logManager: logManager, onSuccess: {
+        dispatchAsync(.inboxDeleteRetrySucceeded(queueId: failedDelete.message.queueId))
+    }) {
+        let retries = failedDelete.retries + 1
+        if retries < FailedInboxDelete.maxRetries {
+            dispatchAsync(.recordFailedInboxDelete(failedDelete: FailedInboxDelete(message: failedDelete.message, retries: retries)))
+        } else {
+            dispatchAsync(.restoreInboxMessage(message: failedDelete.message))
         }
     }
 }
@@ -337,28 +391,40 @@ private func handleTrackClicked(message: InboxMessage, actionName: String?, acti
     }
 }
 
-func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler) -> InAppMessageMiddleware {
+private func handleMarkInboxMessagesOpened(messages: [InboxMessage], fetchKey: QueueFetchKey, state: InAppMessageState, logger: Logger, dispatch: DispatchFunction) {
+    guard QueueFetchKey(state: state) == fetchKey else {
+        logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
+        return
+    }
+    // Expiry is checked again here, on the store's current copy, so a message that
+    // expired after mark all picked it is left alone, as web does.
+    let current = Dictionary(state.inboxMessages.map { ($0.queueId, $0) }, uniquingKeysWith: { first, _ in first })
+    for message in messages where !VisualInboxSelector.isExpired(current[message.queueId] ?? message, now: Date()) {
+        dispatch(.inboxAction(action: .updateOpened(message: message, opened: true)))
+    }
+}
+
+func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHandler: EventBusHandler, dispatchAsync: @escaping DispatchFunction) -> InAppMessageMiddleware {
     middleware { dispatch, getState, next, action in
         let state = getState()
 
         if case .markInboxMessagesOpened(let messages, let fetchKey) = action {
-            if QueueFetchKey(state: state) == fetchKey {
-                // Expiry is checked again here, on the store's current copy, so a message that
-                // expired after mark all picked it is left alone, as web does.
-                let current = Dictionary(state.inboxMessages.map { ($0.queueId, $0) }, uniquingKeysWith: { first, _ in first })
-                for message in messages where !VisualInboxSelector.isExpired(current[message.queueId] ?? message, now: Date()) {
-                    dispatch(.inboxAction(action: .updateOpened(message: message, opened: true)))
-                }
-            } else {
-                logger.logWithModuleTag("Skipping mark all inbox messages opened - profile changed", level: .debug)
-            }
+            handleMarkInboxMessagesOpened(messages: messages, fetchKey: fetchKey, state: state, logger: logger, dispatch: dispatch)
             return next(action)
         }
 
-        if case .processInboxMessages(let messages, let streamKey, let expectedSseRevision) = action {
+        if case .processInboxMessages(let messages, let streamKey, let expectedSseRevision, let fromCache) = action {
             guard !messages.isEmpty else { return next(action) }
             let sortedMessages = deduplicateAndSortInboxMessages(messages)
-            return next(.processInboxMessages(messages: sortedMessages, streamKey: streamKey, expectedSseRevision: expectedSseRevision))
+            return next(.processInboxMessages(messages: sortedMessages, streamKey: streamKey, expectedSseRevision: expectedSseRevision, fromCache: fromCache))
+        }
+
+        if case .retryFailedInboxDeletes = action {
+            // Taken inside one dispatch, so a retry still in flight is never sent twice
+            let failedDeletes = state.failedInboxDeletes.values.filter { !$0.inFlight }
+            next(action)
+            failedDeletes.forEach { retryInboxDelete($0, state: state, logger: logger, logManager: logManager, dispatchAsync: dispatchAsync) }
+            return
         }
 
         if case .inboxAction(let inboxAction) = action {
@@ -378,7 +444,7 @@ func inboxMessageMiddleware(logger: Logger, logManager: LogManager, eventBusHand
                         eventBusHandler: eventBusHandler
                     )
                 case .deleteMessage:
-                    handleDeleteMessage(message: currentMessage, state: state, logger: logger, logManager: logManager)
+                    handleDeleteMessage(message: currentMessage, state: state, logger: logger, logManager: logManager, dispatchAsync: dispatchAsync)
                 case .trackClicked(_, let actionName, let actionValue):
                     handleTrackClicked(message: currentMessage, actionName: actionName, actionValue: actionValue, logger: logger, eventBusHandler: eventBusHandler)
                 }

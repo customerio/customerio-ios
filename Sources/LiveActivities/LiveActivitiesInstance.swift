@@ -71,7 +71,8 @@ public protocol LiveActivitiesInstance: AnyObject {
 
     /// Wrap an activity your app created directly, so you can drive `update`/`end` through the
     /// returned handle — only `end` is reported; `update` applies locally and is not reported.
-    /// Does not report a `start` event (use `start` for that).
+    /// Does not report a `start` event (use `start` for that). Until you adopt it, the SDK reports
+    /// nothing for an activity your app created directly.
     ///
     /// `Attributes` must have been registered via `LiveActivityConfigBuilder.register`. An
     /// unregistered type has no identifier the backend can match, so there is no meaningful `end`

@@ -13,22 +13,32 @@ enum ReservedActionPolicy {
     }
 }
 
-/// Runs a reserved action, or tells the caller the action is not one.
+/// Knows the reserved actions this SDK version can run.
 protocol ReservedActionPerforming {
-    /// Runs `action`, tapped in `message`.
-    func perform(_ action: ReservedAction, message: Message)
+    /// Reads what `action`, tapped in `message`, needs from the moment of the tap (such as the identified profile and
+    /// the time), and returns the work that runs it. Returns nil when it doesn't know the action.
+    ///
+    /// Everything with an effect, logging included, belongs in the returned work: the work of a repeat tap is dropped.
+    func prepare(_ action: ReservedAction, message: Message) -> (() -> Void)?
 }
 
 /// Runs each reserved action with its handler.
 struct ReservedActionPerformer: ReservedActionPerforming {
+    /// `customerio://request-push-permission`
+    static let requestPushPermissionHost = "request-push-permission"
+    /// `customerio://open-notification-settings`
+    static let openNotificationSettingsHost = "open-notification-settings"
+
     let pushPermissionActions: PushPermissionActions
 
-    func perform(_ action: ReservedAction, message: Message) {
-        switch action {
-        case .requestPushPermission:
-            pushPermissionActions.requestPermission()
-        case .openNotificationSettings:
-            pushPermissionActions.openNotificationSettings()
+    func prepare(_ action: ReservedAction, message: Message) -> (() -> Void)? {
+        switch action.host {
+        case Self.requestPushPermissionHost:
+            return pushPermissionActions.requestPermission
+        case Self.openNotificationSettingsHost:
+            return pushPermissionActions.openNotificationSettings
+        default:
+            return nil
         }
     }
 }
@@ -49,13 +59,16 @@ final class ReservedActionRouter {
         self.dismiss = dismiss
     }
 
-    /// Handles `action` when it is a reserved URL and returns true; the caller then stops. Returns false for every
-    /// other action, which the caller handles as before.
+    /// Handles `action` when it is a reserved action the SDK knows and returns true; the caller then stops. Returns
+    /// false for every other action, which the caller handles as before.
     ///
     /// `recordTap` records the tap the same way a normal button tap is recorded (click metric, listener callback).
     /// It runs for the first reserved tap only, so a repeat tap records nothing.
     func route(action: String, message: Message, recordTap: () -> Void) -> Bool {
-        guard let reservedAction = ReservedAction(action: action) else { return false }
+        // Prepared before the tap is recorded: recording calls the app's listener, which could identify another profile.
+        guard let reservedAction = ReservedAction(action: action),
+              let runAction = performer.prepare(reservedAction, message: message)
+        else { return false }
 
         let isFirstTap = !hasHandledReservedAction.atomicSetAndFetch(true)
         guard isFirstTap else {
@@ -68,7 +81,7 @@ final class ReservedActionRouter {
 
         logger.logWithModuleTag("Reserved action \(reservedAction.describeForLogs) tapped in message \(message.describeForLogs)", level: .info)
         recordTap()
-        performer.perform(reservedAction, message: message)
+        runAction()
         if ReservedActionPolicy.dismissesMessageAfterAction {
             dismiss(message)
         }

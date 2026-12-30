@@ -137,6 +137,62 @@ class FormatApiDocsTest < Minitest::Test
     API
   end
 
+  def test_documents_open_class_and_members_apart_from_public_ones
+    output = format_api(
+      "Sources/MessagingPush/Integration/CioAppDelegate.swift" => [
+        declaration(
+          "class", "CioAppDelegate", module_name: "CioMessagingPush", accessibility: "open",
+          members: [
+            member("var.instance", "appGroupId", "open var appGroupId: String?", accessibility: "open", typename: "String?"),
+            member("var.instance", "logger", "public var logger: Logger", accessibility: "public", typename: "Logger"),
+            member("function.method.instance", "viewDidLoad()", "override open func viewDidLoad()", accessibility: "open"),
+            member("function.method.instance", "open(url:)", "open func open(url: URL)", accessibility: "open"),
+            member(
+              "function.method.instance", "application(_:open:)",
+              "open func application(_ app: UIApplication, open url: URL) -> Bool", accessibility: "open"
+            ),
+            member("function.method.instance", "reset()", "public func reset()", accessibility: "public"),
+            member("function.method.instance", "helper()", "func helper()", accessibility: "internal")
+          ]
+        )
+      ]
+    )
+
+    assert_equal <<~API, output
+      public open class CioMessagingPush.CioAppDelegate {
+      \tpublic open var appGroupId: String?;
+      \tpublic var logger: Logger;
+      \tpublic open fun override func viewDidLoad();
+      \tpublic open fun func open(url: URL);
+      \tpublic open fun func application(_ app: UIApplication, open url: URL) -> Boolean;
+      \tpublic fun func reset();
+      }
+    API
+  end
+
+  def test_reads_let_and_var_from_the_declaration_keyword_not_the_name
+    output = format_api(
+      "Sources/MessagingPush/Integration/CioAppDelegate.swift" => [
+        declaration(
+          "class", "CioAppDelegate", module_name: "CioMessagingPush", accessibility: "open",
+          members: [
+            member("var.instance", "outlet", "open var outlet: UIView?", accessibility: "open", typename: "UIView?"),
+            member("var.instance", "onDelete", "public var onDelete: Bool", accessibility: "public", typename: "Bool"),
+            member("var.instance", "version", "public let version: String", accessibility: "public", typename: "String")
+          ]
+        )
+      ]
+    )
+
+    assert_equal <<~API, output
+      public open class CioMessagingPush.CioAppDelegate {
+      \tpublic open var outlet: UIView?;
+      \tpublic var onDelete: Boolean;
+      \tpublic final val version: String;
+      }
+    API
+  end
+
   private
 
   def format_api(files)

@@ -1,0 +1,16 @@
+public final class CioMessagingPushCarousel.PushCarouselAccessibilityLabels {
+	public final val nextCard: String;
+	public final val previousCard: String;
+	public final val openCardHint: String;
+	public final val openPushHint: String;
+	public final val cardPosition: (Int, Int) -> String;
+	public fun init(nextCard: String = "Next card", previousCard: String = "Previous card", openCardHint: String = "Opens this card in the app", openPushHint: String = "Opens the app", cardPosition: @escaping (_ number: Int, _ count: Int) -> String = { "Card \($0) of \($1)" });
+}
+public open class CioMessagingPushCarousel.PushCarouselViewController {
+	public open var appGroupId: String?;
+	public open var carouselAccessibilityLabels: PushCarouselAccessibilityLabels;
+	public open fun deinit;
+	public open fun override func viewDidLoad();
+	public open fun override func viewDidLayoutSubviews();
+	public open fun func didReceive(_ notification: UNNotification);
+}
