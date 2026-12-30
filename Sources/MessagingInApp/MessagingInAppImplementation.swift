@@ -40,7 +40,8 @@ class MessagingInAppImplementation: MessagingInAppInstance {
         // Set up by `CustomerIO.initialize`, which holds the key and region the SDK uses.
         self.dataPipeline = diGraph.getOptional(DataPipelineTracking.self)
         self.pushPermissionMonitor = PushPermissionMonitor(
-            system: DevicePushPermissionSystem(logger: diGraph.logger),
+            // Overridden in tests that start the whole module: `UNUserNotificationCenter` crashes without a host app.
+            system: diGraph.getOptional(PushPermissionSystem.self) ?? DevicePushPermissionSystem(logger: diGraph.logger),
             inAppMessageManager: diGraph.inAppMessageManager,
             logger: diGraph.logger
         )
