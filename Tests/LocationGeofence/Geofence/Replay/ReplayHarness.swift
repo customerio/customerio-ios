@@ -73,7 +73,9 @@ final class ReplayHarness {
     /// As the location module does (`LocationSyncCoordinator.processLocationUpdate`), each delivered
     /// fix becomes the last known location before it is published, and a sign-out clears it. Off by
     /// default, as the unit tests never set it; on for the shared runner's (`GeofenceReplayFileTests`),
-    /// as on Android's. It survives a relaunch: the module persists the fixes it tracks.
+    /// as on Android's. The module keeps it in memory (`LastLocationStorage`), so a relaunch clears it
+    /// too. What answers then is the persisted tracked cache, which silent geofence fixes never
+    /// update, so nil is the faithful value for the corpus.
     var storesLastKnownLocation = false
 
     func recordLastKnownLocation(_ location: LocationData?) {
@@ -330,6 +332,7 @@ final class ReplayHarness {
         detachFromBootstrap()
         dwellScheduler.stop()
         fixes.beginNextProcess()
+        if storesLastKnownLocation { recordLastKnownLocation(nil) }
         composeSDK()
     }
 
