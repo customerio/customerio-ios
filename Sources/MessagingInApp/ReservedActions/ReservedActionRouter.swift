@@ -22,10 +22,24 @@ protocol ReservedActionPerforming {
     func prepare(_ action: ReservedAction, message: Message) -> (() -> Void)?
 }
 
-/// Runs each reserved action with its handler. It has none yet, so every `customerio://` link keeps its normal handling.
+/// Runs each reserved action with its handler.
 struct ReservedActionPerformer: ReservedActionPerforming {
+    /// `customerio://request-push-permission`
+    static let requestPushPermissionHost = "request-push-permission"
+    /// `customerio://open-notification-settings`
+    static let openNotificationSettingsHost = "open-notification-settings"
+
+    let pushPermissionActions: PushPermissionActions
+
     func prepare(_ action: ReservedAction, message: Message) -> (() -> Void)? {
-        nil
+        switch action.host {
+        case Self.requestPushPermissionHost:
+            return pushPermissionActions.requestPermission
+        case Self.openNotificationSettingsHost:
+            return pushPermissionActions.openNotificationSettings
+        default:
+            return nil
+        }
     }
 }
 

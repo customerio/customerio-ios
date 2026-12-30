@@ -91,7 +91,13 @@ open class BaseMessageManager {
     private static func makeReservedActionRouter(diGraph: DIGraphShared) -> ReservedActionRouter {
         let inAppMessageManager = diGraph.inAppMessageManager
         return ReservedActionRouter(
-            performer: ReservedActionPerformer(),
+            performer: ReservedActionPerformer(
+                pushPermissionActions: PushPermissionActions(
+                    system: DevicePushPermissionSystem(logger: diGraph.logger),
+                    threadUtil: diGraph.threadUtil,
+                    logger: diGraph.logger
+                )
+            ),
             logger: diGraph.logger,
             dismiss: { message in
                 inAppMessageManager.dispatch(action: ReservedActionPolicy.dismissal(of: message))
