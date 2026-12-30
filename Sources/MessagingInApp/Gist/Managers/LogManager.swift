@@ -58,27 +58,30 @@ class LogManager {
     }
 
     func updateInboxMessageOpened(state: InAppMessageState, queueId: String, opened: Bool, completionHandler: @escaping (Result<Void, Error>) -> Void) {
+        let requestId = inboxMessageCache.startOpenedStatusRequest(queueId: queueId, opened: opened)
+        let finish = { [inboxMessageCache] (result: Result<Void, Error>) in
+            inboxMessageCache.finishOpenedStatusRequest(id: requestId, queueId: queueId, succeeded: (try? result.get()) != nil)
+            completionHandler(result)
+        }
         do {
             try gistQueueNetwork.request(
                 state: state,
                 request: LogEndpoint.updateInboxMessageOpened(queueId: queueId, opened: opened),
-                completionHandler: { [weak self] response in
+                completionHandler: { response in
                     switch response {
                     case .success(let (_, response)):
                         if response.statusCode == 200 {
-                            // Save opened status locally for cached responses only after successful update
-                            self?.inboxMessageCache.saveOpenedStatus(queueId: queueId, opened: opened)
-                            completionHandler(.success(()))
+                            finish(.success(()))
                         } else {
-                            completionHandler(.failure(GistNetworkError.requestFailed))
+                            finish(.failure(GistNetworkError.requestFailed))
                         }
                     case .failure(let error):
-                        completionHandler(.failure(error))
+                        finish(.failure(error))
                     }
                 }
             )
         } catch {
-            completionHandler(.failure(error))
+            finish(.failure(error))
         }
     }
 

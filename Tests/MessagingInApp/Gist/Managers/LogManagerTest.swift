@@ -170,6 +170,55 @@ class LogManagerTest: UnitTest {
         wait(for: [expectation2], timeout: 1.0)
     }
 
+    // MARK: - updateInboxMessageOpened Overlapping Requests Tests
+
+    func test_updateInboxMessageOpened_givenOlderRequestFails_expectNewerStatusKept() {
+        assertNewerStatusKept(whenOlderRequestReturns: 500)
+    }
+
+    func test_updateInboxMessageOpened_givenOlderRequestSucceeds_expectNewerStatusKept() {
+        assertNewerStatusKept(whenOlderRequestReturns: 200)
+    }
+
+    func test_updateInboxMessageOpened_givenBothRequestsFinish_expectLatestSuccessfulStatus() {
+        for openFinishesFirst in [true, false] {
+            assertStatus(false, whenOpenReturns: 200, unopenReturns: 200, openFinishesFirst: openFinishesFirst)
+            assertStatus(true, whenOpenReturns: 200, unopenReturns: 500, openFinishesFirst: openFinishesFirst)
+            assertStatus(false, whenOpenReturns: 500, unopenReturns: 200, openFinishesFirst: openFinishesFirst)
+            assertStatus(nil, whenOpenReturns: 500, unopenReturns: 500, openFinishesFirst: openFinishesFirst)
+        }
+    }
+
+    /// Sends an open, then an unopen while it's in flight, and checks the status once both have finished.
+    private func assertStatus(_ expected: Bool?, whenOpenReturns openCode: Int, unopenReturns unopenCode: Int, openFinishesFirst: Bool, line: UInt = #line) {
+        inboxMessageCache.clearAll()
+        var completions: [(Result<GistNetworkResponse, Error>) -> Void] = []
+        gistQueueNetworkMock.requestClosure = { _, _, completionHandler in completions.append(completionHandler) }
+        logManager.updateInboxMessageOpened(state: state, queueId: "queue-1", opened: true) { _ in }
+        logManager.updateInboxMessageOpened(state: state, queueId: "queue-1", opened: false) { _ in }
+
+        let responses = [openCode, unopenCode].map {
+            HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: $0, httpVersion: nil, headerFields: nil)!
+        }
+        for request in openFinishesFirst ? [0, 1] : [1, 0] {
+            completions[request](.success((Data(), responses[request])))
+        }
+
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), expected, "open finishes first: \(openFinishesFirst)", line: line)
+    }
+
+    private func assertNewerStatusKept(whenOlderRequestReturns statusCode: Int, file: StaticString = #filePath, line: UInt = #line) {
+        var completions: [(Result<GistNetworkResponse, Error>) -> Void] = []
+        gistQueueNetworkMock.requestClosure = { _, _, completionHandler in completions.append(completionHandler) }
+
+        logManager.updateInboxMessageOpened(state: state, queueId: "queue-1", opened: true) { _ in }
+        logManager.updateInboxMessageOpened(state: state, queueId: "queue-1", opened: false) { _ in }
+        let response = HTTPURLResponse(url: URL(string: "https://test.com")!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+        completions.first?(.success((Data(), response)))
+
+        XCTAssertEqual(inboxMessageCache.getOpenedStatus(queueId: "queue-1"), false, file: file, line: line)
+    }
+
     // MARK: - markInboxMessageDeleted Success Tests
 
     func test_markInboxMessageDeleted_givenSuccessResponse_expectCacheCleared() {

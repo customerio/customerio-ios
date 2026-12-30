@@ -39,6 +39,9 @@ class QueueManager {
         cachedFetchUserQueueResponse = nil
         cachedFetchUserQueueResponseOwner = nil
         cachedResponseLock.unlock()
+        // Call this before `clearAll`. Otherwise a request that finishes between the two calls could save its opened
+        // status again.
+        inboxMessageCache.dropPendingOpenedStatuses()
         inboxMessageCache.clearAll()
         inboxMessageCache.clearConfirmedDeletes()
     }
