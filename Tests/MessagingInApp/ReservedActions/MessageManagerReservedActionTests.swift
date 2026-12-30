@@ -56,6 +56,19 @@ class MessageManagerReservedActionTests: UnitTest {
         XCTAssertFalse(logged.contains { $0.contains("secret-value") }, "\(logged)")
     }
 
+    // The message store logs every action it receives.
+    func test_tapActionDescription_expectReservedLinkWithoutValuesAndOtherLinksInFull() {
+        let message = Message(messageId: "message-1", queueId: "queue-1")
+        let link = "customerio://first-action?name=plan%26value=secret-value"
+
+        let reserved = "\(InAppMessageAction.engineAction(action: .tap(message: message, route: "route", name: link, action: "gist://loadPage?url=\(link)")))"
+        let other = "\(InAppMessageAction.engineAction(action: .tap(message: message, route: "route", name: "Shop", action: "https://example.com")))"
+
+        XCTAssertTrue(reserved.contains("first-action(plan)"), reserved)
+        XCTAssertFalse(reserved.contains("secret-value"), reserved)
+        XCTAssertTrue(other.contains("https://example.com"), other)
+    }
+
     func test_tap_givenReservedDeepLink_expectRunInSdkNotPassedToHost() {
         manager.tap(name: "Allow", action: "customerio://first-action", system: true)
 
