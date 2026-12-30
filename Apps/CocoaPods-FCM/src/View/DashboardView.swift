@@ -200,7 +200,7 @@ struct DashboardView: View {
 @available(iOS 16.2, *)
 private extension DashboardView {
     /// Starts the SDK's Segments template. Rendering comes from the `LiveActivityWidget` extension,
-    /// which links only the Attributes + Templates pods — this app writes no widget UI of its own.
+    /// which links only the Attributes + Templates products — this app writes no widget UI of its own.
     func startSegmentsLiveActivity() {
         do {
             try CustomerIO.liveActivities.start(

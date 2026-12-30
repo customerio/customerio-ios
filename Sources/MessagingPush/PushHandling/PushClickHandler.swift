@@ -7,8 +7,9 @@ protocol PushClickHandler: AutoMockable {
     // Cleanup files on device that were used when the push was displayed. Files are no longer
     // needed now that the push is no longer shown.
     func cleanupAfterPushInteractedWith(for push: PushNotification)
-    func trackPushMetrics(for push: PushNotification)
-    func handleDeepLink(for push: PushNotification)
+    /// `carouselSelection` is the carousel card the user tapped to open `push`, if any.
+    func trackPushMetrics(for push: PushNotification, carouselSelection: PushCarouselSelection?)
+    func handleDeepLink(for push: PushNotification, carouselSelection: PushCarouselSelection?)
 }
 
 @available(iOSApplicationExtension, unavailable)
@@ -26,17 +27,21 @@ class PushClickHandlerImpl: PushClickHandler {
         self.commonLogger = commonLogger
     }
 
-    func trackPushMetrics(for push: PushNotification) {
+    func trackPushMetrics(for push: PushNotification, carouselSelection: PushCarouselSelection?) {
         guard let cioDelivery = push.cioDelivery else {
             pushLogger.logClickedPushMessageWithEmptyDeliveryId()
             return
         }
         pushLogger.logTrackingPushMessageOpened(deliveryId: cioDelivery.id)
-        messagingPush.trackMetric(deliveryID: cioDelivery.id, event: .opened, deviceToken: cioDelivery.token)
+        if let carouselSelection {
+            messagingPush.trackCarouselCardOpened(deliveryID: cioDelivery.id, deviceToken: cioDelivery.token, cardId: carouselSelection.cardId)
+        } else {
+            messagingPush.trackMetric(deliveryID: cioDelivery.id, event: .opened, deviceToken: cioDelivery.token)
+        }
     }
 
-    func handleDeepLink(for push: PushNotification) {
-        guard let deepLinkUrl = push.cioDeepLink?.url else {
+    func handleDeepLink(for push: PushNotification, carouselSelection: PushCarouselSelection?) {
+        guard let deepLinkUrl = carouselSelection?.deepLink ?? push.cioDeepLink?.url else {
             commonLogger.logDeepLinkWasNotHandled()
             return
         }

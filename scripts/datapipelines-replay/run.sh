@@ -31,9 +31,11 @@
 #      CIO_DATAPIPELINES_SKIP_BUILD=1 (reuse the last build; it must match the source),
 #      CIO_DATAPIPELINES_SKIP_SELF_TESTS=1 (for a caller that already ran them on this build),
 #      CIO_DATAPIPELINES_HARNESS_REF (what the manifest names as the harness read; default: the
-#      checkout's commit, marked when its working tree has changes).
+#      checkout's commit, marked when its working tree has changes),
+#      CIO_DATAPIPELINES_SKIP_PIN_CHECK=1 (replay even when Package.swift pins a Segment version other
+#      than the one the harness was checked against, for re-checking a bump before the pin moves).
 # Exit: the gate's (0 green with warnings allowed, 1 unexpected, 2 nothing ran or a scenario is
-# missing), 1 when the replay or self-test cases themselves failed, 3 when the build failed or the
+# missing; also 2, before anything runs, when the Segment pin isn't the harness's), 1 when the replay or self-test cases themselves failed, 3 when the build failed or the
 # tests could not be launched.
 set -u
 
@@ -60,6 +62,14 @@ flaky=${flaky:-$harness/known-failures/datapipelines/flaky-ios.json}
 for path in "$scenarios" "$known" "$gate" "$flaky"; do
   [ -e "$path" ] || { echo "the harness checkout has no $path" >&2; exit 2; }
 done
+# The runner and the grader rely on how Segment behaves at the version the harness was checked
+# against (its guards/segment-pins.json); a bump can change that without a compile error
+if [ "${CIO_DATAPIPELINES_SKIP_PIN_CHECK:-}" = 1 ]; then
+  echo "Segment pin check skipped (CIO_DATAPIPELINES_SKIP_PIN_CHECK=1): results may reflect a Segment version the harness wasn't checked against."
+elif ! python3 -I "$harness/tools/segment_pin_check.py" --platform ios --sdk "$repo"; then
+  echo "::error::Replay stopped: re-check what guards/segment-pins.json lists in the harness, then update the pin there, or set CIO_DATAPIPELINES_SKIP_PIN_CHECK=1 to replay anyway." >&2
+  exit 2
+fi
 
 simulator_list=${CIO_DATAPIPELINES_SIMULATORS:-}
 if [ -z "$simulator_list" ]; then

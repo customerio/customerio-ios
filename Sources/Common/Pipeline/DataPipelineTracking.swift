@@ -15,6 +15,9 @@ public protocol DataPipelineTracking: AnyObject {
     /// The identified user's ID; nil when anonymous or after clearIdentify. Read when a user acts, to pin the result to them.
     var registeredUserId: String? { get }
 
+    /// The anonymous ID events carry right now, whether or not a user is identified.
+    var anonymousId: String { get }
+
     /// API key the SDK was set up with, so modules use the same one.
     var apiKey: String { get }
 

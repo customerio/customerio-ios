@@ -8,7 +8,7 @@ class QueueManager {
     private let gistQueueNetwork: GistQueueNetwork
     private let inAppMessageManager: InAppMessageManager
     private let anonymousMessageManager: AnonymousMessageManager
-    private let inboxMessageCache: InboxMessageCacheManager
+    let inboxMessageCache: InboxMessageCacheManager
     private let visualInboxRepository: VisualInboxRepository
     private let logger: Logger
 
@@ -40,6 +40,7 @@ class QueueManager {
         cachedFetchUserQueueResponseOwner = nil
         cachedResponseLock.unlock()
         inboxMessageCache.clearAll()
+        inboxMessageCache.clearConfirmedDeletes()
     }
 
     func fetchUserQueue(state: InAppMessageState, completionHandler: @escaping (Result<[Message]?, Error>) -> Void) {
@@ -233,7 +234,7 @@ class QueueManager {
             // Fresh response: Use server data
             inboxMessagesMapped = inboxMessages.map { InboxMessageFactory.fromResponse($0) }
         }
-        publishInboxMessages(inboxMessagesMapped, inbox: inbox)
+        publishInboxMessages(inboxMessagesMapped, inbox: inbox, fromCache: fromCache)
         return inAppMessages
     }
 
@@ -242,8 +243,8 @@ class QueueManager {
     /// Ordered within one task: the pipeline reads messages live from the store, so it has to
     /// observe the just-applied set rather than a stale one. The store skips the messages when an SSE inbox
     /// snapshot moved `sseInboxRevision` past `inbox.sseRevision`.
-    private func publishInboxMessages(_ messages: [InboxMessage], inbox: QueueInboxContext) {
-        let processTask = inAppMessageManager.dispatch(action: .processInboxMessages(messages: messages, expectedSseRevision: inbox.sseRevision))
+    private func publishInboxMessages(_ messages: [InboxMessage], inbox: QueueInboxContext, fromCache: Bool = false) {
+        let processTask = inAppMessageManager.dispatch(action: .processInboxMessages(messages: messages, expectedSseRevision: inbox.sseRevision, fromCache: fromCache))
         let repository = visualInboxRepository
         Task { [weak self] in
             await processTask.value
@@ -357,10 +358,10 @@ extension QueueManager {
             logger.logWithModuleTag("Gist: Could not save SSE \(list.rawValue) to the cached queue", level: .debug)
             return
         }
-        let messages = withoutRemoved(parsed, list, state: currentState)
-
+        // Under the lock, so a delete the server accepts meanwhile is left out here or by its own cache update
         Self.updateCachedList(list, owner: owner, keyValueStore: keyValueStore, fromSse: true) { cached in
-            list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
+            let messages = withoutRemoved(parsed, list, state: currentState)
+            return list == .inApp ? messages + cachedBroadcasts(in: cached, missingFrom: messages) : messages
         }
     }
 }

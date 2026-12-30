@@ -8,6 +8,10 @@ extension DataPipelineImplementation {
         return true
     }
 
+    var anonymousId: String {
+        segment.anonymousId
+    }
+
     func track(name: String, properties: [String: Any]) {
         // Another module's event, not the app's call
         DataPipelineLogTail.input("module.track", [("event", name)]) {

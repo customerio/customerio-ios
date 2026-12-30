@@ -1,5 +1,6 @@
 import CioDataPipelines
 import CioInternalCommon
+import CioMessagingInApp
 import UIKit
 import UserNotifications
 
@@ -54,6 +55,8 @@ class MainSettingsViewController: BaseViewController {
     @IBOutlet var showPushAppInForegroundTrueButton: UIButton!
     @IBOutlet var showPushAppInForegroundFalseButton: UIButton!
 
+    private static var messageDisplayPaused = false
+    @IBOutlet var inAppSettingsStackView: UIStackView!
     @IBOutlet var inAppSiteIdTextField: UITextField!
     @IBOutlet var inAppRegionUSButton: UIButton!
     @IBOutlet var inAppRegionEUButton: UIButton!
@@ -189,6 +192,7 @@ class MainSettingsViewController: BaseViewController {
     }
 
     private func configureMessagingInAppButtonActions() {
+        setupMessageDisplaySwitch()
         inAppRegionUSButton.addTarget(self, action: #selector(inAppRegionButtonTapped(_:)), for: .touchUpInside)
         inAppRegionEUButton.addTarget(self, action: #selector(inAppRegionButtonTapped(_:)), for: .touchUpInside)
     }
@@ -346,5 +350,27 @@ class MainSettingsViewController: BaseViewController {
         alertController.addAction(saveAction)
 
         present(alertController, animated: true)
+    }
+}
+
+private extension MainSettingsViewController {
+    func setupMessageDisplaySwitch() {
+        let label = UILabel()
+        label.text = "Pause in-app popups"
+        label.font = .systemFont(ofSize: 15)
+        let toggle = UISwitch()
+        toggle.isOn = Self.messageDisplayPaused
+        toggle.accessibilityLabel = label.text
+        toggle.addTarget(self, action: #selector(messageDisplayChanged(_:)), for: .valueChanged)
+        inAppSettingsStackView.addArrangedSubview(UIStackView(arrangedSubviews: [label, toggle]))
+    }
+
+    @objc func messageDisplayChanged(_ sender: UISwitch) {
+        Self.messageDisplayPaused = sender.isOn
+        if sender.isOn {
+            MessagingInApp.shared.pauseMessageDisplay()
+        } else {
+            MessagingInApp.shared.resumeMessageDisplay()
+        }
     }
 }

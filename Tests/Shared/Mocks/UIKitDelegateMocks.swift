@@ -117,5 +117,14 @@ public extension UNUserNotificationCenter {
 /// is consistent across multiple calls to `current()` within one test.
 private class NotificationCenterStub: NSObject {
     @objc dynamic var delegate: UNUserNotificationCenterDelegate?
+    private var categories: Set<UNNotificationCategory> = []
     static var shared = NotificationCenterStub()
+
+    @objc func getNotificationCategories(completionHandler: @escaping (Set<UNNotificationCategory>) -> Void) {
+        completionHandler(categories)
+    }
+
+    @objc func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
+        self.categories = categories
+    }
 }

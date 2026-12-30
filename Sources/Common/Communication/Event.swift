@@ -59,6 +59,7 @@ public enum EventTypesRegistry {
             TrackGeofenceMetricEvent.self,
             RegisterDeviceTokenEvent.self,
             DeleteDeviceTokenEvent.self,
+            PushSetupStatusChangedEvent.self,
             NewSubscriptionEvent.self,
             LocationAcquiredEvent.self
         ]
@@ -166,25 +167,29 @@ public struct TrackInAppMetricEvent: EventRepresentable {
 }
 
 /// An event an in-app message button asks DataPipeline to track (`customerio://track-event`).
-/// DataPipeline tracks it only while `userId` is still the identified profile. Not persisted: an event nobody
-/// handles right away is dropped rather than replayed later, possibly for another profile.
+/// DataPipeline tracks it for whoever tapped: for the profile `userId` only while it is still the identified one, and
+/// for an anonymous person under the anonymous ID of the tap, even if a profile was identified since. Not persisted:
+/// an event nobody handles right away is dropped rather than replayed later, possibly for another profile.
 public struct TrackInAppActionEvent: EventRepresentable {
     public let storageId: String
     public let params: [String: String]
     public let timestamp: Date
-    /// The profile identified when the button was tapped.
-    public let userId: String
+    /// The profile identified when the button was tapped, or nil when nobody was.
+    public let userId: String?
+    /// The anonymous ID when the button was tapped.
+    public let anonymousId: String
     public let name: String
     /// The event properties as a JSON object, or nil for none.
     public let propertiesJson: String?
 
     public var isPersistent: Bool { false }
 
-    public init(storageId: String = UUID().uuidString, userId: String, name: String, propertiesJson: String?, timestamp: Date = Date(), params: [String: String] = [:]) {
+    public init(storageId: String = UUID().uuidString, userId: String?, anonymousId: String, name: String, propertiesJson: String?, timestamp: Date = Date(), params: [String: String] = [:]) {
         self.storageId = storageId
         self.params = params
         self.timestamp = timestamp
         self.userId = userId
+        self.anonymousId = anonymousId
         self.name = name
         self.propertiesJson = propertiesJson
     }
@@ -293,7 +298,31 @@ public struct RegisterDeviceTokenEvent: EventRepresentable {
     }
 }
 
+public extension RegisterDeviceTokenEvent {
+    /// Params on the event DataPipeline posts after it stores a token registered directly through `registerDeviceToken`.
+    static let storedByDataPipeline = ["source": "data_pipeline"]
+
+    /// Whether DataPipeline posted this event for a token it has already stored. Events can be delivered late and out of
+    /// order, so observers that need the current token read the stored one instead of this event's.
+    var isStoredByDataPipeline: Bool {
+        params == Self.storedByDataPipeline
+    }
+}
+
 public struct DeleteDeviceTokenEvent: EventRepresentable {
+    public let storageId: String
+    public let params: [String: String]
+    public let timestamp: Date
+
+    public init(storageId: String = UUID().uuidString, timestamp: Date = Date(), params: [String: String] = [:]) {
+        self.storageId = storageId
+        self.timestamp = timestamp
+        self.params = params
+    }
+}
+
+/// Posted when the stored `PushSetupStatus` changes without a new token to register, so the status is sent on its own.
+public struct PushSetupStatusChangedEvent: EventRepresentable {
     public let storageId: String
     public let params: [String: String]
     public let timestamp: Date

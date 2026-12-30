@@ -8,6 +8,8 @@ import XCTest
 class MessagingPushAPNTests: XCTestCase {
     override func tearDown() {
         MessagingPush.resetTestEnvironment()
+        // A registration failure is saved in shared storage, which outlives this test
+        DIGraphShared.shared.sharedKeyValueStorage.setString(nil, forKey: .pushSetupStatus)
         super.tearDown()
     }
 

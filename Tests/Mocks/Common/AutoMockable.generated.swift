@@ -2007,6 +2007,55 @@ public class GlobalDataStoreMock: @unchecked Sendable, GlobalDataStore, Mock {
         }
     }
 
+    /**
+     When setter of the property called, the value given to setter is set here.
+     When the getter of the property called, the value set here will be returned. Your chance to mock the property.
+     */
+    private let _underlyingPushSetupStatus: CioInternalCommon.Synchronized<PushSetupStatus?> = .init(nil)
+    public var underlyingPushSetupStatus: PushSetupStatus? {
+        get { _underlyingPushSetupStatus.wrappedValue }
+        set { _underlyingPushSetupStatus.wrappedValue = newValue }
+    }
+
+    /// `true` if the getter or setter of property is called at least once.
+    public var pushSetupStatusCalled: Bool {
+        pushSetupStatusGetCalled || pushSetupStatusSetCalled
+    }
+
+    /// `true` if the getter called on the property at least once.
+    public var pushSetupStatusGetCalled: Bool {
+        pushSetupStatusGetCallsCount > 0
+    }
+
+    private let _pushSetupStatusGetCallsCount: CioInternalCommon.Synchronized<Int> = .init(0)
+    public var pushSetupStatusGetCallsCount: Int {
+        _pushSetupStatusGetCallsCount.wrappedValue
+    }
+
+    /// `true` if the setter called on the property at least once.
+    public var pushSetupStatusSetCalled: Bool {
+        pushSetupStatusSetCallsCount > 0
+    }
+
+    private let _pushSetupStatusSetCallsCount: CioInternalCommon.Synchronized<Int> = .init(0)
+    public var pushSetupStatusSetCallsCount: Int {
+        _pushSetupStatusSetCallsCount.wrappedValue
+    }
+
+    /// The mocked property with a getter and setter.
+    public var pushSetupStatus: PushSetupStatus? {
+        get {
+            mockCalled = true
+            _pushSetupStatusGetCallsCount += 1
+            return underlyingPushSetupStatus
+        }
+        set(value) {
+            mockCalled = true
+            _pushSetupStatusSetCallsCount += 1
+            underlyingPushSetupStatus = value
+        }
+    }
+
     public func resetMock() {
         pushDeviceToken = nil
         _pushDeviceTokenGetCallsCount.wrappedValue = 0
@@ -2014,6 +2063,9 @@ public class GlobalDataStoreMock: @unchecked Sendable, GlobalDataStore, Mock {
         pushDeviceTokenType = nil
         _pushDeviceTokenTypeGetCallsCount.wrappedValue = 0
         _pushDeviceTokenTypeSetCallsCount.wrappedValue = 0
+        pushSetupStatus = nil
+        _pushSetupStatusGetCallsCount.wrappedValue = 0
+        _pushSetupStatusSetCallsCount.wrappedValue = 0
         _deleteAllCallsCount.wrappedValue = 0
 
         mockCalled = false // do last as resetting properties above can make this true

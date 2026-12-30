@@ -12,6 +12,7 @@ public final class DataPipelineTrackingMock: DataPipelineTracking {
 
     public var isUserIdentified: Bool
     public var registeredUserId: String?
+    public var anonymousId = "anonymous-1"
     public var apiKey: String
     public var region: Region
 

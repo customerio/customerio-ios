@@ -1,117 +1,101 @@
 import CioInternalCommon
 import Foundation
 
-/// Product defaults for the tap actions (`customerio://track-event`, `customerio://set-profile-attribute`), each
-/// decided here only. Strict by default: an action that breaks a rule is ignored and logged.
+/// Who tapped: the identified profile, or an anonymous person when `userId` is nil.
+struct TappingProfile: Equatable {
+    let userId: String?
+    let anonymousId: String
+
+    init(userId: String?, anonymousId: String) {
+        self.userId = userId?.isEmpty == true ? nil : userId
+        self.anonymousId = anonymousId
+    }
+}
+
+/// What a message button may ask for. The editor blocks the same names; this guards hand-written links.
 enum TapActionPolicy {
-    /// Tap actions run only for an identified profile; on an anonymous profile they are ignored.
-    static let requiresIdentifiedProfile = true
     /// Attribute names a message can never set, compared without case.
     static let blockedAttributeNames: Set<String> = ["id", "email", "cio_id"]
     /// Attribute name prefixes a message can never set, compared without case.
     static let blockedAttributeNamePrefixes = ["cio_", "_"]
 
-    /// Why an event name is refused, or nil when it is accepted.
-    static func eventNameRejection(_ name: String) -> String? {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "the event name is empty" : nil
-    }
-
-    /// Why an attribute name is refused, or nil when it is accepted.
-    static func attributeNameRejection(_ name: String) -> String? {
+    /// Whether a message may set the profile attribute `name`: not empty, not an identifier, not reserved.
+    static func isAttributeNameAllowed(_ name: String) -> Bool {
         let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if normalized.isEmpty {
-            return "the attribute name is empty"
-        }
-        if blockedAttributeNames.contains(normalized) || blockedAttributeNamePrefixes.contains(where: normalized.hasPrefix) {
-            return "the attribute name is reserved"
-        }
-        return nil
+        if normalized.isEmpty || blockedAttributeNames.contains(normalized) { return false }
+        return !blockedAttributeNamePrefixes.contains(where: normalized.hasPrefix)
     }
 
-    /// The event properties as a JSON object string. Nil when there are none; a failure when they are not a JSON object.
-    static func propertiesJson(_ raw: String?) -> Result<String?, TapActionRejection> {
-        guard let raw, !raw.isEmpty else { return .success(nil) }
-        guard let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8)), object is [String: Any] else {
-            return .failure(TapActionRejection(reason: "the properties are not a JSON object"))
-        }
-        return .success(raw)
+    /// Whether `raw` is a JSON object.
+    static func isJsonObject(_ raw: String) -> Bool {
+        (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) is [String: Any]
     }
 
     /// The attribute value as a JSON literal: parsed as JSON so `true` stays a boolean and `42` a number, or the raw
-    /// text as a JSON string when it is not valid JSON. Nil when the value is missing.
-    static func valueJson(_ raw: String?) -> String? {
-        guard let raw else { return nil }
-        if (try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: .fragmentsAllowed)) != nil {
-            return raw
+    /// text as a JSON string when it is not valid JSON. Nil when it is JSON `null`.
+    static func valueJson(_ raw: String) -> String? {
+        if let value = try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: .fragmentsAllowed) {
+            return value is NSNull ? nil : raw
         }
         return (try? JSONEncoder().encode(raw)).flatMap { String(data: $0, encoding: .utf8) }
     }
 }
 
-/// Why a tap action was refused.
-struct TapActionRejection: Error, Equatable {
-    let reason: String
-}
-
 /// Runs `customerio://track-event` and `customerio://set-profile-attribute` by posting an event that DataPipeline
-/// handles, the same way in-app metrics reach it. Logs names only, never values.
+/// handles, the same way in-app metrics reach it.
 ///
-/// Each `prepare` method checks the action and reads the tapping profile and the tap time right away, then returns
-/// the work that posts the event. The router calls it before the tap is recorded: recording the tap calls the app's
-/// listener, which could identify another profile.
+/// Each `prepare` method checks the link and reads who tapped and when right away, then returns the work that posts the
+/// event, or that logs why the link is ignored. Logs hold names only, never values.
+///
+/// An event is tracked for anyone. An attribute is only set on an identified profile: the server rejects attributes of
+/// anonymous people.
 struct TapActions {
-    /// The identified user's ID right now, nil when anonymous.
-    let identifiedUserId: () -> String?
+    /// Who would be tapping right now; nil when DataPipeline is not set up.
+    let tappingProfile: () -> TappingProfile?
     /// The time right now.
     let now: () -> Date
     let eventBusHandler: EventBusHandler
     let logger: Logger
 
-    func prepareTrackEvent(name: String, properties: String?) -> () -> Void {
-        if let reason = TapActionPolicy.eventNameRejection(name) {
-            return ignore("track-event", reason)
+    func prepareTrackEvent(_ action: ReservedAction) -> () -> Void {
+        let name = Self.name(of: action)
+        guard !name.isEmpty else { return ignore(action, "the event name is empty") }
+        let properties = action.query[ReservedAction.propertiesParameter].flatMap { $0.isEmpty ? nil : $0 }
+        if let properties, !TapActionPolicy.isJsonObject(properties) {
+            return ignore(action, "the properties are not a JSON object")
         }
-        let propertiesJson: String?
-        switch TapActionPolicy.propertiesJson(properties) {
-        case .success(let json):
-            propertiesJson = json
-        case .failure(let rejection):
-            return ignore("track-event \(name)", rejection.reason)
-        }
-        return whenIdentified("track-event \(name)") { [eventBusHandler] userId, tapTime in
-            eventBusHandler.postEvent(TrackInAppActionEvent(userId: userId, name: name, propertiesJson: propertiesJson, timestamp: tapTime))
+        guard let profile = tappingProfile() else { return ignore(action, Self.noDataPipeline) }
+
+        return post(action, TrackInAppActionEvent(userId: profile.userId, anonymousId: profile.anonymousId, name: name, propertiesJson: properties, timestamp: now()))
+    }
+
+    func prepareSetProfileAttribute(_ action: ReservedAction) -> () -> Void {
+        let name = Self.name(of: action)
+        guard TapActionPolicy.isAttributeNameAllowed(name) else { return ignore(action, "the attribute name is empty or reserved") }
+        guard let raw = action.query[ReservedAction.valueParameter] else { return ignore(action, "the value is missing") }
+        guard let valueJson = TapActionPolicy.valueJson(raw) else { return ignore(action, "the value is null") }
+        guard let profile = tappingProfile() else { return ignore(action, Self.noDataPipeline) }
+        guard let userId = profile.userId else { return ignore(action, "the profile is not identified") }
+
+        return post(action, SetProfileAttributeInAppActionEvent(userId: userId, name: name, valueJson: valueJson, timestamp: now()))
+    }
+
+    private static let noDataPipeline = "DataPipeline is not set up"
+
+    private static func name(of action: ReservedAction) -> String {
+        (action.query[ReservedAction.nameParameter] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func post<E: EventRepresentable>(_ action: ReservedAction, _ event: E) -> () -> Void {
+        { [eventBusHandler, logger] in
+            logger.logWithModuleTag("Reserved action \(action.describeForLogs): sending to DataPipeline", level: .debug)
+            eventBusHandler.postEvent(event)
         }
     }
 
-    func prepareSetProfileAttribute(name: String, value: String?) -> () -> Void {
-        if let reason = TapActionPolicy.attributeNameRejection(name) {
-            return ignore("set-profile-attribute \(name)", reason)
+    private func ignore(_ action: ReservedAction, _ reason: String) -> () -> Void {
+        { [logger] in
+            logger.logWithModuleTag("Reserved action \(action.describeForLogs) ignored: \(reason)", level: .info)
         }
-        guard let valueJson = TapActionPolicy.valueJson(value) else {
-            return ignore("set-profile-attribute \(name)", "the value is missing")
-        }
-        return whenIdentified("set-profile-attribute \(name)") { [eventBusHandler] userId, tapTime in
-            eventBusHandler.postEvent(SetProfileAttributeInAppActionEvent(userId: userId, name: name, valueJson: valueJson, timestamp: tapTime))
-        }
-    }
-
-    /// Reads the user identified at the moment of the tap, and the tap time, and returns the work that runs `post`
-    /// with them, so the action stays that user's even if another profile is identified before it is delivered.
-    private func whenIdentified(_ description: String, _ post: @escaping (String, Date) -> Void) -> () -> Void {
-        let tapTime = now()
-        guard let userId = identifiedUserId(), !userId.isEmpty else {
-            guard TapActionPolicy.requiresIdentifiedProfile else { return {} }
-            return ignore(description, "the profile is not identified")
-        }
-        return { [logger] in
-            logger.logWithModuleTag("Reserved action \(description): sending to DataPipeline", level: .info)
-            post(userId, tapTime)
-        }
-    }
-
-    /// Logs why the action is ignored, and returns no work.
-    private func ignore(_ description: String, _ reason: String) -> () -> Void {
-        logger.logWithModuleTag("Reserved action \(description) ignored: \(reason)", level: .info)
-        return {}
     }
 }

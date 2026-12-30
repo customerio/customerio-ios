@@ -73,7 +73,7 @@ class DataPipelineInAppActionRaceTests: IntegrationTest {
     func test_trackEvent_givenLogoutOnAnotherThreadDuringTheWrite_expectWriteSentBeforeTheLogout() {
         givenOnAnotherThreadDuringTheWrite { self.customerIO.clearIdentify() }
 
-        implementation.trackInAppAction(TrackInAppActionEvent(userId: "user-a", name: "wishlist_added", propertiesJson: nil))
+        implementation.trackInAppAction(TrackInAppActionEvent(userId: "user-a", anonymousId: "anonymous-at-tap", name: "wishlist_added", propertiesJson: nil))
         waitForOtherThread()
 
         XCTAssertEqual(gateway.calls, ["process", "reset"], "nothing is sent for user-a after the logout")

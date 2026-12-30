@@ -47,10 +47,16 @@ public class CioThreadUtil: ThreadUtil {
     }
 
     public func runBackground(_ block: @escaping () -> Void) {
-        DispatchQueue.global(qos: .background).async(execute: block)
+        dispatchToGlobalQueue(.background, block)
     }
 
     public func runUtility(_ block: @escaping () -> Void) {
-        DispatchQueue.global(qos: .utility).async(execute: block)
+        dispatchToGlobalQueue(.utility, block)
+    }
+
+    // Tests override this to check the queue choice without waiting on a real queue. A method rather than an
+    // init parameter, because the DI template passes every designated init's parameters to the generated call.
+    func dispatchToGlobalQueue(_ qos: DispatchQoS.QoSClass, _ block: @escaping () -> Void) {
+        DispatchQueue.global(qos: qos).async(execute: block)
     }
 }

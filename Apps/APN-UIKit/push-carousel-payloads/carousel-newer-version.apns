@@ -1,0 +1,46 @@
+{
+  "Simulator Target Bundle": "io.customer.ios-sample.apn-spm.APN-UIKit",
+  "aps": {
+    "alert": {
+      "title": "This week's picks",
+      "body": "A carousel from a newer version shows this fallback"
+    },
+    "category": "io.customer.push.carousel.v1",
+    "mutable-content": 1,
+    "sound": "default"
+  },
+  "CIO-Delivery-ID": "push-carousel-sample-delivery",
+  "CIO-Delivery-Token": "push-carousel-sample-token",
+  "CIO": {
+    "push": {
+      "link": "https://ciosample.page.link/spm?carousel_card=fallback",
+      "image": "https://placehold.co/1024x512/4F46E5/FFFFFF/png?text=Card+1",
+      "carousel": {
+        "v": 2,
+        "cards": [
+          {
+            "id": "sneakers",
+            "image": "https://placehold.co/1024x512/4F46E5/FFFFFF/png?text=Card+1",
+            "title": "Summer sneakers",
+            "subtitle": "New this week",
+            "link": "https://ciosample.page.link/spm?carousel_card=1"
+          },
+          {
+            "id": "jackets",
+            "image": "https://placehold.co/1024x512/059669/FFFFFF/png?text=Card+2",
+            "title": "Rain jackets",
+            "subtitle": "Up to 30% off, today only",
+            "link": "https://ciosample.page.link/spm?carousel_card=2"
+          },
+          {
+            "id": "bags",
+            "image": "https://placehold.co/1024x512/DC2626/FFFFFF/png?text=Card+3",
+            "title": "Weekend bags",
+            "subtitle": "Opens the app's settings",
+            "link": "apn-uikit://settings"
+          }
+        ]
+      }
+    }
+  }
+}

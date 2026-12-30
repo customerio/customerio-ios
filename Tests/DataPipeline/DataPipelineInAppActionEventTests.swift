@@ -38,7 +38,7 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
         customerIO.identify(userId: "user-1")
 
         await eventBusHandler.postEventAndWait(
-            TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: #"{"category":"sneakers","count":2,"sale":true}"#)
+            TrackInAppActionEvent(userId: "user-1", anonymousId: "anonymous-at-tap", name: "wishlist_added", propertiesJson: #"{"category":"sneakers","count":2,"sale":true}"#)
         )
 
         let trackEvent = try XCTUnwrap(trackEvent(named: "wishlist_added"))
@@ -53,7 +53,7 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
     func test_trackInAppActionEvent_givenNoProperties_expectTracked() async throws {
         customerIO.identify(userId: "user-1")
 
-        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: nil))
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", anonymousId: "anonymous-at-tap", name: "wishlist_added", propertiesJson: nil))
 
         let trackEvent = try XCTUnwrap(trackEvent(named: "wishlist_added"))
         XCTAssertEqual(trackEvent.event, "wishlist_added")
@@ -63,9 +63,34 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
         customerIO.identify(userId: "user-2")
         outputReader.resetPlugin()
 
-        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: nil))
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", anonymousId: "anonymous-at-tap", name: "wishlist_added", propertiesJson: nil))
 
         XCTAssertNil(trackEvent(named: "wishlist_added"))
+    }
+
+    func test_trackInAppActionEvent_givenAnonymousTap_expectTrackedUnderAnonymousId() async throws {
+        let tapTime = Date(timeIntervalSince1970: 1700000000)
+        let anonymousId = analytics.anonymousId
+
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: nil, anonymousId: anonymousId, name: "wishlist_added", propertiesJson: nil, timestamp: tapTime))
+
+        let trackEvent = try XCTUnwrap(trackEvent(named: "wishlist_added"))
+        XCTAssertNil(trackEvent.userId)
+        XCTAssertEqual(trackEvent.anonymousId, anonymousId)
+        XCTAssertEqual(trackEvent.timestamp, tapTime.string(format: .iso8601WithMilliseconds))
+        XCTAssertNotNil(trackEvent.messageId)
+    }
+
+    func test_trackInAppActionEvent_givenAnonymousTapThenIdentified_expectStillTrackedAnonymously() async throws {
+        let anonymousId = analytics.anonymousId
+        customerIO.identify(userId: "user-1")
+
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: nil, anonymousId: anonymousId, name: "wishlist_added", propertiesJson: nil))
+
+        let trackEvent = try XCTUnwrap(trackEvent(named: "wishlist_added"))
+        XCTAssertNil(trackEvent.userId)
+        XCTAssertEqual(trackEvent.anonymousId, anonymousId)
+        XCTAssertEqual(analytics.userId, "user-1", "the current profile is untouched")
     }
 
     func test_setProfileAttributeInAppActionEvent_givenSameProfile_expectIdentifyWithTypedTrait() async throws {
@@ -105,7 +130,7 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
         customerIO.clearIdentify()
         outputReader.resetPlugin()
 
-        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: nil))
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", anonymousId: "anonymous-at-tap", name: "wishlist_added", propertiesJson: nil))
 
         XCTAssertNil(trackEvent(named: "wishlist_added"))
     }
@@ -127,7 +152,7 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
         let tapTime = Date(timeIntervalSince1970: 1700000000)
         let expected = tapTime.string(format: .iso8601WithMilliseconds)
 
-        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: nil, timestamp: tapTime))
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", anonymousId: "anonymous-at-tap", name: "wishlist_added", propertiesJson: nil, timestamp: tapTime))
         await eventBusHandler.postEventAndWait(SetProfileAttributeInAppActionEvent(userId: "user-1", name: "plan", valueJson: "1", timestamp: tapTime))
 
         let trackEvent = try XCTUnwrap(trackEvent(named: "wishlist_added"))
@@ -146,7 +171,7 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
         let anonymousId = analytics.anonymousId
         outputReader.resetPlugin()
 
-        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", name: "wishlist_added", propertiesJson: nil))
+        await eventBusHandler.postEventAndWait(TrackInAppActionEvent(userId: "user-1", anonymousId: "anonymous-at-tap", name: "wishlist_added", propertiesJson: nil))
         await eventBusHandler.postEventAndWait(SetProfileAttributeInAppActionEvent(userId: "user-1", name: "plan", valueJson: "1"))
         await eventBusHandler.postEventAndWait(SetProfileAttributeInAppActionEvent(userId: "user-1", name: "plan", valueJson: "2"))
 
@@ -163,7 +188,7 @@ class DataPipelineInAppActionEventTests: IntegrationTest {
     }
 
     func test_inAppActionEvents_expectNotPersisted() {
-        XCTAssertFalse(TrackInAppActionEvent(userId: "u", name: "e", propertiesJson: nil).isPersistent)
+        XCTAssertFalse(TrackInAppActionEvent(userId: "u", anonymousId: "anonymous-at-tap", name: "e", propertiesJson: nil).isPersistent)
         XCTAssertFalse(SetProfileAttributeInAppActionEvent(userId: "u", name: "a", valueJson: "1").isPersistent)
     }
 }

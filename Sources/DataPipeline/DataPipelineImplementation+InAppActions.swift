@@ -15,8 +15,8 @@ extension DataPipelineImplementation {
         }
     }
 
-    /// Tracks the event an in-app button asked for, for the profile that tapped it, if that profile is still the
-    /// identified one. The event is written pinned to that profile and the tap time, so a later identify can't move it.
+    /// Tracks the event an in-app button asked for, for whoever tapped it: a profile that is still the identified one,
+    /// or an anonymous person. It is written pinned to them and the tap time, so a later identify can't move it.
     func trackInAppAction(_ event: TrackInAppActionEvent) {
         var properties: JSON?
         if let propertiesJson = event.propertiesJson {
@@ -26,7 +26,13 @@ extension DataPipelineImplementation {
             }
             properties = json
         }
-        writePinned(TrackEvent(event: event.name, properties: properties), userId: event.userId, tapTime: event.timestamp, action: "event \(event.name)")
+        let track = TrackEvent(event: event.name, properties: properties)
+        guard let userId = event.userId else {
+            // Stays anonymous even if a profile was identified since, so it is never sent as that profile's own event.
+            write(track, userId: nil, anonymousId: event.anonymousId, messageId: UUID().uuidString, tapTime: event.timestamp)
+            return
+        }
+        writePinned(track, userId: userId, tapTime: event.timestamp, action: "event \(event.name)")
     }
 
     /// Sets the profile attribute an in-app button asked for, on the profile that tapped it, if that profile is still
@@ -42,23 +48,28 @@ extension DataPipelineImplementation {
     /// Writes `event` for `userId` if that user is still the identified one, under the identity lock so an identify
     /// or clearIdentify can't land between the check and the write.
     ///
-    /// The event carries its own message ID (so the server can drop a re-sent copy) and the anonymous ID read with the
-    /// check, since `process` doesn't add them. An identify written here only sets an attribute: it never tells other
+    /// An identify written here only sets an attribute: it never tells other
     /// modules a profile was identified, so in-app, Live Activities and the rest keep the current profile.
     private func writePinned<E: RawEvent>(_ event: E, userId: String, tapTime: Date, action: String) {
         identityLock.lock()
         defer { identityLock.unlock() }
 
         guard isStillIdentified(userId, action: action) else { return }
-        var pinned = event
-        pinned.userId = userId
-        pinned.anonymousId = segment.anonymousId
         let messageId = UUID().uuidString
-        pinned.messageId = messageId
-        pinned.timestamp = tapTime.string(format: .iso8601WithMilliseconds)
-        if pinned is IdentifyEvent {
+        if event is IdentifyEvent {
             publishedEvents.markAttributeOnly(identifyMessageId: messageId)
         }
+        write(event, userId: userId, anonymousId: segment.anonymousId, messageId: messageId, tapTime: tapTime)
+    }
+
+    /// Sends `event` with the given identity and its own message ID (so the server can drop a re-sent copy), since
+    /// `process` doesn't add them.
+    private func write<E: RawEvent>(_ event: E, userId: String?, anonymousId: String, messageId: String, tapTime: Date) {
+        var pinned = event
+        pinned.userId = userId
+        pinned.anonymousId = anonymousId
+        pinned.messageId = messageId
+        pinned.timestamp = tapTime.string(format: .iso8601WithMilliseconds)
         segment.process(event: pinned)
     }
 

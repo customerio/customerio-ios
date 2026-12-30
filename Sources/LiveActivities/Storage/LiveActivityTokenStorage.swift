@@ -1,5 +1,10 @@
 import Foundation
 
+#if os(iOS)
+import ActivityKit
+import CioLiveActivities_Attributes
+#endif
+
 /// Persists Live Activity token-registration state so unchanged tokens are not re-sent across
 /// app launches.
 ///
@@ -39,12 +44,36 @@ protocol LiveActivityTokenStorage {
     func markDeliveredIfFresh(_ deliveryId: String, ttl: TimeInterval, at date: Date) -> Bool
 
     /// Returns the CIO instance id mapped to a system `Activity.id`, creating and persisting one
-    /// via `orCreate` if none exists yet. Atomic: concurrent callers (a local `start` and the
-    /// registration observer picking up the same activity) resolve to a single id. Persisting the
-    /// mapping lets the observer recover a locally-started activity's id after a relaunch, where the
-    /// minted id is no longer in memory and — for non-`CIOActivityAttribute` types — is not in the
-    /// activity's attributes either.
+    /// via `orCreate` if none exists yet. Atomic: concurrent `adopt` calls for the same activity
+    /// resolve to a single id. Persisting the mapping lets the observer recover a locally-started
+    /// activity's id after a relaunch, where the minted id is no longer in memory and — for
+    /// non-`CIOActivityAttribute` types — is not in the activity's attributes either.
     func resolveInstanceId(forActivityId activityId: String, orCreate: () -> String) -> String
+    /// The CIO instance id mapped to a system `Activity.id`, or `nil` if there is none.
+    func instanceId(forActivityId activityId: String) -> String?
     /// Remove the `Activity.id` → instance id mapping (on activity end).
     func clearInstanceId(forActivityId activityId: String)
 }
+
+extension LiveActivityTokenStorage {
+    /// The instance id of an activity the SDK follows: the persisted id (`start` or `adopt`), else the
+    /// id the server stamped into the attributes (`cioInstanceId`). `nil` for an activity the app
+    /// created itself and never adopted.
+    func followedInstanceId(forActivityId activityId: String, attributesInstanceId: String?) -> String? {
+        if let stored = instanceId(forActivityId: activityId) { return stored }
+        guard let attributesInstanceId, !attributesInstanceId.isEmpty else { return nil }
+        return attributesInstanceId
+    }
+}
+
+#if os(iOS)
+@available(iOS 16.2, *)
+extension ActivityAttributes {
+    /// The id the server stamped into `cioInstanceId`, or `nil` for a type without one. Checked at
+    /// runtime, since an app can register its type through a helper that only knows it as
+    /// `ActivityAttributes`.
+    var serverInstanceId: String? {
+        (self as? any CIOActivityAttribute)?.cioInstanceId
+    }
+}
+#endif
