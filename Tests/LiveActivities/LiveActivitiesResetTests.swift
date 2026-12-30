@@ -110,18 +110,22 @@ struct LiveActivitiesResetTests {
         #expect(tracker.consume("in-flight-1") == true)
     }
 
-    /// Sanity: when the type carries no attributes instance id, reset still marks a (minted) local
-    /// end for the activity, keyed by the token store's resolved id.
-    @Test func reset_marksLocalEnd_whenNoAttributesInstanceId() async {
+    /// When the type carries no attributes instance id, reset marks the local end under the stored id.
+    /// An activity the app never handed over gets no id, or the observer would start following it.
+    @Test func reset_whenNoAttributesInstanceId_marksStoredIdAndIgnoresUnknownActivity() async {
         let tracker = LiveActivityLocalEndTracker()
         let store = FakeTokenStore()
+        _ = store.resolveInstanceId(forActivityId: "adopted") { "stored-id" }
         var config = LiveActivityConfig()
         config.registrations = [
             ActivityTypeRegistration(
                 activityIdentifier: "io.customer.livenotifications.custom",
                 attributesTypeName: "Custom",
                 startObserving: { _ in Task {} },
-                endAllActivities: { prepareLocalEnd in prepareLocalEnd("activitykit-id-2", nil) }
+                endAllActivities: { prepareLocalEnd in
+                    prepareLocalEnd("adopted", nil)
+                    prepareLocalEnd("unknown", nil)
+                }
             )
         ]
         let sdk = FakeLiveActivitiesSDK(isUserIdentified: true)
@@ -129,9 +133,7 @@ struct LiveActivitiesResetTests {
 
         await module.handleReset()
 
-        // The minted id is the one the store resolved for the activity; it must be marked local.
-        let resolved = store.resolveInstanceId(forActivityId: "activitykit-id-2") { "" }
-        #expect(!resolved.isEmpty)
-        #expect(tracker.consume(resolved) == true)
+        #expect(tracker.consume("stored-id") == true)
+        #expect(store.instanceId(forActivityId: "unknown") == nil)
     }
 }

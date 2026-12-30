@@ -21,6 +21,7 @@ enum InAppMessageAction: Equatable {
     case retryFailedInboxDeletes
     case inboxDeleteRetrySucceeded(queueId: String)
     case clearMessageQueue
+    case messageDisplayChanged
     case loadMessage(message: Message)
     /// Lets go of a modal that hasn't been shown. It stays in the queue and the host app gets no dismissed event.
     case cancelLoadingMessage(message: Message)
@@ -105,7 +106,7 @@ enum InAppMessageAction: Equatable {
         case (.inboxDeleteRetrySucceeded(let lhsQueueId), .inboxDeleteRetrySucceeded(let rhsQueueId)):
             return lhsQueueId == rhsQueueId
 
-        case (.clearMessageQueue, .clearMessageQueue):
+        case (.clearMessageQueue, .clearMessageQueue), (.messageDisplayChanged, .messageDisplayChanged):
             return true
 
         case (.loadMessage(let lhsMessage), .loadMessage(let rhsMessage)):

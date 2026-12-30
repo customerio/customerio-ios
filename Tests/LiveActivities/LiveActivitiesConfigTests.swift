@@ -46,6 +46,11 @@ private struct AnotherActivityAttributes: CIOActivityAttribute {
     var cioInstanceId: String
 }
 
+@available(iOS 16.2, *)
+private struct PlainActivityAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {}
+}
+
 struct LiveActivityConfigBuilderTests {
     @Test func defaultBuilder_hasNoRegistrations() {
         let config = LiveActivityConfigBuilder().build()
@@ -93,6 +98,18 @@ struct LiveActivityConfigBuilderTests {
         let ids = Set(config.registrations.map(\.activityIdentifier))
         #expect(ids.contains("com.test.activity"))
         #expect(ids.contains("com.test.another"))
+    }
+
+    /// Customer.io can start only a type whose push-to-start token is observed. An app's own generic
+    /// helper picks the `ActivityAttributes` overload, whatever the type is.
+    @Test func register_throughGenericHelper_observesPushToStartOnlyForCIOActivityAttribute() {
+        guard #available(iOS 17.2, *) else { return }
+        func register<T: ActivityAttributes>(_ type: T.Type) -> Bool {
+            LiveActivityConfigBuilder().register(type, identifier: "com.test.activity").build().registrations[0].observesPushToStart
+        }
+
+        #expect(register(TestActivityAttributes.self))
+        #expect(!register(PlainActivityAttributes.self))
     }
 
     @Test func builderIsValueType_mutationsDoNotAlias() {

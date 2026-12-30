@@ -173,7 +173,7 @@ struct LiveActivityDeliveredMarkerTests {
     }
 }
 
-// MARK: - resolveInstanceId
+// MARK: - followedInstanceId
 
 #if os(iOS)
 import ActivityKit
@@ -191,28 +191,17 @@ private struct LocalOnlyAttributes: ActivityAttributes {
 }
 
 struct LiveActivityInstanceIdTests {
-    /// `adopt` can resolve a server-started activity before the observer sees it. It must take the
-    /// id the server stamped into the attributes, or the server's updates target an id the device
-    /// never reports.
-    @Test func resolveInstanceId_givenServerStartedAttributes_expectServerIdForEveryCaller() {
+    @Test func followedInstanceId_givenAttributesWithoutServerId_expectNilUntilIdIsStored() {
         guard #available(iOS 16.2, *) else { return }
-        let (store, _) = makeStore()
+        let (store, kv) = makeStore()
+        #expect(store.followedInstanceId(forActivityId: "a1", attributesInstanceId: LocalOnlyAttributes().serverInstanceId) == nil)
+        #expect(store.followedInstanceId(forActivityId: "a1", attributesInstanceId: ServerStartableAttributes().serverInstanceId) == nil)
 
-        let adopted = store.resolveInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes(cioInstanceId: "server-id"))
+        _ = store.resolveInstanceId(forActivityId: "a1") { "stored-id" }
 
-        #expect(adopted == "server-id")
-        #expect(store.resolveInstanceId(forActivityId: "a1", attributesInstanceId: "server-id") == "server-id")
-    }
-
-    @Test func resolveInstanceId_givenAttributesWithoutServerId_expectMintedIdKept() {
-        guard #available(iOS 16.2, *) else { return }
-        let (store, _) = makeStore()
-
-        let minted = store.resolveInstanceId(forActivityId: "a1", attributes: LocalOnlyAttributes())
-
-        #expect(!minted.isEmpty)
-        #expect(store.resolveInstanceId(forActivityId: "a1", attributes: ServerStartableAttributes(cioInstanceId: "server-id")) == minted)
-        #expect(!store.resolveInstanceId(forActivityId: "a2", attributes: ServerStartableAttributes()).isEmpty)
+        let relaunched = KeyValueLiveActivityTokenStore(storage: kv)
+        #expect(relaunched.followedInstanceId(forActivityId: "a1", attributesInstanceId: LocalOnlyAttributes().serverInstanceId) == "stored-id")
+        #expect(relaunched.followedInstanceId(forActivityId: "a1", attributesInstanceId: ServerStartableAttributes(cioInstanceId: "server-id").serverInstanceId) == "stored-id")
     }
 }
 #endif

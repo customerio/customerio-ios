@@ -30,6 +30,7 @@ func userAuthenticationMiddleware() -> InAppMessageMiddleware {
         switch action {
         case .initialize,
              .setColorScheme,
+             .messageDisplayChanged,
              .setUserIdentifier,
              .setAnonymousIdentifier,
              .setPageRoute,
@@ -87,12 +88,30 @@ func routeMatchingMiddleware(logger: Logger) -> InAppMessageMiddleware {
 }
 
 func modalMessageDisplayStateMiddleware(logger: Logger, threadUtil: ThreadUtil) -> InAppMessageMiddleware {
-    middleware { _, getState, next, action in
+    middleware { dispatch, getState, next, action in
+        let paused = MessagingInAppImplementation.messageDisplayPaused.wrappedValue
+        if paused, getState().modalMessageState.isLoading {
+            next(.messageDisplayChanged)
+        }
+        // Read after the cancellation above, so it already counts for this very action.
         let state = getState()
+
+        switch action {
+        case .messageDisplayChanged:
+            if !paused, !state.messagesInQueue.isEmpty {
+                dispatch(.processMessageQueue(messages: Array(state.messagesInQueue)))
+            }
+            return
+        case .displayMessage(let message), .dismissMessage(let message, _, _), .cancelLoadingMessage(let message),
+             .engineAction(.messageLoadingFailed(let message, _)):
+            if state.cancelledLoadIds.contains(message.instanceId) { return }
+        default:
+            break
+        }
 
         // A modal can finish loading after it was dismissed, for example by a page rule or a sign-out. Displaying it then
         // would mark it as shown with nothing on screen, and block every later modal.
-        if case .displayMessage(let message) = action, !message.isEmbedded, state.modalMessageState != .loading(message: message) {
+        if case .displayMessage(let message) = action, !message.isEmbedded, !state.modalMessageState.isLoading(message) {
             logger.logWithModuleTag("Ignoring display of message that is not loading: \(message.describeForLogs), current state: \(state.modalMessageState)", level: .debug)
             return
         }
@@ -101,6 +120,8 @@ func modalMessageDisplayStateMiddleware(logger: Logger, threadUtil: ThreadUtil) 
         guard case .loadMessage(let message) = action else {
             return next(action)
         }
+
+        guard !paused else { return }
 
         // If there is a message currently displayed, block loading new message
         guard !state.modalMessageState.isDisplayed else {
@@ -202,7 +223,9 @@ func messageQueueProcessorMiddleware(logger: Logger) -> InAppMessageMiddleware {
             }
             .reduce(into: [Message]()) { result, message in
                 if !result.contains(where: { $0.queueId == message.queueId }) {
-                    result.append(message)
+                    // The retry of a cancelled load is an instance of its own, so late results of the old one can't count for it.
+                    let isCancelled = state.cancelledLoadIds.contains(message.instanceId)
+                    result.append(isCancelled ? Message(messageId: message.messageId, queueId: message.queueId, priority: message.priority, properties: message.properties) : message)
                 }
             }
             .sorted { ($0.priority ?? Int.max) < ($1.priority ?? Int.max) }

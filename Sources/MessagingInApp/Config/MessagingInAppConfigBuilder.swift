@@ -20,6 +20,7 @@ public class MessagingInAppConfigBuilder {
     private let siteId: String?
     // Only kept for the deprecated `MessagingInAppConfigOptions.region`.
     private var region: Region = .US
+    private var messageDisplayPaused = false
     private var colorScheme: ColorScheme = .auto
     private var notificationInboxAccessibilityLabels = NotificationInboxAccessibilityLabels()
 
@@ -48,6 +49,13 @@ public class MessagingInAppConfigBuilder {
         self.region = region
     }
 
+    /// Starts with queued popups held until `resumeMessageDisplay()`. Defaults to false.
+    @discardableResult
+    public func setMessageDisplayPaused(_ paused: Bool) -> MessagingInAppConfigBuilder {
+        messageDisplayPaused = paused
+        return self
+    }
+
     @discardableResult
     public func setColorScheme(_ colorScheme: ColorScheme) -> MessagingInAppConfigBuilder {
         self.colorScheme = colorScheme
@@ -70,6 +78,7 @@ public class MessagingInAppConfigBuilder {
             siteId: siteId ?? "",
             region: region,
             colorScheme: colorScheme,
+            messageDisplayPaused: messageDisplayPaused,
             notificationInboxAccessibilityLabels: notificationInboxAccessibilityLabels
         )
     }
@@ -86,6 +95,7 @@ public extension MessagingInAppConfigBuilder {
     /// Constants used to map each of the options in MessagingInAppConfigOptions.
     private enum Keys: String {
         case siteId
+        case messageDisplayPaused
         case notificationInboxAccessibilityLabels
     }
 
@@ -117,6 +127,10 @@ public extension MessagingInAppConfigBuilder {
         let builder = (config[Keys.siteId.rawValue] as? String)
             .flatMap { $0.isEmpty ? nil : $0 }
             .map { MessagingInAppConfigBuilder(siteId: $0) } ?? MessagingInAppConfigBuilder()
+
+        if let paused = config[Keys.messageDisplayPaused.rawValue] as? Bool {
+            builder.setMessageDisplayPaused(paused)
+        }
 
         if let colorSchemeStr = config["colorScheme"] as? String {
             switch colorSchemeStr {
