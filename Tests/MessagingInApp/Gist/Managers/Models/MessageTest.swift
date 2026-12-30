@@ -3,6 +3,23 @@ import Foundation
 import XCTest
 
 class MessageTest: XCTestCase {
+    // MARK: - fullScreen
+
+    func test_fullScreen_givenTrueInJson_expectTrueAndPositionKept() throws {
+        let json = #"{"gist": {"fullScreen": true, "position": "top"}}"#
+        let properties = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let message = Message(messageId: "test-message", properties: properties)
+
+        XCTAssertTrue(message.gistProperties.fullScreen)
+        XCTAssertEqual(message.gistProperties.position, .top)
+    }
+
+    func test_fullScreen_givenMissingOrNotABool_expectFalse() {
+        XCTAssertFalse(Message(messageId: "test-message", properties: ["gist": [:]]).gistProperties.fullScreen)
+        XCTAssertFalse(Message(messageId: "test-message", properties: ["gist": ["fullScreen": "true"]]).gistProperties.fullScreen)
+    }
+
     // MARK: - doesHavePageRule
 
     func test_doesHavePageRule_givenNoRouteRule_expectFalse() {

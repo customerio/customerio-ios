@@ -10,6 +10,7 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     var currentHeight: CGFloat = 0.0
     weak var gistView: GistView!
     var position: MessagePosition!
+    private var sizing = ModalMessageSizing.content
     var verticalConstraint,
         horizontalConstraint,
         widthConstraint,
@@ -18,9 +19,10 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     /// How far the keyboard reaches up into this view. Zero while the keyboard is hidden.
     private(set) var keyboardOverlap: CGFloat = 0
 
-    func setup(position: MessagePosition) {
+    func setup(position: MessagePosition, sizing: ModalMessageSizing = .content) {
         gistView.delegate = self
         self.position = position
+        self.sizing = sizing
         view.addSubview(gistView)
         setConstraints()
         NotificationCenter.default.addObserver(
@@ -59,9 +61,9 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         maxWidthConstraint.priority = UILayoutPriority.required
         NSLayoutConstraint.activate([horizontalConstraint,
                                      verticalConstraint,
-                                     maxWidthConstraint,
                                      widthConstraint,
                                      heightConstraint])
+        maxWidthConstraint.isActive = sizing == .content
     }
 
     func sizeChanged(message: Message, width: CGFloat, height: CGFloat) {
@@ -76,6 +78,13 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
 
     private func updateConstraintConstants() {
         guard let heightConstraint, let widthConstraint, let verticalConstraint else { return }
+
+        if sizing == .fullScreen {
+            let size = ModalMessageSizing.fullScreenSize(in: view.bounds.size, traits: traitCollection)
+            heightConstraint.constant = size.height
+            widthConstraint.constant = size.width
+            return
+        }
 
         let layout = Self.layout(
             position: position ?? .center,

@@ -13,10 +13,17 @@ class ModalViewManager {
     var overlayColor: String?
     var colorScheme: ColorScheme
 
-    init(gistView: GistView, position: MessagePosition, overlayColor: String?, colorScheme: ColorScheme = .auto) {
+    init(
+        gistView: GistView,
+        position: MessagePosition,
+        sizing: ModalMessageSizing = .content,
+        overlayColor: String?,
+        colorScheme: ColorScheme = .auto
+    ) {
+        let position = sizing == .fullScreen ? .center : position
         self.viewController = GistModalViewController()
         viewController.gistView = gistView
-        viewController.setup(position: position)
+        viewController.setup(position: position, sizing: sizing)
         self.position = position
         self.overlayColor = overlayColor
         self.colorScheme = colorScheme

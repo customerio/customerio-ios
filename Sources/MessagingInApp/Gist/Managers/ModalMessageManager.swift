@@ -69,6 +69,7 @@ public class ModalMessageManager: BaseMessageManager {
         modalViewManager = ModalViewManager(
             gistView: gistView,
             position: gistProperties.position,
+            sizing: gistProperties.fullScreen ? .fullScreen : .content,
             overlayColor: gistProperties.overlayColor,
             colorScheme: colorScheme
         )
