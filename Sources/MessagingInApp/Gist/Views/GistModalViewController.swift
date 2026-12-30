@@ -10,7 +10,7 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     var currentHeight: CGFloat = 0.0
     weak var gistView: GistView!
     var position: MessagePosition!
-    private var sizing = ModalMessageSizing.content
+    private(set) var sizing = ModalMessageSizing.content
     var verticalConstraint,
         horizontalConstraint,
         widthConstraint,
@@ -21,6 +21,8 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     /// Called only for full-screen messages, when the keyboard starts to take a different amount of space from the
     /// message. The value is nil when it takes none.
     var onKeyboardInsetChange: ((CGFloat?) -> Void)?
+    /// Closes the message on VoiceOver's escape gesture, a two-finger scrub. Without it, the gesture does nothing.
+    var onAccessibilityEscape: (() -> Void)?
     private var keyboardInset: CGFloat?
     /// In screen coordinates.
     private var keyboardFrame = CGRect.zero
@@ -186,6 +188,13 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
             guard let self, self.keyboardOverlap == 0 else { return }
             self.webView?.scrollView.setContentOffset(.zero, animated: true)
         })
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        guard let onAccessibilityEscape else { return super.accessibilityPerformEscape() }
+
+        onAccessibilityEscape()
+        return true
     }
 
     /// A full-screen message keeps its size while the keyboard is up. The renderer moves the content clear of it instead.

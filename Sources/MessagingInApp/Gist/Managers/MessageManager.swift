@@ -212,7 +212,7 @@ extension BaseMessageManager: EngineWebDelegate {
         }
     }
 
-    private func handleGistCloseAction(action: String) {
+    func handleGistCloseAction(action: String) {
         logger.logWithModuleTag("Dismissing from action: \(action)", level: .info)
         inAppMessageManager.dispatch(
             action: .dismissMessage(

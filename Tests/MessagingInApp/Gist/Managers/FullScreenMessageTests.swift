@@ -96,6 +96,39 @@ class FullScreenMessageTests: UnitTest {
         XCTAssertEqual(webView.scrollView.contentOffset.y, 83)
     }
 
+    func test_accessibilityEscape_givenFullScreen_expectSameDismissalAsCloseButton() throws {
+        let viewController = try show(["fullScreen": true])
+
+        XCTAssertTrue(viewController.accessibilityPerformEscape())
+        let byEscape = dismissals
+        manager.tap(name: "close", action: "gist://close", system: false)
+
+        XCTAssertEqual(byEscape.count, 1)
+        XCTAssertEqual(Array(dismissals.dropFirst()), byEscape)
+    }
+
+    func test_accessibilityEscape_givenPersistentOrNotFullScreen_expectIgnored() throws {
+        for gist in [["fullScreen": true, "persistent": true], ["fullScreen": false]] {
+            XCTAssertFalse(try show(gist).accessibilityPerformEscape(), "\(gist)")
+        }
+        XCTAssertEqual(dismissals, [])
+    }
+
+    func test_show_expectWindowIsAccessibilityModalOnlyInFullScreen() throws {
+        for fullScreen in [true, false] {
+            _ = try show(["fullScreen": fullScreen])
+
+            XCTAssertEqual(manager.gistView.window?.accessibilityViewIsModal, fullScreen)
+        }
+    }
+
+    private var dismissals: [InAppMessageAction] {
+        inAppMessageManagerMock.dispatchReceivedInvocations.map(\.action).filter {
+            if case .dismissMessage = $0 { return true }
+            return false
+        }
+    }
+
     private let screen = UIScreen.main.bounds
 
     /// Docked at the bottom of the screen. Hidden when the height is zero.
@@ -109,6 +142,7 @@ class FullScreenMessageTests: UnitTest {
     }
 
     private func show(_ gist: [String: Any]) throws -> GistModalViewController {
+        manager?.gistView.window?.isHidden = true
         let message = Message(messageId: "test-message", queueId: "test-queue", properties: ["gist": gist])
         manager = ModalMessageManager(state: InAppMessageState(siteId: "test-site", dataCenter: "US"), message: message)
         manager.isMessageLoaded = true

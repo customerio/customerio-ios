@@ -35,6 +35,9 @@ class ModalViewManager {
         viewController.appWindow = appWindow
         applyColorScheme()
         window?.rootViewController = viewController
+        let isFullScreen = viewController.sizing == .fullScreen
+        // Keeps VoiceOver out of the app's window behind the message.
+        window?.accessibilityViewIsModal = isFullScreen
         window?.isHidden = false
         var finalPosition: CGFloat = 0
 
@@ -57,6 +60,9 @@ class ModalViewManager {
             UIView.animate(withDuration: 0.1, delay: 0, options: [.curveEaseIn], animations: {
                 self.viewController.view.backgroundColor = overlayColor
             }, completion: nil)
+            if isFullScreen {
+                UIAccessibility.post(notification: .screenChanged, argument: self.viewController.view)
+            }
             completionHandler()
         })
 
