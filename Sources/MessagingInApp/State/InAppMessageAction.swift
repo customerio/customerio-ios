@@ -39,9 +39,23 @@ enum InAppMessageAction: Equatable {
 
     /// Represents an action that can be dispatched to InAppMessage store.
     /// It only contains actions that are related to Gist engine view.
-    enum EngineAction: Equatable {
+    enum EngineAction: Equatable, CustomStringConvertible {
         case tap(message: Message, route: String, name: String, action: String)
         case messageLoadingFailed(message: Message, error: InAppMessageError)
+
+        /// The store logs every action. A reserved link can carry profile values, so only its kind and name are shown;
+        /// the renderer can also pass the link itself as `name`.
+        var description: String {
+            switch self {
+            case .tap(let message, let route, let name, let action):
+                if let reservedAction = ReservedAction(action: action) {
+                    return "tap(message: \(message), route: \(route), action: reserved \(reservedAction.describeForLogs))"
+                }
+                return "tap(message: \(message), route: \(route), name: \(name), action: \(action))"
+            case .messageLoadingFailed(let message, let error):
+                return "messageLoadingFailed(message: \(message), error: \(error))"
+            }
+        }
     }
 
     /// Represents an action that can be dispatched to InAppMessage store.
