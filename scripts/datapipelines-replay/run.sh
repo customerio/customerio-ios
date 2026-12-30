@@ -14,12 +14,18 @@
 #
 # Usage: scripts/datapipelines-replay/run.sh [--harness <mobile-replay-harness checkout>] [--out <dir>]
 #                                            [--flaky <file>] [--scenarios <dir>] [--known <file>]
+#                                            [--module datapipelines|geofence]
 #   --harness  default: $CIO_DATAPIPELINES_HARNESS, else the sibling checkout ../mobile-replay-harness
 #   --out      default: build/datapipelines-replay (its results/, gate/ and logs/ are replaced on every run)
 #   --flaky    the gate's flaky list; default: the harness's known-failures/datapipelines/flaky-ios.json
 #   --scenarios  default: the harness's scenarios/datapipelines (scenarios/datapipelines-lane holds the
 #                lane's new-contract versions, with known-failures/datapipelines-lane/ios.json as --known)
 #   --known    default: the harness's known-failures/datapipelines/ios.json
+#   --module   default datapipelines. geofence replays the harness's scenarios/geofence files
+#              (module geofence, platform ios or any) through LocationGeofenceTests'
+#              GeofenceReplayFileTests instead, and gates them with --module geofence and
+#              known-failures/geofence/ios.json; its flaky list is optional. The other defaults and
+#              settings are the same.
 # Env: CIO_DATAPIPELINES_REPS (default 1; the nightly uses 5), CIO_DATAPIPELINES_ONLY (comma-separated
 #      scenario names), CIO_DATAPIPELINES_MUTATION (a StreamMutation),
 #      CIO_DATAPIPELINES_SIMULATORS (comma-separated UDIDs, at most 3; any not booted is booted, and
@@ -43,6 +49,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 harness=${CIO_DATAPIPELINES_HARNESS:-$repo/../mobile-replay-harness}
 out=$repo/build/datapipelines-replay
 flaky=""
+module=datapipelines
 while [ $# -gt 0 ]; do
   case "$1" in
     --harness) harness="$2"; shift 2 ;;
@@ -50,16 +57,24 @@ while [ $# -gt 0 ]; do
     --flaky) flaky="$2"; shift 2 ;;
     --scenarios) scenarios="$2"; shift 2 ;;
     --known) known="$2"; shift 2 ;;
+    --module) module="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 64 ;;
   esac
 done
+case "$module" in
+  datapipelines) test_bundle=ScenarioTests; replay_tests=ScenarioTests.ReplayFileTests ;;
+  geofence) test_bundle=LocationGeofenceTests; replay_tests=LocationGeofenceTests.GeofenceReplayFileTests ;;
+  *) echo "unknown module: $module (datapipelines or geofence)" >&2; exit 64 ;;
+esac
 harness=$(cd "$harness" 2>/dev/null && pwd) || { echo "no harness checkout at $harness" >&2; exit 2; }
 # Absolute: the test processes run from another directory
-scenarios=$(cd "${scenarios:-$harness/scenarios/datapipelines}" 2>/dev/null && pwd) || { echo "no scenarios directory" >&2; exit 2; }
-known=${known:-$harness/known-failures/datapipelines/ios.json}
+scenarios=$(cd "${scenarios:-$harness/scenarios/$module}" 2>/dev/null && pwd) || { echo "no scenarios directory" >&2; exit 2; }
+known=${known:-$harness/known-failures/$module/ios.json}
 gate=$harness/tools/datapipelines_gate.py
-flaky=${flaky:-$harness/known-failures/datapipelines/flaky-ios.json}
-for path in "$scenarios" "$known" "$gate" "$flaky"; do
+flaky=${flaky:-$harness/known-failures/$module/flaky-ios.json}
+# Geofence has no flaky list yet: the gate reads none when it's absent
+[ "$module" = geofence ] && [ ! -e "$flaky" ] && flaky=""
+for path in "$scenarios" "$known" "$gate" ${flaky:+"$flaky"}; do
   [ -e "$path" ] || { echo "the harness checkout has no $path" >&2; exit 2; }
 done
 # The runner and the grader rely on how Segment behaves at the version the harness was checked
@@ -113,7 +128,7 @@ fi
 platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path 2>/dev/null)
 agent=$platform/Developer/Library/Xcode/Agents/xctest
 products=$derived/Build/Products/Debug-iphonesimulator
-bundle=$products/ScenarioTests.xctest
+bundle=$products/$test_bundle.xctest
 if [ -z "$platform" ] || [ ! -f "$agent" ]; then
   echo "CANNOT LAUNCH TESTS: no xctest agent at '$agent' (xcrun --sdk iphonesimulator --show-sdk-platform-path)" >&2
   exit 3
@@ -157,22 +172,24 @@ spawn_tests() {
 }
 
 failed=()
-if [ -z "${CIO_DATAPIPELINES_SKIP_SELF_TESTS:-}" ]; then
+# The self-tests are the data-pipelines runner's own
+if [ "$module" = datapipelines ] && [ -z "${CIO_DATAPIPELINES_SKIP_SELF_TESTS:-}" ]; then
   spawn_tests "${simulators[0]}" ScenarioTests.ReplayFileSelfTests > "$out/logs/self-tests.log" 2>&1 || failed+=("self-tests")
 fi
 
-# This suite's scenarios, as the tests discover them: module datapipelines, platform ios or any, in
+# This suite's scenarios, as the tests discover them: module $module, platform ios or any, in
 # file order; a file whose header can't be read is kept, so its run fails by name
-names=$(python3 -I - "$scenarios" "${CIO_DATAPIPELINES_ONLY:-}" <<'PY'
+names=$(python3 -I - "$scenarios" "${CIO_DATAPIPELINES_ONLY:-}" "$module" <<'PY'
 import json, pathlib, sys
 only = {name.strip() for name in sys.argv[2].split(",") if name.strip()}
+module = sys.argv[3]
 for path in sorted(pathlib.Path(sys.argv[1]).glob("*.scenario.ndjson")):
     name = path.name[: -len(".scenario.ndjson")]
     try:
         header = json.loads(path.read_text().splitlines()[0])
     except (OSError, ValueError, IndexError):
         header = None
-    if isinstance(header, dict) and (header.get("module") != "datapipelines" or header.get("platform") not in ("ios", "any")):
+    if isinstance(header, dict) and (header.get("module") != module or header.get("platform") not in ("ios", "any")):
         continue
     if not sys.argv[2] or name in only:
         print(name)
@@ -228,7 +245,7 @@ for ((worker = 0; worker < count; worker++)); do
   (
     for ((index = worker; index < ${#runs[@]}; index += count)); do
       set -- ${runs[$index]}
-      spawn_tests "${simulators[$worker]}" ScenarioTests.ReplayFileTests \
+      spawn_tests "${simulators[$worker]}" "$replay_tests" \
         SIMCTL_CHILD_CIO_DATAPIPELINES_ONLY="$1" SIMCTL_CHILD_CIO_DATAPIPELINES_REP="$2" SIMCTL_CHILD_CIO_DATAPIPELINES_REPS="$reps" \
         > "$out/logs/$1-$2.log" 2>&1 || echo "$1 rep $2" >> "$out/logs/failed-$worker.txt"
     done
@@ -247,7 +264,8 @@ if [ "${#failed[@]}" -gt 0 ]; then
   printf '  %s\n' "${failed[@]}"
 fi
 
-python3 -I "$gate" --platform ios --results "$out/results" --scenarios "$scenarios" --known "$known" --flaky "$flaky" --out "$out/gate"
+python3 -I "$gate" --module "$module" --platform ios --results "$out/results" --scenarios "$scenarios" --known "$known" \
+  ${flaky:+--flaky "$flaky"} --out "$out/gate"
 code=$?
 echo "report: $out/gate/report.txt"
 if [ "$code" -eq 0 ] && [ "$tests" -ne 0 ]; then

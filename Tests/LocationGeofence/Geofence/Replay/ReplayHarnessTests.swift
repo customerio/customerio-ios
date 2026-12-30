@@ -566,4 +566,36 @@ struct ReplayHarnessTests {
             #expect(harness.conditionMonitor.operations.count == armedOnce, "the second run drove the OS: \(harness.conditionMonitor.operations[armedOnce...])")
         }
     }
+
+    /// The location module keeps its last-known fix in memory (`LastLocationStorage`), so a relaunch
+    /// loses it and the persisted tracked cache, which silent geofence fixes never update, answers.
+    @Test
+    @available(iOS 17.0, *)
+    func reenterProcess_givenStoredLastKnownLocation_expectItDiesWithTheProcess() async throws {
+        try await ReplayHarness.withTail {
+            let harness = ReplayHarness()
+            harness.storesLastKnownLocation = true
+            harness.feedFix(latitude: Self.latitude, longitude: Self.longitude, accuracy: 10, age: 0, source: .bus)
+            #expect(harness.moduleLastKnownLocation != nil, "the delivered fix was not stored")
+
+            harness.reenterProcess()
+
+            #expect(harness.moduleLastKnownLocation == nil, "the last-known location survived the relaunch")
+        }
+    }
+
+    /// The control: ReplayMatcher's runs never store one, and a relaunch must not start.
+    @Test
+    @available(iOS 17.0, *)
+    func reenterProcess_givenLastKnownLocationNotStored_expectItStaysNil() async throws {
+        try await ReplayHarness.withTail {
+            let harness = ReplayHarness()
+            harness.feedFix(latitude: Self.latitude, longitude: Self.longitude, accuracy: 10, age: 0, source: .bus)
+            #expect(harness.moduleLastKnownLocation == nil, "a run that does not store it stored one")
+
+            harness.reenterProcess()
+
+            #expect(harness.moduleLastKnownLocation == nil, "the relaunch set one")
+        }
+    }
 }
