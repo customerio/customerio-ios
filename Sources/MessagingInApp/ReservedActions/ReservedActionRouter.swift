@@ -22,10 +22,24 @@ protocol ReservedActionPerforming {
     func prepare(_ action: ReservedAction, message: Message) -> (() -> Void)?
 }
 
-/// Runs each reserved action with its handler. It has none yet, so every `customerio://` link keeps its normal handling.
+/// Runs each reserved action with its handler.
 struct ReservedActionPerformer: ReservedActionPerforming {
+    /// `customerio://track-event?name=<event>&properties=<url-encoded JSON object, optional>`
+    static let trackEventHost = "track-event"
+    /// `customerio://set-profile-attribute?name=<attribute>&value=<url-encoded JSON literal>`
+    static let setProfileAttributeHost = "set-profile-attribute"
+
+    let tapActions: TapActions
+
     func prepare(_ action: ReservedAction, message: Message) -> (() -> Void)? {
-        nil
+        switch action.host {
+        case Self.trackEventHost:
+            return tapActions.prepareTrackEvent(action)
+        case Self.setProfileAttributeHost:
+            return tapActions.prepareSetProfileAttribute(action)
+        default:
+            return nil
+        }
     }
 }
 

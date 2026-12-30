@@ -91,7 +91,16 @@ open class BaseMessageManager {
     private static func makeReservedActionRouter(diGraph: DIGraphShared) -> ReservedActionRouter {
         let inAppMessageManager = diGraph.inAppMessageManager
         return ReservedActionRouter(
-            performer: ReservedActionPerformer(),
+            performer: ReservedActionPerformer(
+                tapActions: TapActions(
+                    tappingProfile: {
+                        diGraph.getOptional(DataPipelineTracking.self).map { TappingProfile(userId: $0.registeredUserId, anonymousId: $0.anonymousId) }
+                    },
+                    now: { diGraph.dateUtil.now },
+                    eventBusHandler: diGraph.eventBusHandler,
+                    logger: diGraph.logger
+                )
+            ),
             logger: diGraph.logger,
             dismiss: { message in
                 inAppMessageManager.dispatch(action: ReservedActionPolicy.dismissal(of: message))

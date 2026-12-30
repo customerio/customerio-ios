@@ -82,8 +82,9 @@ class ReservedActionRouterTests: UnitTest {
         XCTAssertEqual(steps, ["prepared", "recorded"])
     }
 
-    func test_performer_givenNoActionsYet_expectEveryLinkLeftToNormalHandling() {
-        let router = ReservedActionRouter(performer: ReservedActionPerformer(), logger: log, dismiss: { _ in XCTFail("must not dismiss") })
+    func test_performer_givenUnknownAction_expectLeftToNormalHandling() {
+        let tapActions = TapActions(tappingProfile: { nil }, now: { Date() }, eventBusHandler: diGraphShared.eventBusHandler, logger: log)
+        let router = ReservedActionRouter(performer: ReservedActionPerformer(tapActions: tapActions), logger: log, dismiss: { _ in XCTFail("must not dismiss") })
 
         XCTAssertFalse(router.route(action: "customerio://anything", message: message) { XCTFail("must not record") })
     }
