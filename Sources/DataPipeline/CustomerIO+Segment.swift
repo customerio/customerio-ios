@@ -32,6 +32,8 @@ public extension CustomerIO {
     func reset() {
         DataPipelineLogTail.input("api.reset") {
             DataPipeline.shared.segment.reset()
+            // The device updates sent so far were for the profile that was just reset
+            (DataPipeline.shared.implementation as? DataPipelineImplementation)?.forgetSentDeviceUpdate()
         }
     }
 }

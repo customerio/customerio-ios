@@ -213,6 +213,17 @@ class DataPipelineAlreadySentTokenTests: IntegrationTest {
         XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.userId), [userA, nil])
     }
 
+    func test_registerDeviceToken_givenReset_expectOneDeviceUpdateForNewAnonymousProfile() {
+        customerIO.identify(userId: userA)
+        customerIO.registerDeviceToken(token)
+        customerIO.reset()
+
+        customerIO.registerDeviceToken(token)
+        customerIO.registerDeviceToken(token)
+
+        XCTAssertEqual(outputReader.deviceUpdateEvents.map(\.userId), [userA, nil])
+    }
+
     func test_identify_givenSignedOutThenSameProfileAgain_expectDeviceUpdateForProfile() {
         customerIO.identify(userId: userA)
         customerIO.registerDeviceToken(token)
