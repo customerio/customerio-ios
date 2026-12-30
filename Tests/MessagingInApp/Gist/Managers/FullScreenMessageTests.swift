@@ -3,12 +3,14 @@
 @testable import CioMessagingInAppMocks
 import SharedTests
 import UIKit
+import WebKit
 import XCTest
 
 /// Shows messages through `ModalMessageManager`, from the message's settings to the view on screen.
 class FullScreenMessageTests: UnitTest {
     private let inAppMessageManagerMock = InAppMessageManagerMock()
     private let engineWebMock = EngineWebInstanceMock()
+    private let webView = WKWebView()
     private var manager: ModalMessageManager!
 
     override func setUp() {
@@ -16,7 +18,7 @@ class FullScreenMessageTests: UnitTest {
         inAppMessageManagerMock.dispatchReturnValue = Task {}
         inAppMessageManagerMock.subscribeReturnValue = Task {}
         inAppMessageManagerMock.unsubscribeReturnValue = Task {}
-        engineWebMock.underlyingView = UIView()
+        engineWebMock.underlyingView = webView
         diGraphShared.override(value: inAppMessageManagerMock, forType: InAppMessageManager.self)
         diGraphShared.override(value: EngineWebProviderStub(engineWebMock: engineWebMock), forType: EngineWebProvider.self)
     }
@@ -51,6 +53,61 @@ class FullScreenMessageTests: UnitTest {
         XCTAssertEqual(manager.gistView.frame, CGRect(x: 93, y: 550, width: 414, height: 250))
     }
 
+    func test_keyboard_givenFullScreen_expectSizeKeptAndInsetSentUntilItCloses() throws {
+        _ = try show(["fullScreen": true])
+        try resizeWindow(width: screen.width, height: screen.height)
+        let frame = manager.gistView.frame
+
+        postKeyboard(height: 300)
+        XCTAssertEqual(manager.gistView.frame, frame)
+        // A window that no longer fills the screen, as on iPad.
+        try resizeWindow(y: 40, width: screen.width, height: screen.height - 100)
+        let resizedFrame = manager.gistView.frame
+        postKeyboard(height: 0)
+
+        let keyboardTop = screen.height - 300
+        XCTAssertEqual(
+            engineWebMock.updateBottomInsetReceivedInvocations,
+            [frame.maxY - keyboardTop, 40 + resizedFrame.maxY - keyboardTop, nil]
+        )
+    }
+
+    func test_keyboard_givenNotFullScreen_expectNoInsetSent() throws {
+        _ = try show([:])
+
+        postKeyboard(height: 300)
+
+        XCTAssertFalse(engineWebMock.updateBottomInsetCalled)
+    }
+
+    func test_pageScroll_givenFullScreen_expectHeldAtTop() throws {
+        _ = try show(["fullScreen": true])
+
+        webView.scrollView.contentOffset.y = 83
+
+        XCTAssertEqual(webView.scrollView.contentOffset.y, 0)
+    }
+
+    func test_pageScroll_givenNotFullScreen_expectLeftAlone() throws {
+        _ = try show([:])
+
+        webView.scrollView.contentOffset.y = 83
+
+        XCTAssertEqual(webView.scrollView.contentOffset.y, 83)
+    }
+
+    private let screen = UIScreen.main.bounds
+
+    /// Docked at the bottom of the screen. Hidden when the height is zero.
+    private func postKeyboard(height: CGFloat) {
+        let frame = CGRect(x: 0, y: screen.height - height, width: screen.width, height: 300)
+        NotificationCenter.default.post(
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil,
+            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: frame, UIResponder.keyboardAnimationDurationUserInfoKey: 0.0]
+        )
+    }
+
     private func show(_ gist: [String: Any]) throws -> GistModalViewController {
         let message = Message(messageId: "test-message", queueId: "test-queue", properties: ["gist": gist])
         manager = ModalMessageManager(state: InAppMessageState(siteId: "test-site", dataCenter: "US"), message: message)
@@ -59,9 +116,9 @@ class FullScreenMessageTests: UnitTest {
         return try XCTUnwrap(manager.gistView.delegate as? GistModalViewController)
     }
 
-    private func resizeWindow(width: CGFloat, height: CGFloat) throws {
+    private func resizeWindow(y: CGFloat = 0, width: CGFloat, height: CGFloat) throws {
         let window = try XCTUnwrap(manager.gistView.window)
-        window.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        window.frame = CGRect(x: 0, y: y, width: width, height: height)
         window.layoutIfNeeded()
     }
 }

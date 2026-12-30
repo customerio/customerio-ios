@@ -73,6 +73,9 @@ public class ModalMessageManager: BaseMessageManager {
             overlayColor: gistProperties.overlayColor,
             colorScheme: colorScheme
         )
+        modalViewManager?.viewController.onKeyboardInsetChange = { [weak self] inset in
+            self?.engine.updateBottomInset(inset)
+        }
         // Show the modal with an optional completion
         modalViewManager?.showModalView { [weak self] in
             self?.elapsedTimer.end()

@@ -473,6 +473,11 @@ class EngineWebInstanceMock: @unchecked Sendable, EngineWebInstance, Mock {
         _updateColorSchemeReceivedInvocations.wrappedValue = []
 
         mockCalled = false // do last as resetting properties above can make this true
+        _updateBottomInsetCallsCount.wrappedValue = 0
+        _updateBottomInsetReceivedArguments.wrappedValue = nil
+        _updateBottomInsetReceivedInvocations.wrappedValue = []
+
+        mockCalled = false // do last as resetting properties above can make this true
     }
 
     // MARK: - cleanEngineWeb
@@ -537,6 +542,45 @@ class EngineWebInstanceMock: @unchecked Sendable, EngineWebInstance, Mock {
         _updateColorSchemeReceivedArguments.wrappedValue = scheme
         _updateColorSchemeReceivedInvocations.append(scheme)
         updateColorSchemeClosure?(scheme)
+    }
+
+    // MARK: - updateBottomInset
+
+    /// Number of times the function was called.
+    private let _updateBottomInsetCallsCount: CioInternalCommon.Synchronized<Int> = .init(0)
+    var updateBottomInsetCallsCount: Int {
+        _updateBottomInsetCallsCount.wrappedValue
+    }
+
+    /// `true` if the function was ever called.
+    var updateBottomInsetCalled: Bool {
+        updateBottomInsetCallsCount > 0
+    }
+
+    /// The arguments from the *last* time the function was called.
+    private let _updateBottomInsetReceivedArguments: CioInternalCommon.Synchronized<CGFloat??> = .init(nil)
+    var updateBottomInsetReceivedArguments: CGFloat?? {
+        _updateBottomInsetReceivedArguments.wrappedValue
+    }
+
+    /// Arguments from *all* of the times that the function was called.
+    private let _updateBottomInsetReceivedInvocations: CioInternalCommon.Synchronized<[CGFloat?]> = .init([])
+    var updateBottomInsetReceivedInvocations: [CGFloat?] {
+        _updateBottomInsetReceivedInvocations.wrappedValue
+    }
+
+    /**
+     Set closure to get called when function gets called. Great way to test logic or return a value for the function.
+     */
+    var updateBottomInsetClosure: ((CGFloat?) -> Void)?
+
+    /// Mocked function for `updateBottomInset(_ inset: CGFloat?)`. Your opportunity to return a mocked value and check result of mock in test code.
+    func updateBottomInset(_ inset: CGFloat?) {
+        mockCalled = true
+        _updateBottomInsetCallsCount += 1
+        _updateBottomInsetReceivedArguments.wrappedValue = inset
+        _updateBottomInsetReceivedInvocations.append(inset)
+        updateBottomInsetClosure?(inset)
     }
 }
 

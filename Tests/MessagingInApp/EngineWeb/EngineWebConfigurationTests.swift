@@ -50,6 +50,17 @@ class EngineWebConfigurationTests: UnitTest {
         XCTAssertFalse(script.contains("capabilities"), script)
     }
 
+    func test_bottomInsetScript_expectInsetOrExplicitNull() {
+        XCTAssertEqual(
+            EngineWeb.bottomInsetScript(336),
+            #"window.postMessage({"action": "updateSafeAreaInsets", "safeAreaInsets": {"bottom": 336.0}}, '*');"#
+        )
+        XCTAssertEqual(
+            EngineWeb.bottomInsetScript(nil),
+            #"window.postMessage({"action": "updateSafeAreaInsets", "safeAreaInsets": {"bottom": null}}, '*');"#
+        )
+    }
+
     func test_encode_givenNoKey_expectKeyOmitted() throws {
         let configuration = EngineWebConfiguration(
             siteId: "test-site",

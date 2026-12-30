@@ -17,4 +17,16 @@ enum ModalMessageSizing {
 
         return CGSize(width: min(window.width * tabletRatio, tabletMaxWidth), height: window.height * tabletRatio)
     }
+
+    /// How much of a full-screen message the keyboard covers, measured up from the message's bottom edge. Only a docked
+    /// keyboard counts: one that is as wide as the screen and attached to its bottom. Returns nil when the keyboard takes
+    /// no space, which includes a floating or undocked keyboard because it can be moved away.
+    static func keyboardInset(keyboard: CGRect, message: CGRect, screen: CGRect) -> CGFloat? {
+        // A point of slack for rounding.
+        let edges = screen.insetBy(dx: 1, dy: 1)
+        let isDocked = keyboard.minX <= edges.minX && keyboard.maxX >= edges.maxX && keyboard.maxY >= edges.maxY
+        guard isDocked, keyboard.minY < message.maxY else { return nil }
+
+        return message.maxY - keyboard.minY
+    }
 }
