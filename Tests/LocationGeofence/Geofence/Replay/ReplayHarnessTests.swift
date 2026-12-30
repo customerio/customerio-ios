@@ -584,7 +584,7 @@ struct ReplayHarnessTests {
         }
     }
 
-    /// The control: ReplayMatcher's runs never store one, and a relaunch must not start.
+    /// The control: the unit tests never store one, and a relaunch must not start.
     @Test
     @available(iOS 17.0, *)
     func reenterProcess_givenLastKnownLocationNotStored_expectItStaysNil() async throws {

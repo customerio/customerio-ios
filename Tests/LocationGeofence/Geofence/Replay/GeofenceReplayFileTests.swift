@@ -16,14 +16,13 @@ struct GeofenceReplayCase: Sendable, CustomTestStringConvertible {
 /// The geofence scenarios on the shared replay runner: `scripts/datapipelines-replay/run.sh --module
 /// geofence` starts one test process per run (scenario x rep), and `mobile-replay-harness`'s gate
 /// (`tools/datapipelines_gate.py --module geofence`) grades each dump with `tools/grade_geofence.py`
-/// (iOS's ReplayMatcher rule) against `known-failures/geofence/ios.json`.
+/// (iOS's decision-matching rule) against `known-failures/geofence/ios.json`.
 ///
-/// Each run replays its file with `ReplayRunner` on a `ReplayHarness`, as `ScenarioReplayTests` does,
-/// with one difference: the location module's last known location follows the fixes it delivers
-/// (`storesLastKnownLocation`), as on Android's runner. What `ScenarioReplayTests` asserts besides the
-/// decisions (inputs with no seam, fetches and reads that diverged from the drive, OS callbacks
-/// delivered before the SDK listened) becomes the row's notes, which the gate fails on unless a known
-/// entry lists them. A case fails only when its file can't be read or its run throws.
+/// Each run replays its file with `ReplayRunner` on a `ReplayHarness`. The location module's last known
+/// location follows the fixes it delivers (`storesLastKnownLocation`), as on Android's runner. What the
+/// decisions leave out (inputs with no seam, fetches and reads that diverged from the drive, OS
+/// callbacks delivered before the SDK listened) becomes the row's notes, which the gate fails on unless
+/// a known entry lists them. A case fails only when its file can't be read or its run throws.
 ///
 /// No cases unless `run.sh` names a scenarios directory and a results directory, so this suite does
 /// nothing in the package's own test runs. Env (from `run.sh`, through `SIMCTL_CHILD_`):
@@ -74,8 +73,7 @@ struct GeofenceReplayFileTests {
         GeofenceResults.dump(replayCase, emitted: result.emitted)
     }
 
-    /// What `ScenarioReplayTests.replay_givenRecordedDrive_expectRecordedDecisions` expects besides the
-    /// decisions, as row notes.
+    /// What a run reports besides its decisions, as row notes.
     @available(iOS 17.0, *)
     private static func notes(_ result: ReplayRunner.Result, _ harness: ReplayHarness) -> [String] {
         var notes = result.unsupported.map { "unsupported input: \($0)" }

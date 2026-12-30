@@ -38,7 +38,7 @@ not require a previously delivered ENTER.
 
 `ReplayDwellSchedulerTests` also checks cancellation, deadline ordering and timers created during
 boundary releases. `ReplayFixProviderTests` checks that re-reading a cached fix does not make it fresh.
-Existing recorded corpus scenarios continue to run through `ScenarioReplayTests`.
+Recorded corpus scenarios run through the shared replay runner (`scripts/datapipelines-replay/run.sh --module geofence`) and the harness gate.
 
 ## Capture compatibility and limits
 
