@@ -45,6 +45,11 @@
 # tests could not be launched.
 set -u
 
+# A setup problem (an argument, a checkout or an input file) prints one `setup error: ` line that names the
+# missing input and nothing from the harness: the geofence replay workflow lets exactly that prefix into its
+# public log, so a run that stops before the gate still says what was missing.
+setup_error() { echo "setup error: $1" >&2; exit "$2"; }
+
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 harness=${CIO_DATAPIPELINES_HARNESS:-$repo/../mobile-replay-harness}
 out=$repo/build/datapipelines-replay
@@ -58,24 +63,25 @@ while [ $# -gt 0 ]; do
     --scenarios) scenarios="$2"; shift 2 ;;
     --known) known="$2"; shift 2 ;;
     --module) module="$2"; shift 2 ;;
-    *) echo "unknown argument: $1" >&2; exit 64 ;;
+    *) setup_error "unknown argument: $1" 64 ;;
   esac
 done
 case "$module" in
   datapipelines) test_bundle=ScenarioTests; replay_tests=ScenarioTests.ReplayFileTests ;;
   geofence) test_bundle=LocationGeofenceTests; replay_tests=LocationGeofenceTests.GeofenceReplayFileTests ;;
-  *) echo "unknown module: $module (datapipelines or geofence)" >&2; exit 64 ;;
+  *) setup_error "unknown module: $module (datapipelines or geofence)" 64 ;;
 esac
-harness=$(cd "$harness" 2>/dev/null && pwd) || { echo "no harness checkout at $harness" >&2; exit 2; }
+given_harness=$harness
+harness=$(cd "$harness" 2>/dev/null && pwd) || setup_error "no harness checkout at $given_harness" 2
 # Absolute: the test processes run from another directory
-scenarios=$(cd "${scenarios:-$harness/scenarios/$module}" 2>/dev/null && pwd) || { echo "no scenarios directory" >&2; exit 2; }
+scenarios=$(cd "${scenarios:-$harness/scenarios/$module}" 2>/dev/null && pwd) || setup_error "no scenarios directory (scenarios/$module in the harness checkout, or --scenarios)" 2
 known=${known:-$harness/known-failures/$module/ios.json}
 gate=$harness/tools/datapipelines_gate.py
 flaky=${flaky:-$harness/known-failures/$module/flaky-ios.json}
 # Geofence has no flaky list yet: the gate reads none when it's absent
 [ "$module" = geofence ] && [ ! -e "$flaky" ] && flaky=""
 for path in "$scenarios" "$known" "$gate" ${flaky:+"$flaky"}; do
-  [ -e "$path" ] || { echo "the harness checkout has no $path" >&2; exit 2; }
+  [ -e "$path" ] || setup_error "not found in the harness checkout: ${path#"$harness"/}" 2
 done
 # The runner and the grader rely on how Segment behaves at the version the harness was checked
 # against (its guards/segment-pins.json); a bump can change that without a compile error
@@ -92,14 +98,12 @@ if [ -z "$simulator_list" ]; then
 devices = json.load(sys.stdin)["devices"]
 print(",".join([d["udid"] for runtime, booted in sorted(devices.items()) if ".SimRuntime.iOS-" in runtime for d in booted][:3]))')
   if [ -z "$simulator_list" ]; then
-    echo "no booted iOS simulator: boot one, or name 1 to 3 in CIO_DATAPIPELINES_SIMULATORS" >&2
-    exit 64
+    setup_error "no booted iOS simulator: boot one, or name 1 to 3 in CIO_DATAPIPELINES_SIMULATORS" 64
   fi
 fi
 IFS=, read -r -a simulators <<< "$simulator_list"
 if [ "${#simulators[@]}" -lt 1 ] || [ "${#simulators[@]}" -gt 3 ]; then
-  echo "CIO_DATAPIPELINES_SIMULATORS names ${#simulators[@]} simulator(s); use 1 to 3" >&2
-  exit 64
+  setup_error "CIO_DATAPIPELINES_SIMULATORS names ${#simulators[@]} simulator(s); use 1 to 3" 64
 fi
 derived=${CIO_DATAPIPELINES_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/cio-datapipelines-replay-$(printf %s "$repo" | shasum | cut -c1-12)}
 reps=${CIO_DATAPIPELINES_REPS:-1}

@@ -140,13 +140,16 @@ jobs:
           on_main=unknown
           if GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$RUNNER_TEMP/harness-check-hosts -o LogLevel=ERROR" \
             git -C .harness fetch "${args[@]}" origin main; then
-            if git -C .harness merge-base --is-ancestor "$SHA" origin/main; then on_main=yes; else on_main=no; fi
+            # Exit 0 is an ancestor and 1 is not. Anything else (a pin commit the clone doesn't have, a broken
+            # clone) says nothing about main, so it stays "unknown" instead of blaming the pin.
+            git -C .harness merge-base --is-ancestor "$SHA" origin/main && rc=0 || rc=$?
+            case "$rc" in 0) on_main=yes ;; 1) on_main=no ;; esac
           fi
           rm -f "$key" "$RUNNER_TEMP/harness-check-hosts"
           if [ "$on_main" = no ]; then
             echo "::warning::The harness pin $SHA is not on mobile-replay-harness main. Merge the harness change first, then pin its main commit."
           elif [ "$on_main" = unknown ]; then
-            echo "::warning::Could not fetch mobile-replay-harness main to check whether the pin is on it."
+            echo "::warning::Could not check whether the harness pin is on mobile-replay-harness main (fetch or ancestry check failed)."
           fi
           count=$(find .harness/scenarios/geofence -maxdepth 1 -name '*.scenario.ndjson' 2>/dev/null | wc -l | tr -d ' ')
           if [ "$count" -eq 0 ]; then
@@ -193,7 +196,9 @@ jobs:
             --out "$RUNNER_TEMP/replay" > "$RUNNER_TEMP/replay.log" 2>&1
           code=$?
           echo "run.sh exit $code"
-          grep -E "^(::error::(Replay stopped|Segment is pinned|no Segment pin found|The flaky list|The results can't)|BUILD FAILED|CANNOT LAUNCH TESTS|replayed [0-9]+ run)" "$RUNNER_TEMP/replay.log" | head -20
+          # "setup error: " lines name a missing input (a file or a simulator) and nothing from the corpus.
+          grep -E "^(setup error: |::error::(Replay stopped|Segment is pinned|no Segment pin found|The flaky list|The results can't)|BUILD FAILED|CANNOT LAUNCH TESTS|replayed [0-9]+ run)" "$RUNNER_TEMP/replay.log" | head -20
+          grep -E '^setup error: ' "$RUNNER_TEMP/replay.log" | head -3 > "$RUNNER_TEMP/setup-error.log"
           grep -q 'replay or self-test cases failed' "$RUNNER_TEMP/replay.log" \
             && echo "::error::Replay test cases failed: a harness problem, not a grade. Details stay out of this public log."
           if [ -f "$RUNNER_TEMP/replay/gate/public.log" ]; then
@@ -213,6 +218,9 @@ jobs:
             echo "Harness \`$SHA\`."
             if [ -f "$RUNNER_TEMP/public.log" ]; then
               echo '```'; cat "$RUNNER_TEMP/public.log"; echo '```'
+            elif [ -s "$RUNNER_TEMP/setup-error.log" ]; then
+              echo "Setup failed before the gate ran:"
+              echo '```'; cat "$RUNNER_TEMP/setup-error.log"; echo '```'
             else
               echo "No gate result: see the replay step's log."
             fi
