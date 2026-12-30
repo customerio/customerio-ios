@@ -26,6 +26,8 @@ class MessagingInAppImplementation: MessagingInAppInstance {
     private let eventBusHandler: EventBusHandler
     private let notificationInbox: NotificationInbox
     private let dataPipeline: DataPipelineTracking?
+    /// Keeps the notification permission the push primer skip rule reads up to date.
+    private let pushPermissionMonitor: PushPermissionMonitor
 
     init(diGraph: DIGraphShared, moduleConfig: MessagingInAppConfigOptions) {
         self.moduleConfig = moduleConfig
@@ -37,11 +39,21 @@ class MessagingInAppImplementation: MessagingInAppInstance {
         self.notificationInbox = diGraph.notificationInbox
         // Set up by `CustomerIO.initialize`, which holds the key and region the SDK uses.
         self.dataPipeline = diGraph.getOptional(DataPipelineTracking.self)
+        self.pushPermissionMonitor = PushPermissionMonitor(
+            // Overridden in tests that start the whole module: `UNUserNotificationCenter` crashes without a host app.
+            system: diGraph.getOptional(PushPermissionSystem.self) ?? DevicePushPermissionSystem(logger: diGraph.logger),
+            inAppMessageManager: diGraph.inAppMessageManager,
+            logger: diGraph.logger
+        )
 
         Self.messageDisplayPaused.wrappedValue = moduleConfig.messageDisplayPaused
         Self.currentColorScheme = moduleConfig.colorScheme
         Self.currentNotificationInboxAccessibilityLabels = moduleConfig.notificationInboxAccessibilityLabels
         subscribeToInAppMessageState()
+    }
+
+    func startPushPermissionMonitor() {
+        pushPermissionMonitor.start()
     }
 
     private func subscribeToInAppMessageState() {

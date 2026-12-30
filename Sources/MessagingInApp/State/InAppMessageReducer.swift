@@ -230,6 +230,10 @@ private func reducer(action: InAppMessageAction, state: InAppMessageState) -> In
             return state
         }
 
+    case .reprocessMessageQueue:
+        // Turned into `processMessageQueue` by the queue processor middleware; nothing left to apply.
+        return state
+
     case .reportError:
         return state
 

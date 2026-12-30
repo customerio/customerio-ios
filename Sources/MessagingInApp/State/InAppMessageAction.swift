@@ -12,6 +12,9 @@ enum InAppMessageAction: Equatable {
     case setPageRoute(route: String)
     /// `streamKey` is the identity of the SSE stream that delivered the messages; nil for any other source.
     case processMessageQueue(messages: [Message], streamKey: QueueFetchKey? = nil)
+    /// Checks the messages already queued again, read from the state in the same store turn. Carries no messages, so
+    /// it can never replace a newer queue (or another user's) with an older snapshot.
+    case reprocessMessageQueue
     /// `streamKey` is the identity of the SSE stream that delivered the messages; nil for any other source.
     /// `expectedSseRevision` is the `sseInboxRevision` a queue response applies at, the one when it was sent; nil is an SSE snapshot, which advances it.
     /// `fromCache` is a 304 replaying the cached queue body, which leaves out inbox deletes the server accepted.
@@ -121,6 +124,9 @@ enum InAppMessageAction: Equatable {
             return lhsQueueId == rhsQueueId
 
         case (.clearMessageQueue, .clearMessageQueue), (.messageDisplayChanged, .messageDisplayChanged):
+            return true
+
+        case (.reprocessMessageQueue, .reprocessMessageQueue):
             return true
 
         case (.loadMessage(let lhsMessage), .loadMessage(let rhsMessage)):

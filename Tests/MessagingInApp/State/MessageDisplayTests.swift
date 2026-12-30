@@ -21,6 +21,7 @@ class MessageDisplayTests: IntegrationTest {
         app.underlyingApplicationState = .background
         diGraphShared.override(value: app, forType: ApplicationStateProvider.self)
         diGraphShared.override(value: lifecycle, forType: SseLifecycleManager.self)
+        diGraphShared.override(value: PushPermissionSystemFake(), forType: PushPermissionSystem.self)
         diGraphShared.override(value: CioThreadUtil(), forType: ThreadUtil.self)
         diGraphShared.override(value: EngineWebProviderStub(engineWebMock: engine), forType: EngineWebProvider.self)
     }
