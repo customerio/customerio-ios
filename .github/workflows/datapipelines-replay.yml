@@ -119,7 +119,8 @@ jobs:
           fi
           echo "sha=$ref" >> "$GITHUB_OUTPUT"
 
-      # Full history, so the next step can tell whether the pin is on the harness's main
+      # Default depth: a full fetch would list every harness branch name in this public log.
+      # The next step fetches main alone, quietly, to tell whether the pin is on it.
       - name: Fetch harness
         id: harness
         continue-on-error: true
@@ -129,12 +130,12 @@ jobs:
           ref: ${{ steps.pin.outputs.sha }}
           ssh-key: ${{ secrets.GEOFENCE_CORPUS_DEPLOY_KEY }}
           persist-credentials: false
-          fetch-depth: 0
           path: .harness
 
       - name: Check harness
         env:
           SHA: ${{ steps.pin.outputs.sha }}
+          HARNESS_KEY: ${{ secrets.GEOFENCE_CORPUS_DEPLOY_KEY }}
         run: |
           if [ "${{ steps.harness.outcome }}" != "success" ]; then
             echo "::error::Harness setup failed: could not fetch mobile-replay-harness@$SHA. Check the deploy key and that the pinned SHA exists."
@@ -142,8 +143,22 @@ jobs:
           fi
           # Not this repo's change: keeps the run manifest from calling the SDK checkout dirty
           echo '.harness/' >> .git/info/exclude
-          if ! git -C .harness merge-base --is-ancestor "$SHA" origin/main; then
+          # The checkout keeps no credentials, so hand the key to this one fetch. Quiet and main only:
+          # a plain fetch would print every harness branch name into this public log.
+          key="$RUNNER_TEMP/harness-check-key"
+          ( umask 077; printf '%s\n' "$HARNESS_KEY" > "$key" )
+          args=(-q --no-tags)
+          if [ "$(git -C .harness rev-parse --is-shallow-repository)" = true ]; then args+=(--unshallow); fi
+          on_main=unknown
+          if GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$RUNNER_TEMP/harness-check-hosts -o LogLevel=ERROR" \
+            git -C .harness fetch "${args[@]}" origin main; then
+            if git -C .harness merge-base --is-ancestor "$SHA" origin/main; then on_main=yes; else on_main=no; fi
+          fi
+          rm -f "$key" "$RUNNER_TEMP/harness-check-hosts"
+          if [ "$on_main" = no ]; then
             echo "::warning::The harness pin $SHA is not on mobile-replay-harness main. Merge the harness change first, then pin its main commit."
+          elif [ "$on_main" = unknown ]; then
+            echo "::warning::Could not fetch mobile-replay-harness main to check whether the pin is on it."
           fi
 
       # Fails when the SDK starts work the runner can't wait for at a site the harness hasn't

@@ -151,9 +151,12 @@ for simulator in "${simulators[@]}"; do
 done
 note "simulators: booted"
 
-# One test process in the booted simulator: the test environment goes through SIMCTL_CHILD_
+# One test process in the booted simulator: the test environment goes through SIMCTL_CHILD_.
+# It gets a time limit of its own (macOS has no `timeout`): a hung process fails its run by name,
+# where it would otherwise hold the whole job until the job limit and lose the log.
+run_limit=${CIO_DATAPIPELINES_RUN_TIMEOUT:-300}
 spawn_tests() {
-  local simulator=$1 tests=$2
+  local simulator=$1 tests=$2 pid deadline code
   shift 2
   env SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="$platform/Developer/Library/Frameworks:$products/PackageFrameworks:$products" \
     SIMCTL_CHILD_DYLD_LIBRARY_PATH="$platform/Developer/usr/lib:$products" \
@@ -163,7 +166,23 @@ spawn_tests() {
     ${REPLAY_NETWORK:+SIMCTL_CHILD_REPLAY_NETWORK="$REPLAY_NETWORK"} \
     ${REPLAY_PARITY_WAIT:+SIMCTL_CHILD_REPLAY_PARITY_WAIT="$REPLAY_PARITY_WAIT"} \
     "$@" \
-    xcrun simctl spawn "$simulator" "$agent" -XCTest "$tests" "$bundle"
+    xcrun simctl spawn "$simulator" "$agent" -XCTest "$tests" "$bundle" &
+  pid=$!
+  deadline=$((SECONDS + run_limit))
+  code=
+  while kill -0 "$pid" 2> /dev/null; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "test process stopped: no exit after ${run_limit}s (CIO_DATAPIPELINES_RUN_TIMEOUT)" >&2
+      kill -TERM "$pid" 2> /dev/null
+      sleep 2
+      kill -KILL "$pid" 2> /dev/null
+      code=124
+      break
+    fi
+    sleep 1
+  done
+  wait "$pid" 2> /dev/null
+  return "${code:-$?}"
 }
 
 failed=()
