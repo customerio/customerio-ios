@@ -76,6 +76,12 @@ public class ModalMessageManager: BaseMessageManager {
         modalViewManager?.viewController.onKeyboardInsetChange = { [weak self] inset in
             self?.engine.updateBottomInset(inset)
         }
+        // A persistent message closes only from its own buttons.
+        if gistProperties.fullScreen, gistProperties.persistent != true {
+            modalViewManager?.viewController.onAccessibilityEscape = { [weak self] in
+                self?.handleGistCloseAction(action: "accessibility escape")
+            }
+        }
         // Show the modal with an optional completion
         modalViewManager?.showModalView { [weak self] in
             self?.elapsedTimer.end()
