@@ -27,6 +27,9 @@ protocol EngineWebInstance: AutoMockable {
     var view: UIView { get }
     func cleanEngineWeb()
     func updateColorScheme(_ scheme: String)
+    /// Keeps a full-screen message's content `inset` points above the message's bottom edge. Pass nil to use the
+    /// safe area again.
+    func updateBottomInset(_ inset: CGFloat?)
 }
 
 public class EngineWeb: NSObject, EngineWebInstance {
@@ -131,6 +134,17 @@ public class EngineWeb: NSObject, EngineWebInstance {
         } catch {
             logger.logWithModuleTag("Failed to encode color scheme update: \(error)", level: .error)
         }
+    }
+
+    func updateBottomInset(_ inset: CGFloat?) {
+        webView.evaluateJavaScript(Self.bottomInsetScript(inset), completionHandler: nil)
+    }
+
+    /// The renderer resets the bottom inset when it receives null. Sending 0 instead would remove the space for the
+    /// home indicator.
+    static func bottomInsetScript(_ inset: CGFloat?) -> String {
+        let bottom = inset.map { "\(Double($0))" } ?? "null"
+        return "window.postMessage({\"action\": \"updateSafeAreaInsets\", \"safeAreaInsets\": {\"bottom\": \(bottom)}}, '*');"
     }
 
     private func applyInterfaceStyle(_ scheme: String) {

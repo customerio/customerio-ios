@@ -18,6 +18,13 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         bottomConstraint: NSLayoutConstraint!
     /// How far the keyboard reaches up into this view. Zero while the keyboard is hidden.
     private(set) var keyboardOverlap: CGFloat = 0
+    /// Called only for full-screen messages, when the keyboard starts to take a different amount of space from the
+    /// message. The value is nil when it takes none.
+    var onKeyboardInsetChange: ((CGFloat?) -> Void)?
+    private var keyboardInset: CGFloat?
+    /// In screen coordinates.
+    private var keyboardFrame = CGRect.zero
+    private var pageOffsetObservation: NSKeyValueObservation?
 
     func setup(position: MessagePosition, sizing: ModalMessageSizing = .content) {
         gistView.delegate = self
@@ -25,6 +32,13 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         self.sizing = sizing
         view.addSubview(gistView)
         setConstraints()
+        if sizing == .fullScreen {
+            // The message scrolls inside the page. WebKit also pans the page itself to show a focused field, which
+            // uncovers the app behind the message.
+            pageOffsetObservation = webView?.scrollView.observe(\.contentOffset) { scrollView, _ in
+                if scrollView.contentOffset != .zero { scrollView.contentOffset = .zero }
+            }
+        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(keyboardWillChangeFrame),
@@ -74,6 +88,11 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         updateConstraintConstants()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateKeyboardInset()
     }
 
     private func updateConstraintConstants() {
@@ -145,6 +164,12 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
         // The notification's object is the screen the keyboard is on.
         if let keyboardScreen = notification.object as? UIScreen, keyboardScreen !== screen { return }
 
+        if sizing == .fullScreen {
+            keyboardFrame = endFrame
+            updateKeyboardInset()
+            return
+        }
+
         // The modal has its own window, so the keyboard frame has to come out of screen space first.
         let keyboardFrame = view.convert(endFrame, from: screen.coordinateSpace)
         let overlap = Self.keyboardOverlap(keyboardFrame: keyboardFrame, viewBounds: view.bounds)
@@ -161,6 +186,20 @@ class GistModalViewController: UIViewController, GistViewDelegate, DoNotTrackScr
             guard let self, self.keyboardOverlap == 0 else { return }
             self.webView?.scrollView.setContentOffset(.zero, animated: true)
         })
+    }
+
+    /// A full-screen message keeps its size while the keyboard is up. The renderer moves the content clear of it instead.
+    private func updateKeyboardInset() {
+        guard sizing == .fullScreen, let gistView, let screen = view.window?.screen else { return }
+
+        let inset = ModalMessageSizing.keyboardInset(
+            keyboard: keyboardFrame,
+            message: gistView.convert(gistView.bounds, to: screen.coordinateSpace),
+            screen: screen.bounds
+        )
+        guard inset != keyboardInset else { return }
+        keyboardInset = inset
+        onKeyboardInsetChange?(inset)
     }
 
     /// How much of the bottom of the view the keyboard covers. A floating keyboard on iPad can sit
