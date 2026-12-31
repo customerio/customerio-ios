@@ -46,10 +46,11 @@ extension Dictionary where Key == String, Value == Any {
             } else {
                 return value
             }
-        case let dict as [String: Any]:
+        // A container the app passed empty is kept, as it clears the old value. Only one emptied here is removed.
+        case let dict as [String: Any] where !dict.isEmpty:
             let sanitized = dict.sanitizedForJSON(logger: logger)
             return sanitized.nilIfEmpty
-        case let array as [Any]:
+        case let array as [Any] where !array.isEmpty:
             let sanitized = sanitizeArray(array, logger: logger)
             return sanitized.nilIfEmpty
         default:

@@ -239,6 +239,23 @@ class DictionarySanitizerTests: UnitTest {
         )
     }
 
+    func test_sanitizedForJSON_givenDictionaryWithContainersPassedEmpty_expectEmptyContainersKept() {
+        // Given
+        let dictionary: [String: Any] = [
+            "list": [Any](),
+            "object": [String: Any](),
+            "nestedInObject": ["list": [Any](), "object": [String: Any]()],
+            "nestedInList": [[Any](), [String: Any]()]
+        ]
+
+        // When
+        let sanitized = dictionary.sanitizedForJSON(logger: loggerMock)
+
+        // Then
+        XCTAssertEqual(sanitized as NSDictionary, dictionary as NSDictionary)
+        XCTAssertFalse(loggerMock.errorCalled)
+    }
+
     func test_sanitizedForJSON_givenValidDictionary_expectNoChanges() {
         // Given
         let dictionary: [String: Any] = [
