@@ -39,6 +39,8 @@ public class GistProperties {
     public let position: MessagePosition
     public let persistent: Bool?
     public let overlayColor: String?
+    /// Whether a modal message fills the screen. SDKs that don't know this setting show a normal modal.
+    let fullScreen: Bool
     /// If present, this is an anonymous (broadcast) message
     let broadcast: BroadcastProperties?
 
@@ -49,6 +51,7 @@ public class GistProperties {
         position: MessagePosition,
         persistent: Bool?,
         overlayColor: String?,
+        fullScreen: Bool = false,
         broadcast: BroadcastProperties? = nil
     ) {
         self.routeRule = routeRule
@@ -57,6 +60,7 @@ public class GistProperties {
         self.campaignId = campaignId
         self.persistent = persistent
         self.overlayColor = overlayColor
+        self.fullScreen = fullScreen
         self.broadcast = broadcast
     }
 }
@@ -107,6 +111,9 @@ public class Message {
         let campaignId = gist["campaignId"] as? String
         let persistent = gist["persistent"] as? Bool ?? false
         let overlayColor = gist["overlayColor"] as? String
+        // Accept only a JSON true, as the renderer does. `as? Bool` would also accept 1, but the renderer
+        // doesn't fill the screen for 1.
+        let fullScreen = (gist["fullScreen"] as? NSNumber) === kCFBooleanTrue
         let broadcast = parseBroadcastProperties(from: gist["broadcast"] as? [String: Any], messageId: messageId, queueId: queueId)
 
         return GistProperties(
@@ -116,6 +123,7 @@ public class Message {
             position: position,
             persistent: persistent,
             overlayColor: overlayColor,
+            fullScreen: fullScreen,
             broadcast: broadcast
         )
     }

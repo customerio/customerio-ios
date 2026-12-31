@@ -3,6 +3,7 @@
 @testable import CioMessagingInAppMocks
 import Foundation
 import SharedTests
+import WebKit
 import XCTest
 
 class EngineWebConfigurationTests: UnitTest {
@@ -33,6 +34,20 @@ class EngineWebConfigurationTests: UnitTest {
 
         XCTAssertNil(engineWebProvider.lastConfiguration?.key)
         XCTAssertEqual(engineWebProvider.lastConfiguration?.siteId, "test-site")
+    }
+
+    func test_loadMessage_givenModal_expectCapabilityAndSettingSent() throws {
+        let script = try loadScript(gist: #"{"fullScreen": true, "position": "center"}"#)
+
+        XCTAssertTrue(script.contains(#""capabilities":["FullScreen"]"#), script)
+        // The renderer accepts only a JSON true, not 1.
+        XCTAssertTrue(script.contains(#""fullScreen":true"#), script)
+    }
+
+    func test_loadMessage_givenInline_expectNoCapabilitiesSent() throws {
+        let script = try loadScript(gist: #"{"fullScreen": true, "elementId": "banner"}"#)
+
+        XCTAssertFalse(script.contains("capabilities"), script)
     }
 
     func test_encode_givenNoKey_expectKeyOmitted() throws {
@@ -92,5 +107,29 @@ class EngineWebConfigurationTests: UnitTest {
 
         XCTAssertEqual(json?["key"] as? String, "pk_us_abc")
         XCTAssertEqual(json?["siteId"] as? String, "test-site")
+    }
+
+    /// What the engine posts to the renderer once its page has loaded.
+    private func loadScript(gist: String) throws -> String {
+        let gist = try JSONSerialization.jsonObject(with: Data(gist.utf8))
+        let message = Message(messageId: "message", properties: ["gist": gist])
+        _ = ModalMessageManager(state: InAppMessageState(siteId: "test-site", dataCenter: "US"), message: message)
+        let configuration = try XCTUnwrap(engineWebProvider.lastConfiguration)
+
+        let engine = EngineWeb(configuration: configuration, state: InAppMessageState(), message: message)
+        engine.cleanEngineWeb()
+        let webView = ScriptRecordingWebView()
+        engine.webView = webView
+        engine.webView(webView, didFinish: nil)
+
+        return try XCTUnwrap(webView.scripts.first)
+    }
+}
+
+private class ScriptRecordingWebView: WKWebView {
+    private(set) var scripts: [String] = []
+
+    override func evaluateJavaScript(_ javaScriptString: String, completionHandler: (@MainActor @Sendable (Any?, Error?) -> Void)? = nil) {
+        scripts.append(javaScriptString)
     }
 }

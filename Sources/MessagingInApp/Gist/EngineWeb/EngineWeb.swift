@@ -263,7 +263,10 @@ extension EngineWeb: WKNavigationDelegate {
 
     private func injectConfiguration(_ configuration: EngineWebConfiguration) {
         do {
-            let jsonData = try JSONEncoder().encode(["options": configuration])
+            // Only a modal can fill the screen. With "FullScreen", an inline message sized by its content would end
+            // up with no height.
+            let capabilities = currentMessage.isEmbedded ? nil : ["FullScreen"]
+            let jsonData = try JSONEncoder().encode(EngineWebLoadPayload(capabilities: capabilities, options: configuration))
             guard let jsonString = String(data: jsonData, encoding: .utf8) else {
                 throw NSError(domain: "EngineWeb", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create JSON string"])
             }

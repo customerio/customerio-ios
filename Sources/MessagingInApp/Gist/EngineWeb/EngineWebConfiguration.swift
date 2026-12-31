@@ -33,3 +33,10 @@ struct EngineWebConfiguration: Encodable {
         self.colorScheme = colorScheme
     }
 }
+
+/// What the SDK posts to the renderer to load a message.
+struct EngineWebLoadPayload: Encodable {
+    /// Renderer features the SDK supports for this message. Left out when nil.
+    let capabilities: [String]?
+    let options: EngineWebConfiguration
+}
