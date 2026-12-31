@@ -41,6 +41,9 @@ public class GistProperties {
     public let overlayColor: String?
     /// If present, this is an anonymous (broadcast) message
     let broadcast: BroadcastProperties?
+    /// True when the message fills the screen instead of sizing to its content.
+    /// Read from `gist.fullScreen`, a key of its own so SDKs that don't know it show a normal modal.
+    let fullScreen: Bool
 
     init(
         routeRule: String?,
@@ -49,7 +52,8 @@ public class GistProperties {
         position: MessagePosition,
         persistent: Bool?,
         overlayColor: String?,
-        broadcast: BroadcastProperties? = nil
+        broadcast: BroadcastProperties? = nil,
+        fullScreen: Bool = false
     ) {
         self.routeRule = routeRule
         self.elementId = elementId
@@ -58,6 +62,7 @@ public class GistProperties {
         self.persistent = persistent
         self.overlayColor = overlayColor
         self.broadcast = broadcast
+        self.fullScreen = fullScreen
     }
 }
 
@@ -108,6 +113,7 @@ public class Message {
         let persistent = gist["persistent"] as? Bool ?? false
         let overlayColor = gist["overlayColor"] as? String
         let broadcast = parseBroadcastProperties(from: gist["broadcast"] as? [String: Any], messageId: messageId, queueId: queueId)
+        let fullScreen = gist["fullScreen"] as? Bool ?? false
 
         return GistProperties(
             routeRule: routeRule,
@@ -116,7 +122,8 @@ public class Message {
             position: position,
             persistent: persistent,
             overlayColor: overlayColor,
-            broadcast: broadcast
+            broadcast: broadcast,
+            fullScreen: fullScreen
         )
     }
 
